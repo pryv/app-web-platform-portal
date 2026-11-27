@@ -1,0 +1,40 @@
+{
+  "name": "app-web-platform-portal",
+  "description": "Pryv platform portal: setup, administration and app-developer spaces in one modular web app. Every surface is a module an implementer can add, replace or hide.",
+  "version": "0.1.0",
+  "private": true,
+  "license": "BSD-3-Clause",
+  "author": "Pryv <info@pryv.com> (https://pryv.com)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:mock": "VITE_PORTAL_API=mock vite",
+    "build": "tsc -b && vite build && node scripts/materialize-routes.mjs && node scripts/check-build.mjs",
+    "build:mock": "tsc -b && VITE_PORTAL_API=mock vite build && node scripts/materialize-routes.mjs && node scripts/check-build.mjs",
+    "lint": "oxlint",
+    "typecheck": "tsc -b",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "i18next": "^26.4.2",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "react-i18next": "^17.0.15",
+    "react-router-dom": "^7.18.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.1",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^24.13.2",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.2",
+    "jsdom": "^29.1.1",
+    "oxlint": "^1.69.0",
+    "tailwindcss": "^4.3.1",
+    "typescript": "~6.0.2",
+    "vite": "^8.1.0",
+    "vitest": "^4.1.12"
+  }
+}

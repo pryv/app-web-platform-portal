@@ -1,0 +1,6 @@
+{
+  "nav": "Example module",
+  "title": "Example module",
+  "intro": "Signed in as {{username}}. This page is the template for your own modules.",
+  "access": "This session uses the access \"{{name}}\" ({{type}})."
+}

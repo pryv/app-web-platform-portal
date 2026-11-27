@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import { baseFromAssetUrl, detectBasePath, routerBasename } from "./basePath";
+import { apiEndpointFor, homeCoreRoot, resolvePlatform } from "./platform";
+
+describe("[BASE] base path at run time", () => {
+  it("[BASE1] the folder above assets/, whatever the address", () => {
+    expect(baseFromAssetUrl("https://admin.example.com/assets/index-a1.js")).toBe("/");
+    expect(baseFromAssetUrl("https://core.example.com/admin/assets/index-a1.js")).toBe("/admin/");
+    expect(baseFromAssetUrl("http://10.0.0.5:3000/portal/assets/index-a1.js")).toBe("/portal/");
+    expect(baseFromAssetUrl("https://pryv.github.io/app-web-platform-portal/0.1.0/assets/x.js")).toBe(
+      "/app-web-platform-portal/0.1.0/",
+    );
+  });
+
+  it("[BASE2] the chunk's own assets/ wins over an earlier one in the path", () => {
+    expect(baseFromAssetUrl("https://h.example.com/assets/site/assets/x.js")).toBe("/assets/site/");
+  });
+
+  it("[BASE3] dev server sources (no assets/): the dev base", () => {
+    expect(baseFromAssetUrl("http://localhost:5173/src/shell/basePath.ts")).toBeNull();
+    expect(detectBasePath("http://localhost:5173/src/shell/basePath.ts", "/")).toBe("/");
+    expect(detectBasePath("http://localhost:5173/src/shell/basePath.ts", "./")).toBe("/");
+  });
+
+  it("[BASE4] router basename has no trailing slash", () => {
+    expect(routerBasename("/")).toBe("/");
+    expect(routerBasename("/admin/")).toBe("/admin");
+  });
+});
+
+describe("[PLAT] platform location", () => {
+  const loc = (url: string) => {
+    const u = new URL(url);
+    return { origin: u.origin, hostname: u.hostname, protocol: u.protocol };
+  };
+
+  it("[PLAT1] dnsLess: the API root is the parent of the site, same origin", () => {
+    expect(resolvePlatform(loc("https://core.example.com/admin/users"), "/admin/")).toEqual({
+      apiRoot: "https://core.example.com/",
+      topology: "dnsLess",
+    });
+    expect(resolvePlatform(loc("http://10.0.0.5:3000/admin/"), "/admin/").apiRoot).toBe("http://10.0.0.5:3000/");
+    expect(resolvePlatform(loc("https://h.example.com/pryv/admin/"), "/pryv/admin/").apiRoot).toBe("https://h.example.com/pryv/");
+  });
+
+  it("[PLAT2] DNS topology: reg.<domain> of the site's host", () => {
+    expect(resolvePlatform(loc("https://admin.pryv.example.com/"), "/")).toEqual({
+      apiRoot: "https://reg.pryv.example.com/",
+      topology: "dns",
+    });
+  });
+
+  it("[PLAT3] settings.json apiRoot wins (custom builds, portals outside the platform)", () => {
+    expect(resolvePlatform(loc("https://portal.other.org/"), "/", "https://reg.pryv.example.com")).toEqual({
+      apiRoot: "https://reg.pryv.example.com/",
+      topology: "configured",
+    });
+  });
+
+  it("[PLAT4] account endpoints and home core", () => {
+    expect(apiEndpointFor("https://{username}.pryv.example.com/", "alice")).toBe("https://alice.pryv.example.com/");
+    expect(apiEndpointFor("https://core.example.com/{username}", "alice")).toBe("https://core.example.com/alice/");
+    expect(homeCoreRoot("https://{username}.pryv.example.com/", "https://alice.pryv.example.com/", "https://reg.pryv.example.com/")).toBe(
+      "https://alice.pryv.example.com/",
+    );
+    expect(homeCoreRoot("https://core.example.com/{username}/", "https://core.example.com/alice/", "https://core.example.com/")).toBe(
+      "https://core.example.com/",
+    );
+  });
+});

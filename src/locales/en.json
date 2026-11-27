@@ -1,0 +1,71 @@
+{
+  "common": {
+    "loading": "Loading...",
+    "signOut": "Sign out",
+    "home": "Home"
+  },
+  "spaces": {
+    "label": "Space",
+    "admin": "Administration",
+    "developer": "Developers"
+  },
+  "boot": {
+    "unreachableTitle": "The platform cannot be reached",
+    "unreachableBody": "The portal could not read the platform's state. Check that the platform is running, then reload this page.",
+    "unsupportedTitle": "This portal version does not match the platform",
+    "unsupportedBody": "The platform uses portal contract {{contract}}, which this portal version does not support. Ask the operator to point the portal entry at a matching version.",
+    "builtInSetup": "The platform's built-in setup page stays available at"
+  },
+  "signIn": {
+    "title": "Sign in",
+    "adminIntro": "Sign in with your {{product}} account. Administrators are accounts that hold a role on this platform.",
+    "developerIntro": "Sign in with your {{product}} account to manage your apps.",
+    "username": "Username",
+    "password": "Password",
+    "submit": "Sign in",
+    "mfaTitle": "Second factor",
+    "mfaIntro": "Enter the code from your authentication app.",
+    "mfaCode": "Code",
+    "mfaSubmit": "Verify",
+    "openAdmin": "Continue to the administration as {{username}}",
+    "noRole": "The account {{username}} holds no administrator role on this platform.",
+    "noRoleHint": "If you were given an administrator code, sign in with the account that should receive the role and enter the code once the administrator code page is available.",
+    "idle": "You were signed out after a period of inactivity.",
+    "sessionEnded": "Your session ended. Sign in again."
+  },
+  "core": {
+    "label": "Core",
+    "contextError": "This core's portal context could not be read: {{message}}"
+  },
+  "gate": {
+    "notAvailableTitle": "Not available",
+    "space-disabled": "This space is not enabled on this platform.",
+    "setup": "This page is not available while the platform's setup is in this state.",
+    "signed-out": "Sign in to use this page.",
+    "capability": "This core does not offer this feature.",
+    "permission": "Your roles do not give you access to this page on this core, or this core's local policy denies it.",
+    "hidden": "The operator turned this feature off on this core.",
+    "disabled": "This page is switched off on this platform.",
+    "readOnly": "The operator manages this feature elsewhere: it is read-only here.",
+    "bypassed": "Debug mode: shown although gated ({{reason}}). The server still refuses what you may not do."
+  },
+  "setup": {
+    "title": "Platform setup",
+    "pendingNotice": "This platform is not set up yet.",
+    "openSetup": "Open the setup",
+    "builtIn": "Use the platform's built-in setup page with the setup code from the boot log:",
+    "noSteps": "This portal version has no setup step yet."
+  },
+  "home": {
+    "adminTitle": "Administration",
+    "developerTitle": "Developers",
+    "empty": "Nothing to show here with your current roles."
+  },
+  "notFound": {
+    "title": "Page not found"
+  },
+  "error": {
+    "title": "Something went wrong on this page",
+    "retry": "Try again"
+  }
+}

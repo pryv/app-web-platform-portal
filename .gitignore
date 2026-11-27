@@ -1,0 +1,26 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# backloop.dev secret (local HTTPS dev certificates)
+backloop.dev.json
+
+# Test artifacts
+test-results
+coverage
+
+# Local code graph
+graphify-out
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.sw?

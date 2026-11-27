@@ -1,0 +1,14 @@
+{
+  "nav": "Overview",
+  "title": "Platform overview",
+  "intro": "Cores of this platform, as core {{core}} lists them.",
+  "loading": "Loading the cores...",
+  "available": "available",
+  "unavailable": "unavailable",
+  "col": {
+    "id": "Core",
+    "hosting": "Hosting",
+    "status": "Status",
+    "users": "Accounts"
+  }
+}

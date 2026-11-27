@@ -1,0 +1,92 @@
+@import "./brand.css";
+@import "tailwindcss";
+
+/*
+ * Theme tokens. An operator or a fork rebrands the portal by overriding these
+ * `--color-*` values; no component edit is needed. Same token names as the
+ * Pryv user-account app.
+ */
+:root {
+  --color-pryv-red: #bd1026;
+  --color-pryv-green: #719726;
+  --color-pryv-blue: #2d68ac;
+  --color-pryv-black: #1a1a1a;
+  --color-pryv-dark-gray: #4a4a4a;
+  --color-pryv-light-gray: #c8c8c8;
+
+  --color-body: #f4f4f4;
+  --color-ink: var(--color-pryv-black);
+  --color-muted: var(--color-pryv-dark-gray);
+  --color-card: #ffffff;
+  --color-divider: var(--color-pryv-light-gray);
+  --color-primary-base: var(--color-pryv-blue);
+  --color-danger-base: var(--color-pryv-red);
+  --color-warning-bg: #fff4d6;
+
+  --layout-max: 72rem;
+  --layout-nav-width: 15rem;
+}
+
+/*
+ * Dark palette: `<html data-theme>` comes from settings.json `theme.default`;
+ * no attribute follows the OS. Both blocks carry the same values.
+ */
+:root {
+  color-scheme: light dark;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-body: #131516;
+    --color-ink: #f0f0f0;
+    --color-muted: #a8aaae;
+    --color-card: #1d2022;
+    --color-divider: #2c2f33;
+    --color-warning-bg: #3a3016;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-body: #131516;
+  --color-ink: #f0f0f0;
+  --color-muted: #a8aaae;
+  --color-card: #1d2022;
+  --color-divider: #2c2f33;
+  --color-warning-bg: #3a3016;
+}
+
+/*
+ * Registered with Tailwind so utilities (`bg-card`, `text-muted`, ...) exist.
+ * Tailwind emits these in its `theme` layer; the unlayered `:root` values
+ * above win, so they stay the override surface (dark mode included).
+ */
+@theme {
+  --color-body: #f4f4f4;
+  --color-ink: #1a1a1a;
+  --color-muted: #4a4a4a;
+  --color-card: #ffffff;
+  --color-divider: #c8c8c8;
+  --color-primary: #2d68ac;
+  --color-danger: #bd1026;
+  --color-warning: #fff4d6;
+}
+
+:root {
+  --color-primary: var(--color-primary-base);
+  --color-danger: var(--color-danger-base);
+  --color-warning: var(--color-warning-bg);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    line-height: 1.5;
+  }
+  body {
+    margin: 0;
+    background-color: var(--color-body);
+    color: var(--color-ink);
+  }
+}

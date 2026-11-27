@@ -1,0 +1,13 @@
+/*
+ * Brand fonts. Replace this file (with `brand.tsx`) to rebrand the portal.
+ * Imported first from `index.css`.
+ *
+ * The default uses the system font stack: no font file to download and
+ * nothing outside the site for the CSP to allow. To ship a font, bundle it
+ * (for example `@import "@fontsource/roboto/latin-400.css";` after adding the
+ * package) and set `--font-sans` below: fonts must come from the build itself,
+ * never from a third-party host (see README, "Serving").
+ */
+:root {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
