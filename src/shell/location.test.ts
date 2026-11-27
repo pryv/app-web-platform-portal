@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { baseFromAssetUrl, detectBasePath, routerBasename } from "./basePath";
-import { apiEndpointFor, homeCoreRoot, resolvePlatform } from "./platform";
+import { apiEndpointFor, homeCoreRoot, isPlatformUrl, resolvePlatform } from "./platform";
 
 describe("[BASE] base path at run time", () => {
   it("[BASE1] the folder above assets/, whatever the address", () => {
@@ -20,6 +20,11 @@ describe("[BASE] base path at run time", () => {
     expect(baseFromAssetUrl("http://localhost:5173/src/shell/basePath.ts")).toBeNull();
     expect(detectBasePath("http://localhost:5173/src/shell/basePath.ts", "/")).toBe("/");
     expect(detectBasePath("http://localhost:5173/src/shell/basePath.ts", "./")).toBe("/");
+  });
+
+  it("[BASE3b] repeated slashes collapse, so the API root stays the site's parent", () => {
+    expect(baseFromAssetUrl("https://core.example.com/admin//assets/index-a1.js")).toBe("/admin/");
+    expect(baseFromAssetUrl("https://core.example.com//admin/assets/index-a1.js")).toBe("/admin/");
   });
 
   it("[BASE4] router basename has no trailing slash", () => {
@@ -66,5 +71,24 @@ describe("[PLAT] platform location", () => {
     expect(homeCoreRoot("https://core.example.com/{username}/", "https://core.example.com/alice/", "https://core.example.com/")).toBe(
       "https://core.example.com/",
     );
+  });
+
+  it("[PLAT5] platform hosts: the API root's origin, or https under its parent domain", () => {
+    const root = "https://reg.pryv.example.com/";
+    expect(isPlatformUrl("https://core-b.pryv.example.com/", root)).toBe(true);
+    expect(isPlatformUrl("https://pryv.example.com/", root)).toBe(true);
+    expect(isPlatformUrl("https://reg.pryv.example.com:8443/", root)).toBe(true);
+    expect(isPlatformUrl("https://core.evil.example.org/", root)).toBe(false);
+    expect(isPlatformUrl("https://pryv.example.com.evil.org/", root)).toBe(false);
+    expect(isPlatformUrl("https://xpryv.example.com/", root)).toBe(false);
+    expect(isPlatformUrl("http://core-b.pryv.example.com/", root)).toBe(false);
+    expect(isPlatformUrl("https://user:pw@core-b.pryv.example.com/", root)).toBe(false);
+    expect(isPlatformUrl("not a url", root)).toBe(false);
+    // dnsLess and loopback development: the API root's own origin.
+    expect(isPlatformUrl("http://10.0.0.5:3000/x/", "http://10.0.0.5:3000/")).toBe(true);
+    expect(isPlatformUrl("https://10.0.0.6/", "https://10.0.0.5/")).toBe(false);
+    // A two-label API root host is its own parent.
+    expect(isPlatformUrl("https://core-a.pryv.me/", "https://pryv.me/")).toBe(true);
+    expect(isPlatformUrl("https://other.me/", "https://pryv.me/")).toBe(false);
   });
 });

@@ -11,7 +11,9 @@
 export function baseFromAssetUrl(assetUrl: string, assetsDir = "assets"): string | null {
   let path: string;
   try {
-    path = new URL(assetUrl).pathname;
+    // Repeated slashes (`/admin//assets/`) collapse: the API root is derived
+    // from the base, and `/admin//` would have no parent.
+    path = new URL(assetUrl).pathname.replace(/\/{2,}/g, "/");
   } catch {
     return null;
   }

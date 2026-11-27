@@ -1,12 +1,16 @@
-// Refuse a build that would not run under the documented CSP (no inline
-// script or style, nothing from another host), or that writes a token to
-// localStorage. Run after materialize-routes.mjs.
+// Refuse a build that would not run under the CSP a core adds on the portal
+// site (scripts/csp.mjs, copied from the core): no inline script or style, no
+// data: URL, nothing from another host. Run after materialize-routes.mjs.
+// (No token in localStorage is a source rule: src/shell/storage.test.ts.)
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cspProblems } from "./pages.mjs";
+import { allowances, corePortalCsp } from "./csp.mjs";
+import { cspProblems, cssProblems, jsProblems } from "./pages.mjs";
 
 const dist = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
+const policy = corePortalCsp();
+const allowed = allowances(policy);
 
 function walk(dir) {
   return readdirSync(dir).flatMap((name) => {
@@ -18,20 +22,12 @@ function walk(dir) {
 const failures = [];
 for (const file of walk(dist)) {
   const rel = relative(dist, file);
-  if (file.endsWith(".html")) {
-    for (const p of cspProblems(readFileSync(file, "utf8"))) failures.push(`${rel}: ${p}`);
-  }
-  if (file.endsWith(".js")) {
-    const js = readFileSync(file, "utf8");
-    if (/localStorage\.setItem\([^)]*session/i.test(js)) failures.push(`${rel}: writes a session to localStorage`);
-    if (/fonts\.googleapis|fonts\.gstatic/.test(js)) failures.push(`${rel}: loads a third-party font`);
-  }
-  if (file.endsWith(".css") && /@import\s+url\(\s*["']?https?:/i.test(readFileSync(file, "utf8"))) {
-    failures.push(`${rel}: imports a stylesheet from another host`);
-  }
+  const check = file.endsWith(".html") ? cspProblems : file.endsWith(".css") ? cssProblems : file.endsWith(".js") ? jsProblems : null;
+  if (check == null) continue;
+  for (const p of check(readFileSync(file, "utf8"), allowed)) failures.push(`${rel}: ${p}`);
 }
 if (failures.length > 0) {
-  console.error("build check failed:\n  " + failures.join("\n  "));
+  console.error(`build check failed under the core's CSP "${policy}":\n  ` + failures.join("\n  "));
   process.exit(1);
 }
-console.log("build check: no inline script or style, no external URL, no token in localStorage");
+console.log(`build check: runs under the core's CSP "${policy}"`);

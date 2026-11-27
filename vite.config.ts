@@ -13,5 +13,8 @@ export default defineConfig({
     assetsDir: "assets",
     // No polyfill: it would be code outside the bundle's own files.
     modulePreload: { polyfill: false },
+    // Never inline an asset as a data: URL: the core's CSP (scripts/csp.mjs)
+    // has no `data:` source. Images and fonts stay files of the build.
+    assetsInlineLimit: 0,
   },
 });

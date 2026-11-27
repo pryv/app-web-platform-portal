@@ -4,7 +4,7 @@ import { ApiError, type PortalApi } from "./api/types";
 import { isSupportedContract, parseCoreSettings } from "./coreSettings";
 import type { LocalSettings } from "./localSettings";
 import { applyCoreSettings } from "./registry";
-import { ADMIN_MFA_REQUIRED, restoreSession, saveSession, sessionReducer } from "./session";
+import { ADMIN_MFA_REQUIRED, readActivity, restoreSession, saveActivity, saveSession, sessionReducer } from "./session";
 import { ShellContext, type BootState, type ShellValue } from "./shellContext";
 
 function message(err: unknown): string {
@@ -20,6 +20,8 @@ function isRefusal(err: unknown): boolean {
 const RENEW_BEFORE_MS = 5 * 60_000;
 /** At most one renewal attempt per this interval (a refused renewal leaves the session to expire). */
 const RENEW_RETRY_MS = 60_000;
+/** Last activity is written to sessionStorage at most this often. */
+const ACTIVITY_WRITE_MS = 5_000;
 
 export function ShellProvider(props: {
   api: PortalApi;
@@ -34,7 +36,16 @@ export function ShellProvider(props: {
   const { api, local, modules: allModules } = props;
   const now = props.now ?? Date.now;
   const [boot, setBoot] = useState<BootState>({ status: "loading" });
-  const [session, dispatch] = useReducer(sessionReducer, undefined, () => restoreSession());
+  // Restored once per mount; a session past the idle limit comes back signed out.
+  const [restored] = useState(() => restoreSession(undefined, now(), local.idleMinutes * 60_000));
+  const [session, dispatch] = useReducer(sessionReducer, restored.state);
+  // ...and its credentials are ended server side, best effort.
+  useEffect(() => {
+    if (restored.locked == null) return;
+    const { account, admin } = restored.locked;
+    if (admin != null) void api.closeAdminSession(account, admin).catch(() => {});
+    void api.logout(account).catch(() => {});
+  }, [api, restored]);
   const [cores, setCores] = useState<CoreRef[]>([]);
   const [coreId, setCoreId] = useState<string | null>(null);
   const [coresError, setCoresError] = useState<string | null>(null);
@@ -64,7 +75,10 @@ export function ShellProvider(props: {
 
   const signOut = useCallback(
     (reason: string | null = null) => {
+      // Every reason (button, idle, expiry, refusal) ends both server-side
+      // sessions, best effort: the personal token is what opens a new admin session.
       if (session.status === "admin") void api.closeAdminSession(session.account, session.admin).catch(() => {});
+      if (session.status === "admin" || session.status === "account") void api.logout(session.account).catch(() => {});
       setCores([]);
       setCoreId(null);
       setCoresError(null);
@@ -137,9 +151,19 @@ export function ShellProvider(props: {
   const lastRenewal = useRef(0);
   useEffect(() => {
     if (account == null) return;
-    lastActivity.current = now();
+    // Kept in sessionStorage too: a reload does not reset the idle clock
+    // (a restored session already passed the idle check in restoreSession).
+    const stored = readActivity();
+    lastActivity.current = stored ?? now();
+    if (stored == null) saveActivity(lastActivity.current);
+    let saved = lastActivity.current;
     const touch = () => {
-      lastActivity.current = now();
+      const at = now();
+      lastActivity.current = at;
+      if (at - saved >= ACTIVITY_WRITE_MS) {
+        saved = at;
+        saveActivity(at);
+      }
     };
     const events = ["pointerdown", "keydown"] as const;
     for (const e of events) window.addEventListener(e, touch);
@@ -220,14 +244,17 @@ export function ShellProvider(props: {
       },
       adminOn: <T,>(target: CoreRef, path: string, init?: RequestInit) => {
         if (opened == null) return Promise.reject(new ApiError(0, "signed-out", "no admin session"));
-        return api.adminCall<T>(opened, target, path, init);
+        // Only a core of the list, at its listed URL: a module never picks where the admin token goes.
+        const listed = cores.find((c) => c.id === target.id);
+        if (listed == null) return Promise.reject(new ApiError(0, "foreign-core", `not a listed core: ${target.id}`));
+        return api.adminCall<T>(opened, listed, path, init);
       },
       account: <T,>(path: string, init?: RequestInit) => {
         if (account == null) return Promise.reject(new ApiError(0, "signed-out", "not signed in"));
         return api.accountCall<T>(account, path, init);
       },
     }),
-    [api, opened, core, account],
+    [api, opened, core, cores, account],
   );
 
   const modules = useMemo(

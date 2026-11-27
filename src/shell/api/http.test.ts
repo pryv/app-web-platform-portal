@@ -66,9 +66,9 @@ function session(partial: Partial<AdminSession> = {}): AdminSession {
 
 describe("[HTTP] portal API over HTTP", () => {
   it("[HTTP1] unauthenticated boot calls on the API root, never with cookies", async () => {
-    const setup = { state: "pending", codePending: true, codeExpiresAt: 5, mfaRequired: true, setupPageUrl: `${ROOT}system/setup/`, portalUrl: null };
+    const setup = { state: "pending", codePending: true, codeExpiresAt: 5, mfaRequired: true };
     const { impl, calls } = fakeFetch({
-      [`GET ${ROOT}system/setup/status`]: { body: { setup, ...META } },
+      [`GET ${ROOT}system/setup/status`]: { body: { setup: { ...setup, setupPageUrl: `${ROOT}system/setup/`, portalUrl: null }, ...META } },
       [`GET ${ROOT}system/portal/settings`]: { body: { contract: 1, spaces: ["admin"], modules: { disabled: ["x"], order: [] }, ...META } },
     });
     const api = new HttpPortalApi(ROOT, impl);
@@ -156,9 +156,9 @@ describe("[HTTP] portal API over HTTP", () => {
 
   it("[HTTP4] errors carry the status, the Pryv error id and data; step-up and MFA refusals are recognised", async () => {
     const stepUp = { error: { id: "forbidden", message: "This act needs a recent second factor", data: { stepUp: true } }, ...META };
-    const { impl } = fakeFetch({ "DELETE https://core-a.example.com/system/admin/roles/u2": { status: 403, body: stepUp } });
+    const { impl } = fakeFetch({ "DELETE https://core-a.pryv.example.com/system/admin/roles/u2": { status: 403, body: stepUp } });
     const api = new HttpPortalApi(ROOT, impl);
-    const core = { id: "core-a", url: "https://core-a.example.com/", hosting: null, available: true };
+    const core = { id: "core-a", url: "https://core-a.pryv.example.com/", hosting: null, available: true };
     const err = await api.adminCall(session(), core, "admin/roles/u2", { method: "DELETE" }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err).toMatchObject({ status: 403, id: "forbidden", data: { stepUp: true } });
@@ -173,10 +173,52 @@ describe("[HTTP] portal API over HTTP", () => {
     const { impl, calls } = fakeFetch({});
     const api = new HttpPortalApi(ROOT, impl);
     const account = { username: "a", apiEndpoint: "https://a.example.com/", token: "t" };
-    for (const path of ["https://evil.example.org/x", "//evil.example.org/x", "/system/x", "../other/x", "events/../../x"]) {
-      expect(() => api.accountCall(account, path)).toThrow(/not a relative API path/);
+    const paths = [
+      "https://evil.example.org/x",
+      "//evil.example.org/x",
+      "/system/x",
+      "../other/x",
+      "events/../../x",
+      "%2e%2e/other/x",
+      "events/%2E%2E/%2e%2e/x",
+      "..%2fother",
+      "..\\other\\x",
+      "events\\..\\..\\x",
+      "./x",
+    ];
+    for (const path of paths) {
+      expect(() => api.accountCall(account, path), path).toThrow(/not a relative API path/);
     }
     expect(calls).toHaveLength(0);
+    // Encoded characters in the query string are the module's business.
+    const ok = fakeFetch({ "GET https://a.example.com/events?streams=a%2Fb": { body: { events: [] } } });
+    await new HttpPortalApi(ROOT, ok.impl).accountCall(account, "events?streams=a%2Fb");
+    expect(ok.calls[0].url).toBe("https://a.example.com/events?streams=a%2Fb");
+  });
+
+  it("[HTTP5b] the admin token only goes to the platform's hosts", async () => {
+    const { impl, calls } = fakeFetch({
+      [`GET ${HOME}system/admin/cores`]: {
+        body: {
+          cores: [
+            { id: "core-a", url: "https://core-a.pryv.example.com/", hosting: null, available: true },
+            { id: "core-x", url: "https://core-x.attacker.example.org/", hosting: null, available: true },
+            { id: "core-h", url: "http://core-h.pryv.example.com/", hosting: null, available: true },
+          ],
+        },
+      },
+    });
+    const api = new HttpPortalApi(ROOT, impl);
+    expect((await api.listCores(ACCOUNT, session())).map((c) => c.id)).toEqual(["core-a"]);
+    const foreign = { id: "core-x", url: "https://core-x.attacker.example.org/", hosting: null, available: true };
+    await expect(api.adminCall(session(), foreign, "admin/users")).rejects.toMatchObject({ id: "foreign-core" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("[HTTP5c] sign-out ends the personal session on the account's endpoint", async () => {
+    const { impl, calls } = fakeFetch({ [`POST ${HOME}auth/logout`]: { body: {} } });
+    await new HttpPortalApi(ROOT, impl).logout(ACCOUNT);
+    expect(calls).toMatchObject([{ method: "POST", url: `${HOME}auth/logout`, headers: { authorization: "personal-1" } }]);
   });
 
   it("[HTTP6] an unreachable platform is an ApiError with id unreachable", async () => {
@@ -241,6 +283,16 @@ describe("[HTTP] portal API over HTTP", () => {
     });
     await expect(new HttpPortalApi(root, loop.impl).openAdminSession(account)).rejects.toMatchObject({ id: "invalid-operation" });
     expect(loop.calls).toHaveLength(2);
+    // Never outside the platform's hosts.
+    const away = fakeFetch({
+      [`GET ${root}service/info`]: { body: { api: "https://core.example.com/{username}/" } },
+      [`POST ${root}system/admin/session`]: {
+        status: 400,
+        body: { error: { id: "invalid-operation", message: "x", data: { homeCoreUrl: "https://core-b.attacker.example.org/" } } },
+      },
+    });
+    await expect(new HttpPortalApi(root, away.impl).openAdminSession(account)).rejects.toMatchObject({ id: "invalid-operation" });
+    expect(away.calls).toHaveLength(2);
   });
 
   it("[HTTP10] without cores:read (404 on the list) a live session works on its home core only", async () => {

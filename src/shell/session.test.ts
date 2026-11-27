@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { AccountSession, AdminSession } from "./api/types";
-import { restoreSession, saveSession, SESSION_STORAGE_KEY, sessionReducer, SIGNED_OUT, type SessionState } from "./session";
+import {
+  ACTIVITY_STORAGE_KEY,
+  restoreSession,
+  saveActivity,
+  saveSession,
+  SESSION_STORAGE_KEY,
+  sessionReducer,
+  SIGNED_OUT,
+  type SessionState,
+} from "./session";
 
 const account: AccountSession = { username: "alice", apiEndpoint: "https://alice.example.com/", token: "personal-1" };
 const admin: AdminSession = {
@@ -58,20 +67,37 @@ describe("[STOR] session storage", () => {
 
   it("[STOR2] restored, an expired admin session dropped back to the account session", () => {
     saveSession({ status: "admin", account, admin }, sessionStorage);
-    expect(restoreSession(sessionStorage, 1_000_000)).toMatchObject({ status: "admin" });
-    expect(restoreSession(sessionStorage, 3_000_000)).toMatchObject({ status: "account", account });
+    saveActivity(900_000, sessionStorage);
+    expect(restoreSession(sessionStorage, 1_000_000).state).toMatchObject({ status: "admin" });
+    expect(restoreSession(sessionStorage, 3_000_000).state).toMatchObject({ status: "account", account });
     // A session stored by an older build (`expires` in seconds) is dropped.
     sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ account, admin: { token: "t", expires: 9_999_999_999 } }));
-    expect(restoreSession(sessionStorage, 1_000_000)).toMatchObject({ status: "account" });
+    expect(restoreSession(sessionStorage, 1_000_000).state).toMatchObject({ status: "account" });
   });
 
-  it("[STOR3] signed-out and mfa states clear it; garbage reads as signed-out", () => {
+  it("[STOR3] signed-out and mfa states clear it, last activity included; garbage reads as signed-out", () => {
     saveSession({ status: "account", account, adminRefused: false, error: null }, sessionStorage);
+    saveActivity(1, sessionStorage);
     saveSession({ status: "mfa", pending: { username: "a", apiEndpoint: "x", mfaToken: "m" }, error: null }, sessionStorage);
     expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
+    expect(sessionStorage.getItem(ACTIVITY_STORAGE_KEY)).toBeNull();
     sessionStorage.setItem(SESSION_STORAGE_KEY, "{not json");
-    expect(restoreSession(sessionStorage)).toEqual(SIGNED_OUT);
+    expect(restoreSession(sessionStorage)).toEqual({ state: SIGNED_OUT, locked: null });
     sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ account: { username: "a" } }));
-    expect(restoreSession(sessionStorage)).toEqual(SIGNED_OUT);
+    expect(restoreSession(sessionStorage)).toEqual({ state: SIGNED_OUT, locked: null });
+  });
+
+  it("[STOR4] the idle lock survives a reload: past the idle limit (or without a known activity) it comes back locked", () => {
+    const idleMs = 15 * 60_000;
+    saveSession({ status: "admin", account, admin }, sessionStorage);
+    saveActivity(1_000_000, sessionStorage);
+    expect(restoreSession(sessionStorage, 1_000_000 + idleMs - 1, idleMs).state.status).toBe("admin");
+    // The credentials come back to be ended server side; an expired admin session is not among them.
+    const late = restoreSession(sessionStorage, 1_000_000 + idleMs + 1, idleMs);
+    expect(late.state).toEqual({ status: "signed-out", error: "idle" });
+    expect(late.locked).toEqual({ account, admin });
+    expect(restoreSession(sessionStorage, 3_000_000, idleMs).locked).toEqual({ account, admin: null });
+    sessionStorage.removeItem(ACTIVITY_STORAGE_KEY);
+    expect(restoreSession(sessionStorage, 1_000_000, idleMs).state).toEqual({ status: "signed-out", error: "idle" });
   });
 });

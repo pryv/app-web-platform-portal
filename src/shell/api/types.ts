@@ -3,7 +3,11 @@ import type { CoreRef, PortalContext, SetupState, SpaceId } from "../../contract
 /** The server contract versions this build understands (`contract` of `GET /system/portal/settings`). */
 export const SUPPORTED_CONTRACTS: readonly number[] = [1];
 
-/** `GET /system/setup/status` (unauthenticated), the `setup` object of the answer. */
+/**
+ * `GET /system/setup/status` (unauthenticated), the `setup` object of the
+ * answer. Its `setupPageUrl` and `portalUrl` are not read: the shell links the
+ * built-in setup page of its own API root.
+ */
 export interface SetupStatus {
   state: SetupState;
   /** A setup code is waiting to be redeemed (pending only). */
@@ -12,10 +16,6 @@ export interface SetupStatus {
   codeExpiresAt: number | null;
   /** Administrators must sign in with their second factor on this platform. */
   mfaRequired: boolean;
-  /** The built-in setup page of the core that answered, or null when it has no public address. */
-  setupPageUrl: string | null;
-  /** The portal's address on this platform (`portal.site`), or null. */
-  portalUrl: string | null;
 }
 
 /**
@@ -85,6 +85,8 @@ export interface PortalApi {
   login(username: string, password: string): Promise<LoginResult>;
   /** Second factor (`POST <apiEndpoint>mfa/verify`, `Authorization: <mfaToken>`). */
   verifyMfa(pending: { username: string; apiEndpoint: string; mfaToken: string }, code: string): Promise<AccountSession>;
+  /** Ends the personal session (`POST <apiEndpoint>auth/logout`, `Authorization: <personal token>`). */
+  logout(account: AccountSession): Promise<void>;
   /**
    * Opens an admin session on the home core. Fails with a 404 ApiError when
    * the account holds no role, `mfaRequired` when administrators need a

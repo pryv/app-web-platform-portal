@@ -6,7 +6,7 @@ import { MODULES } from "../modules";
 import App from "./App";
 import { MOCK_MFA_CODE, MockPortalApi, type MockScenario } from "./api/mock";
 import { DEFAULT_LOCAL_SETTINGS } from "./localSettings";
-import { SESSION_STORAGE_KEY } from "./session";
+import { ACTIVITY_STORAGE_KEY, SESSION_STORAGE_KEY } from "./session";
 import { ShellProvider } from "./ShellProvider";
 
 function renderShell(opts: { path?: string; scenario?: Partial<MockScenario>; modules?: readonly PortalModule[]; debug?: boolean } = {}) {
@@ -168,6 +168,27 @@ describe("[SHELL] portal shell against the mock API", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeTruthy();
     expect(api.calls).toContain("closeAdminSession");
+    expect(api.calls).toContain("logout");
+    expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
+  });
+
+  it("[SHELL14b] a reload past the idle limit comes back locked and ends both sessions", async () => {
+    const account = { username: "owner", apiEndpoint: "https://owner.mock.test/", token: "mock-personal-9" };
+    const admin = {
+      token: "mock-admin-9",
+      expiresAt: Date.now() + 3_600_000,
+      userId: "id-owner",
+      homeCore: "core-a",
+      mfaAt: null,
+      stepUpFresh: false,
+      permissions: [],
+      homeCoreUrl: "https://core-a.mock.test/",
+    };
+    sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ account, admin }));
+    sessionStorage.setItem(ACTIVITY_STORAGE_KEY, String(Date.now() - (DEFAULT_LOCAL_SETTINGS.idleMinutes + 1) * 60_000));
+    const api = renderShell({ path: "/overview" });
+    expect(await screen.findByText("You were signed out after a period of inactivity.")).toBeTruthy();
+    await waitFor(() => expect(api.calls).toEqual(expect.arrayContaining(["closeAdminSession", "logout"])));
     expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
   });
 

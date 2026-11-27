@@ -35,3 +35,18 @@
   role").
 - A core without `GET /system/portal/settings` (404) gives both spaces and every module; without `cores:read`
   the administrator works on the home core only; a core naming the account's home core gets one retry there.
+- The build follows the core's exact portal CSP (`scripts/csp.mjs`, copied from the core): assets are never
+  inlined (`assetsInlineLimit: 0`), and the build check refuses inline script or style, `data:` URLs in pages,
+  stylesheets and scripts, and anything from another host.
+
+### Security
+
+- Sign-out, the idle lock and an ended admin session also end the personal session (`auth/logout`), best effort.
+- The idle lock survives a reload: the last activity time is kept in `sessionStorage`, and a session restored
+  past `session.idleMinutes` comes back signed out (both sessions ended server side).
+- The admin token only goes to the platform's hosts: the home-core retry and the listed cores are accepted
+  only on the API root's origin or `https:` under its parent domain; `adminOn` only reaches a listed core.
+- Module paths are resolved and must stay below their base: encoded dot segments, encoded slashes and
+  backslashes are refused.
+- A repeated slash in the page address no longer moves the derived API root.
+- No `localStorage`, IndexedDB or cookie in application code: a source test replaces the build-output regex.

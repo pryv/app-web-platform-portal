@@ -26,7 +26,7 @@ function strings(raw: unknown): string[] {
   return Array.isArray(raw) ? raw.filter((s): s is string => typeof s === "string") : [];
 }
 
-/** `GET /system/setup/status`: `{ setup: { state, codePending, codeExpiresAt, mfaRequired, setupPageUrl, portalUrl } }`. */
+/** `GET /system/setup/status`: `{ setup: { state, codePending, codeExpiresAt, mfaRequired, setupPageUrl, portalUrl } }` (the URLs unused). */
 export function parseSetupStatus(body: unknown): SetupStatus {
   const setup = object(object(body, "setup status").setup, "setup status");
   return {
@@ -34,8 +34,6 @@ export function parseSetupStatus(body: unknown): SetupStatus {
     codePending: setup.codePending === true,
     codeExpiresAt: num(setup.codeExpiresAt),
     mfaRequired: setup.mfaRequired === true,
-    setupPageUrl: str(setup.setupPageUrl),
-    portalUrl: str(setup.portalUrl),
   };
 }
 

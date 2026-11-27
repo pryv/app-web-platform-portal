@@ -69,25 +69,59 @@ interface Stored {
   admin?: AdminSession;
 }
 
-/** Keep the signed-in state for this tab (reloads, deep links). Anything else clears it. */
+/** Last click or key press of the signed-in user (ms), so the idle lock survives a reload. */
+export const ACTIVITY_STORAGE_KEY = "platform-portal.activity";
+
+/** Keep the signed-in state for this tab (reloads, deep links). Anything else clears it, last activity included. */
 export function saveSession(state: SessionState, storage: Storage | null = safeSessionStorage()): void {
   if (storage == null) return;
   try {
     if (state.status === "account") storage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ account: state.account }));
     else if (state.status === "admin")
       storage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ account: state.account, admin: state.admin }));
-    else storage.removeItem(SESSION_STORAGE_KEY);
+    else {
+      storage.removeItem(SESSION_STORAGE_KEY);
+      storage.removeItem(ACTIVITY_STORAGE_KEY);
+    }
   } catch {
     // storage blocked or full: the session holds for this page only
   }
 }
 
-/** The stored state, with an expired admin session dropped. */
+export function saveActivity(at: number, storage: Storage | null = safeSessionStorage()): void {
+  try {
+    storage?.setItem(ACTIVITY_STORAGE_KEY, String(at));
+  } catch {
+    // storage blocked: the idle lock holds for this page only
+  }
+}
+
+export function readActivity(storage: Storage | null = safeSessionStorage()): number | null {
+  try {
+    const at = Number(storage?.getItem(ACTIVITY_STORAGE_KEY) ?? NaN);
+    return Number.isFinite(at) ? at : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface Restored {
+  state: SessionState;
+  /** Credentials of a session restored past the idle limit: to end server side (it comes back signed out). */
+  locked: { account: AccountSession; admin: AdminSession | null } | null;
+}
+
+/**
+ * The stored state, with an expired admin session dropped. A session whose
+ * last activity is older than `idleMs` (or unknown) comes back signed out
+ * with reason `idle`, its credentials in `locked`.
+ */
 export function restoreSession(
   storage: Storage | null = safeSessionStorage(),
   nowMs: number = Date.now(),
-): SessionState {
-  if (storage == null) return SIGNED_OUT;
+  idleMs: number = Number.POSITIVE_INFINITY,
+): Restored {
+  if (storage == null) return { state: SIGNED_OUT, locked: null };
   let stored: Stored | null = null;
   try {
     stored = JSON.parse(storage.getItem(SESSION_STORAGE_KEY) ?? "null") as Stored | null;
@@ -95,20 +129,26 @@ export function restoreSession(
     stored = null;
   }
   const account = stored?.account;
-  if (account == null || typeof account.token !== "string" || typeof account.apiEndpoint !== "string") return SIGNED_OUT;
-  const admin = stored?.admin;
-  if (
-    admin != null &&
-    typeof admin.token === "string" &&
-    typeof admin.expiresAt === "number" &&
-    admin.expiresAt > nowMs &&
-    typeof admin.homeCore === "string" &&
-    typeof admin.homeCoreUrl === "string" &&
-    Array.isArray(admin.permissions)
-  ) {
-    return { status: "admin", account, admin };
+  if (account == null || typeof account.token !== "string" || typeof account.apiEndpoint !== "string") {
+    return { state: SIGNED_OUT, locked: null };
   }
-  return { status: "account", account, adminRefused: false, error: null };
+  const raw = stored?.admin;
+  const admin =
+    raw != null &&
+    typeof raw.token === "string" &&
+    typeof raw.expiresAt === "number" &&
+    raw.expiresAt > nowMs &&
+    typeof raw.homeCore === "string" &&
+    typeof raw.homeCoreUrl === "string" &&
+    Array.isArray(raw.permissions)
+      ? raw
+      : null;
+  const lastActivity = readActivity(storage);
+  if (lastActivity == null || nowMs - lastActivity > idleMs) {
+    return { state: { status: "signed-out", error: "idle" }, locked: { account, admin } };
+  }
+  if (admin != null) return { state: { status: "admin", account, admin }, locked: null };
+  return { state: { status: "account", account, adminRefused: false, error: null }, locked: null };
 }
 
 function safeSessionStorage(): Storage | null {

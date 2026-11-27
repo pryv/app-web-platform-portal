@@ -49,6 +49,35 @@ export function homeCoreRoot(apiTemplate: string, apiEndpoint: string, apiRoot: 
   return host.includes("{username}") ? new URL(apiEndpoint).origin + "/" : apiRoot;
 }
 
+/**
+ * Whether `url` is a host of the platform the API root belongs to: the API
+ * root's own origin (dnsLess, loopback development), or an `https:` host
+ * equal to the API root's host or under its parent domain (`reg.example.com`
+ * -> `example.com` and `*.example.com`; a two-label host is its own parent; an
+ * IP address only matches itself). The admin and personal tokens only go to
+ * such hosts.
+ */
+export function isPlatformUrl(url: string, apiRoot: string): boolean {
+  let target: URL;
+  let root: URL;
+  try {
+    target = new URL(url);
+    root = new URL(apiRoot);
+  } catch {
+    return false;
+  }
+  if (target.username !== "" || target.password !== "") return false;
+  if (target.origin === root.origin) return true;
+  if (target.protocol !== "https:") return false;
+  const host = target.hostname.toLowerCase();
+  const rootHost = root.hostname.toLowerCase();
+  if (host === rootHost) return true;
+  if (/^[\d.]+$/.test(rootHost) || rootHost.startsWith("[")) return false;
+  const labels = rootHost.split(".");
+  const parent = labels.length >= 3 ? labels.slice(1).join(".") : rootHost;
+  return host === parent || host.endsWith("." + parent);
+}
+
 export function withSlash(url: string): string {
   return url.endsWith("/") ? url : url + "/";
 }

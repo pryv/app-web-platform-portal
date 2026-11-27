@@ -99,7 +99,7 @@ export interface PortalContext {
 export interface ModuleApi {
   /** Admin call on the current core: `path` is relative to `<core>/system/`, for example `admin/cores`. */
   admin<T = unknown>(path: string, init?: RequestInit): Promise<T>;
-  /** Admin call on a given core (fan-out modules). */
+  /** Admin call on a given core (fan-out modules): one of `cores`, called at its listed URL, else refused. */
   adminOn<T = unknown>(core: CoreRef, path: string, init?: RequestInit): Promise<T>;
   /** Call on the signed-in account's API: `path` is relative to its API endpoint, for example `access-info`. */
   account<T = unknown>(path: string, init?: RequestInit): Promise<T>;

@@ -1,5 +1,5 @@
 import type { CoreRef, PortalContext } from "../../contract";
-import { apiEndpointFor, homeCoreRoot, withSlash } from "../platform";
+import { apiEndpointFor, homeCoreRoot, isPlatformUrl, withSlash } from "../platform";
 import {
   ApiError,
   defaultPortalSettings,
@@ -73,6 +73,10 @@ export class HttpPortalApi implements PortalApi {
     return { username: pending.username, apiEndpoint: pending.apiEndpoint, token: body.token };
   }
 
+  async logout(account: AccountSession): Promise<void> {
+    await this.json(account.apiEndpoint + "auth/logout", { method: "POST", headers: { authorization: account.token } });
+  }
+
   async openAdminSession(account: AccountSession): Promise<AdminSession> {
     const { api } = await this.loadServiceInfo();
     const first = homeCoreRoot(api, account.apiEndpoint, this.apiRoot);
@@ -82,7 +86,7 @@ export class HttpPortalApi implements PortalApi {
       // The core that answered hosts another account set: it names the
       // account's home core (`invalid-operation`, data `{ homeCoreUrl }`). One retry there.
       const other = homeCoreRedirect(err, first);
-      if (other == null) throw err;
+      if (other == null || !isPlatformUrl(other, this.apiRoot)) throw err;
       return await this.createAdminSession(account, other);
     }
   }
@@ -106,7 +110,9 @@ export class HttpPortalApi implements PortalApi {
 
   async listCores(_account: AccountSession, session: AdminSession): Promise<CoreRef[]> {
     try {
-      return parseCores(await this.json<unknown>(session.homeCoreUrl + "system/admin/cores", { headers: adminAuth(session) }));
+      const cores = parseCores(await this.json<unknown>(session.homeCoreUrl + "system/admin/cores", { headers: adminAuth(session) }));
+      // A core listed outside the platform's hosts never gets the admin token.
+      return cores.filter((c) => isPlatformUrl(c.url, this.apiRoot));
     } catch (err) {
       // Listing the cores needs `cores:read`. Without it (or with an ended
       // session) the core answers 404: when the session still reads, the
@@ -124,14 +130,17 @@ export class HttpPortalApi implements PortalApi {
   }
 
   adminCall<T>(session: AdminSession, core: CoreRef, path: string, init: RequestInit = {}): Promise<T> {
-    return this.json<T>(core.url + "system/" + relative(path), {
+    if (!isPlatformUrl(core.url, this.apiRoot)) {
+      return Promise.reject(new ApiError(0, "foreign-core", `not a core of this platform: ${core.url}`));
+    }
+    return this.json<T>(resolveUnder(core.url + "system/", path), {
       ...init,
       headers: { ...headersOf(init), ...adminAuth(session) },
     });
   }
 
   accountCall<T>(account: AccountSession, path: string, init: RequestInit = {}): Promise<T> {
-    return this.json<T>(account.apiEndpoint + relative(path), {
+    return this.json<T>(resolveUnder(account.apiEndpoint, path), {
       ...init,
       headers: { ...headersOf(init), authorization: account.token },
     });
@@ -216,10 +225,20 @@ function headersOf(init: RequestInit): Record<string, string> {
   return Object.fromEntries(new Headers(init.headers).entries());
 }
 
-/** Refuse absolute URLs and parent segments: a module only names a path below its base. */
-function relative(path: string): string {
-  if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("/") || path.split(/[/?#]/).includes("..")) {
-    throw new Error(`not a relative API path: ${path}`);
-  }
-  return path;
+/**
+ * `base` + a module's relative `path`, refused unless the result stays below
+ * `base`: no scheme, no leading slash, no backslash, no `..` segment, plain
+ * or percent-encoded (`%2e`, `%2f`, `%5c` in the path part).
+ */
+function resolveUnder(base: string, path: string): string {
+  const pathPart = path.split(/[?#]/)[0];
+  const refused =
+    /^[a-z][a-z0-9+.-]*:/i.test(path) ||
+    path.startsWith("/") ||
+    path.includes("\\") ||
+    /%(2e|2f|5c)/i.test(pathPart) ||
+    pathPart.split("/").some((segment) => segment === "." || segment === "..");
+  const url = refused ? null : new URL(path, base).href;
+  if (url == null || !url.startsWith(base)) throw new Error(`not a relative API path: ${path}`);
+  return url;
 }

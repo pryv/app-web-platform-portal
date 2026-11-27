@@ -87,25 +87,42 @@ The consequence for modules: **routes have no path parameters.** Identifiers go 
 (`users/details?id=...`), so that every route is a known page. An address that is not a page gets the static
 `404.html`, which loads nothing.
 
-**Content Security Policy.** The build runs under the policy a core adds on the hosted site:
+The DNS-topology rule assumes the portal's host is exactly `<site>.<dns.domain>` (a `hostedSites` entry). On
+any other host, set `platform.apiRoot`.
+
+**Content Security Policy.** The build runs under the policy a core adds on the hosted site
+(`portalSiteCsp()` of the core), exactly:
 
 ```
-default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self';
-connect-src 'self' <platform origins>; object-src 'none'; base-uri 'self'; form-action 'self'
+default-src 'self'; connect-src 'self' https://*.<dns.domain>; object-src 'none'; base-uri 'self'; form-action 'self'
 ```
 
-No inline script, no inline style, no font or script from another host: `npm run build` fails when a page
-breaks one of these rules. Fonts and images must be part of the build.
+(dnsLess: `connect-src 'self'`.) Scripts, styles, images and fonts fall back to `default-src 'self'`: no
+inline script or style, no `data:` URL, nothing from another host. Assets are never inlined
+(`build.assetsInlineLimit: 0`), and `npm run build` fails when a page, stylesheet or script needs more than
+this policy grants: the check derives its rules from a copy of that string (`scripts/csp.mjs`, which names
+its source in the core). Fonts and images must be files of the build.
 
 **What the policy does not cover.** With `proxy:`, the code runs from the publishing host with the
-administrator's session. The policy stops it from loading foreign code or sending data to a foreign host by
-`fetch`, but a tampered build could still misuse a live session inside the platform. Operators who cannot
-accept that residual risk use `static:` with a release tarball whose checksum they verified.
+administrator's session. The policy stops it from loading foreign code and from calling hosts outside the
+platform, but **`connect-src` to the platform's own hosts does not stop exfiltration**: a tampered build can
+still write a stolen token as an event into an account the attacker holds on the same platform
+(`https://<attacker>.<dns.domain>/events`, or `/<attacker>/events` in dnsLess), send it in the URL of
+another hosted site whose `proxy:` forwards path and query to its own upstream, or navigate the page away
+with it (no `connect-src` stops navigation). Operators who cannot accept that residual risk use `static:`
+with a release tarball whose checksum they verified (see [Publishing](#publishing)).
 
 **Tokens.** The admin session token and the account token live in memory and in this tab's `sessionStorage`,
 never in `localStorage`, never in a URL. No cookie is used: every call carries a bearer header, and only goes
-to the platform's API root, the cores it lists (or the home core a core names when it refuses to open an
-admin session), or the signed-in account's API endpoint.
+to the platform's API root, the signed-in account's API endpoint, and the cores it lists (or the home core a
+core names when it refuses to open an admin session) when they are on the platform's hosts: the API root's
+origin, or `https:` under the API root's parent domain (`reg.example.com` -> `*.example.com`). Signing out,
+the idle lock and an ended admin session close the admin session and end the personal session
+(`auth/logout`), best effort. The last activity time is kept in `sessionStorage` too, so a reload past
+`session.idleMinutes` comes back signed out. Closing the tab ends nothing server side: the admin session
+lives until its expiry (it cannot be renewed without the personal token), the personal session until the
+platform's session length, and some browsers restore a closed tab's `sessionStorage`. Sign out before
+closing.
 
 ## For implementers: modules
 
@@ -197,16 +214,17 @@ also carry the API's `meta`; the shell maps them in `src/shell/api/wire.ts`.
 | Call | Auth | Answer |
 |---|---|---|
 | `GET <root>service/info` | none | `{ api, ... }`: the `api` template finds an account's endpoint |
-| `GET <root>system/setup/status` | none | `{ setup: { state: "pending" \| "ready", codePending, codeExpiresAt, mfaRequired, setupPageUrl, portalUrl } }` |
+| `GET <root>system/setup/status` | none | `{ setup: { state: "pending" \| "ready", codePending, codeExpiresAt, mfaRequired, setupPageUrl, portalUrl } }` (the two URLs are not read: the shell links `<root>system/setup/`) |
 | `GET <root>system/portal/settings` | none | `{ contract, spaces: ["admin", "developer"], modules: { disabled: [], order: [] } }`; 404 on a core without it (both spaces, every module) |
 | `POST <apiEndpoint>auth/login` | none, body `{ username, password, appId: "pryv-platform-portal" }` | `{ token }`, or `{ mfaToken }` when the account has a second factor |
 | `POST <apiEndpoint>mfa/verify` | `Authorization: <mfaToken>`, body `{ code }` | `{ token }` |
-| `POST <home>system/admin/session` | `Authorization: <personal token>`, body `{ username }` | 201 `{ adminSession: { token, expiresAt, userId, homeCore, mfaAt, stepUpFresh, permissions: [] } }`. 404 `unknown-resource` when the account holds no role; 403 `forbidden` with data `{ mfaRequired: true }` when administrators need a second factor the sign-in did not prove; 400 `invalid-operation` while setup is pending, or with data `{ homeCoreUrl }` from a core that is not the account's home core (the shell retries there once, same scheme only) |
+| `POST <apiEndpoint>auth/logout` | `Authorization: <personal token>` | any 2xx; sent on every sign-out, errors ignored |
+| `POST <home>system/admin/session` | `Authorization: <personal token>`, body `{ username }` | 201 `{ adminSession: { token, expiresAt, userId, homeCore, mfaAt, stepUpFresh, permissions: [] } }`. 404 `unknown-resource` when the account holds no role; 403 `forbidden` with data `{ mfaRequired: true }` when administrators need a second factor the sign-in did not prove; 400 `invalid-operation` while setup is pending, or with data `{ homeCoreUrl }` from a core that is not the account's home core (the shell retries there once, same scheme, platform hosts only) |
 | `GET <home>system/admin/session` | admin session | `{ adminSession: { userId, homeCore, mfaAt, createdAt, expiresAt, stepUpFresh, permissions, grants: [{ role, scope, ... }] } }` (the shell reads it only to tell "no `cores:read`" from "session ended") |
 | `POST <home>system/admin/session/renew` | admin session, body `{ personalToken }` | `{ adminSession: { expiresAt, mfaAt } }`; the shell renews when less than 5 minutes are left and the administrator is active |
 | `POST <home>system/admin/session/step-up` | admin session, body `{ personalToken }` | the same, with a fresh `mfaAt`; 403 `forbidden` with data `{ stepUp: true }` when the sign-in behind the token is not recent enough |
 | `DELETE <home>system/admin/session` | admin session | 204 |
-| `GET <home>system/admin/cores` | admin session with `cores:read` | `{ cores: [{ id, url, hosting, available, userCount }] }`. Without `cores:read` (404) the shell works on the home core only |
+| `GET <home>system/admin/cores` | admin session with `cores:read` | `{ cores: [{ id, url, hosting, available, userCount }] }`; a core whose `url` is not on the platform's hosts is left out. Without `cores:read` (404) the shell works on the home core only |
 | `GET <core>system/admin/portal/context` | admin session | `{ portalContext: { core: { id, url }, setup: { state }, subject: { kind, userId, permissions: [] }, capabilities: [], portal: { url, setupPageUrl }, adminSession: { ttlMinutes, stepUpMinutes, mfaRequired } } }`, mapped to the modules' `PortalContext` (`permissions` from `subject`, `hosting` from the core list, `lockdown` empty unless the answer holds one) |
 | module calls `<core>system/<path>` | admin session | as the route defines |
 

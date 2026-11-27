@@ -82,8 +82,6 @@ export class MockPortalApi implements PortalApi {
       codePending: this.scenario.setup === "pending",
       codeExpiresAt: null,
       mfaRequired: this.scenario.adminMfaRequired,
-      setupPageUrl: this.home().url + "system/setup/",
-      portalUrl: null,
     };
   }
 
@@ -111,6 +109,11 @@ export class MockPortalApi implements PortalApi {
     const token = this.nextToken("personal");
     this.mfaTokens.add(token);
     return { username: pending.username, apiEndpoint: pending.apiEndpoint, token };
+  }
+
+  async logout(account: AccountSession): Promise<void> {
+    this.calls.push("logout");
+    this.mfaTokens.delete(account.token);
   }
 
   async openAdminSession(account: AccountSession): Promise<AdminSession> {
