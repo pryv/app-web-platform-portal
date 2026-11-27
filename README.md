@@ -13,6 +13,7 @@ Stack: React, TypeScript, Vite, Tailwind, React Router (history routing). Licens
 
 - [For operators](#for-operators)
 - [Serving](#serving)
+- [Publishing](#publishing)
 - [For implementers: modules](#for-implementers-modules)
 - [Server contract](#server-contract)
 - [Extension points](#extension-points)
@@ -123,6 +124,55 @@ the idle lock and an ended admin session close the admin session and end the per
 lives until its expiry (it cannot be renewed without the personal token), the personal session until the
 platform's session length, and some browsers restore a closed tab's `sessionStorage`. Sign out before
 closing.
+
+## Publishing
+
+Cores proxy the published build, so whoever can change it runs code with administrator sessions on every
+platform that points at it. A published version is therefore immutable, and only CI publishes.
+
+**Layout of the Pages branch (`gh-pages`):**
+
+| Path | What | Changes |
+|---|---|---|
+| `<x.y.z>/` | the build of version `x.y.z` (the core's default `hostedSites` entry pins one) | never: a publish that would change or remove a file there is refused |
+| `c<contract>/` | the latest build of each contract in `SUPPORTED_CONTRACTS` | at every publish |
+| `404.html` | static, asset-free page for addresses that are no page (what Pages should answer on a miss under this repository's site; to verify once Pages is on: `curl -i https://pryv.github.io/app-web-platform-portal/0.0.0/nope`) | never, once written |
+
+**Workflows (`.github/workflows/`):**
+
+- `ci.yml`, on every pull request and push to `main`: `npm ci`, lint, typecheck, tests, build (with the CSP
+  check), `npm audit --omit=dev --audit-level=high`.
+- `publish.yml`, run by hand on `main` or by pushing a tag `v<x.y.z>` equal to `package.json`'s version. It
+  refuses an existing release, runs the same checks, builds, then:
+  - lays the build out with `scripts/publish-pages.mjs` (refuses an existing `<x.y.z>/`),
+  - stages the Pages branch and runs `scripts/check-pages-immutable.mjs`: every `<x.y.z>/` file and the root
+    `404.html` of the branch's last commit must keep the same git blob (identical bytes),
+  - packs `dist/` into `app-web-platform-portal-<x.y.z>.tgz` (reproducible tar, `gzip -n`), with its sha256,
+  - attests the tarball's build provenance (`actions/attest-build-provenance`),
+  - creates the release `v<x.y.z>` with the tarball, the `.sha256` file and the checksum in the notes,
+  - pushes the Pages branch (fast-forward only).
+
+  The job runs in the environment `pages-publish`. Every action is pinned by commit SHA. If the push fails
+  after the release was created, delete that release (and its tag if the run created it) before running
+  again, or publish the next version.
+
+Operators who serve a `static:` copy verify it with `sha256sum -c app-web-platform-portal-<x.y.z>.tgz.sha256`
+and `gh attestation verify app-web-platform-portal-<x.y.z>.tgz --repo pryv/app-web-platform-portal`.
+
+**Repository settings an administrator must enable** (they are not in the files, and this repository does
+not change them by itself):
+
+1. **Protected `main`**: pull request with an approving review required, the CI workflow's `check` job required,
+   no force-push, no deletion; signed commits recommended.
+2. **Tags `v*`**: a tag ruleset restricting creation to maintainers, no update, no deletion; signed tags
+   recommended (`git tag -s`).
+3. **Environment `pages-publish`**: required reviewer(s), deployment branches and tags limited to `main` and
+   `v*`.
+4. **Pages branch `gh-pages`**: no force-push, no deletion, pushes only from the publish workflow (a ruleset
+   whose bypass list holds GitHub Actions only).
+5. **Pages source**: deploy from the branch `gh-pages`, folder `/`.
+6. **Actions**: workflow permissions read-only by default (the publish job asks for what it needs), and
+   "Allow GitHub Actions to create and approve pull requests" off.
 
 ## For implementers: modules
 

@@ -23,6 +23,13 @@
 - `src/shell/serverNames.ts`: the server's permission and capability names, with a test refusing a module that
   requires a name outside them.
 
+- CI (`.github/workflows/ci.yml`: lint, typecheck, tests, build, runtime audit) and a publish workflow
+  (`publish.yml`, manual on `main` or tag `v<x.y.z>`, environment `pages-publish`, actions pinned by commit
+  SHA): new `<x.y.z>/` directory on `gh-pages` (an existing one is refused), `c<contract>/` aliases, root
+  `404.html` written once, an immutability check of earlier files (`scripts/check-pages-immutable.mjs`), a
+  release with the reproducible tarball, its sha256 and a build provenance attestation. README "Publishing"
+  lists the repository settings an administrator must enable.
+
 ### Changed
 
 - The HTTP client follows the core's administration routes: admin session answer
