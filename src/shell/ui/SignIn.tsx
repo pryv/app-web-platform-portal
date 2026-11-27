@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { SpaceId } from "../../contract";
+import { ADMIN_MFA_REQUIRED } from "../session";
 import { useShell } from "../shellContext";
 import { Card } from "./parts";
 
@@ -79,6 +80,15 @@ export function AdminEntry() {
   const [busy, setBusy] = useState(false);
   if (shell.session.status !== "account") return null;
   const { account, adminRefused, error } = shell.session;
+  if (adminRefused && error === ADMIN_MFA_REQUIRED) {
+    return (
+      <Card title={t("spaces.admin")}>
+        <p role="alert" className="text-danger">
+          {t("signIn.adminMfaRequired", { username: account.username })}
+        </p>
+      </Card>
+    );
+  }
   if (adminRefused) {
     return (
       <Card title={t("spaces.admin")}>

@@ -7,8 +7,9 @@ theming.
 
 Stack: React, TypeScript, Vite, Tailwind, React Router (history routing). License: BSD-3-Clause.
 
-> **Status: shell only.** This version is the shell and two example modules, developed against an in-memory
-> mock of the server contract below. The administration routes it calls are not in a released core yet.
+> **Status: shell only.** This version is the shell and two example modules. It follows the administration
+> routes of the core's current development line (see [Server contract](#server-contract)); they are not in a
+> released core yet. The in-memory mock (`npm run dev:mock`) answers with the same shapes.
 
 - [For operators](#for-operators)
 - [Serving](#serving)
@@ -21,7 +22,8 @@ Stack: React, TypeScript, Vite, Tailwind, React Router (history routing). Licens
 
 Administrators are Pryv.io accounts that hold a role on the platform: there is no separate admin password.
 An administrator signs in with their account (and its second factor) on its home core; the portal then opens
-a short-lived **admin session** (60 minutes, kept in this browser tab only) and calls the cores with it.
+a short-lived **admin session** (`admin.session.ttlMinutes` on the core, 60 by default, kept in this browser
+tab only), renews it while the administrator is active, and calls the cores with it.
 
 The portal has two spaces:
 
@@ -36,6 +38,8 @@ core's configuration, published read-only at `GET /system/portal/settings`):
 - which spaces exist (for example only `admin`),
 - which modules are switched off,
 - the order of the modules.
+
+A core that does not publish these settings (404) gets both spaces and every module.
 
 What each administrator sees on a core follows the roles they hold there and what that core offers
 (`GET /system/admin/portal/context`). Hiding a page is a convenience only: the core refuses every act the
@@ -100,7 +104,8 @@ accept that residual risk use `static:` with a release tarball whose checksum th
 
 **Tokens.** The admin session token and the account token live in memory and in this tab's `sessionStorage`,
 never in `localStorage`, never in a URL. No cookie is used: every call carries a bearer header, and only goes
-to the platform's API root, the cores it lists, or the signed-in account's API endpoint.
+to the platform's API root, the cores it lists (or the home core a core names when it refuses to open an
+admin session), or the signed-in account's API endpoint.
 
 ## For implementers: modules
 
@@ -119,7 +124,7 @@ const billing = defineModule({
   nav: [{ label: "x-acme-billing:nav", path: "billing", order: 50 }],
   routes: [{ path: "billing", element: <Billing /> }],
   requires: {
-    capabilities: ["x-acme-billing"],   // declared by the operator on the core (portal.customCapabilities)
+    capabilities: ["config"],           // all must be offered by the current core
     permissions: ["config:read"],       // all must be granted on the current core
   },
   locales: { en },                      // loaded under the namespace "x-acme-billing"
@@ -170,31 +175,45 @@ account session, without an admin portal context).
 | `requires.setup` | `GET /system/setup/status` | setup steps only while `pending`, the rest only once `ready` |
 | `requires.capabilities` | portal context `capabilities` | absent from navigation, "not available" |
 | `requires.permissions` | portal context `permissions` (this core, this administrator) | absent from navigation, "not available" |
-| lockdown `hidden` on a required capability | portal context `lockdown` | absent from navigation |
-| lockdown `readonly` on a required capability | portal context `lockdown` | shown with a notice, `readOnly: true` |
+| lockdown `hidden` on a required capability | portal context `lockdown` (not sent by current cores) | absent from navigation |
+| lockdown `readonly` on a required capability | portal context `lockdown` (not sent by current cores) | shown with a notice, `readOnly: true` |
 
-The portal refuses to start on a core whose `contract` it does not know (`SUPPORTED_CONTRACTS` in
-`src/shell/api/types.ts`).
+Capability and permission names are the server's, a fixed list that only grows: `src/shell/serverNames.ts`
+copies it, and a test refuses a module of the build that requires a name outside it (such a module would be
+gated on every core). A core offers some capabilities only with a configuration (`certs`, `dns`, `mail`,
+`audit`, `delegation`).
+
+The portal refuses to start on a core whose portal settings `contract` it does not know (`SUPPORTED_CONTRACTS`
+in `src/shell/api/types.ts`).
 
 ## Server contract
 
 What the shell calls, contract `1`. `<root>` is the API root (see [Serving](#serving)), `<home>` the account's
 home core (`https://<username>.<domain>/` with DNS, else `<root>`), `<core>` a core's `url` as listed.
 
+"Admin session" means the header `Authorization: AdminSession <token>`. Times are Unix milliseconds. Answers
+also carry the API's `meta`; the shell maps them in `src/shell/api/wire.ts`.
+
 | Call | Auth | Answer |
 |---|---|---|
 | `GET <root>service/info` | none | `{ api, ... }`: the `api` template finds an account's endpoint |
-| `GET <root>system/setup/status` | none | `{ state: "pending" \| "ready" }` |
-| `GET <root>system/portal/settings` | none | `{ contract, spaces: ["admin", "developer"], modules: { disabled: [], order: [] } }` |
+| `GET <root>system/setup/status` | none | `{ setup: { state: "pending" \| "ready", codePending, codeExpiresAt, mfaRequired, setupPageUrl, portalUrl } }` |
+| `GET <root>system/portal/settings` | none | `{ contract, spaces: ["admin", "developer"], modules: { disabled: [], order: [] } }`; 404 on a core without it (both spaces, every module) |
 | `POST <apiEndpoint>auth/login` | none, body `{ username, password, appId: "pryv-platform-portal" }` | `{ token }`, or `{ mfaToken }` when the account has a second factor |
 | `POST <apiEndpoint>mfa/verify` | `Authorization: <mfaToken>`, body `{ code }` | `{ token }` |
-| `POST <home>system/admin/session` | `Authorization: <personal token>`, body `{ username }` | `{ token, expires, userId, grants: [{ role, scope }] }`; 404 when the account holds no role |
-| `DELETE <home>system/admin/session` | `Authorization: AdminSession <token>` | any 2xx |
-| `GET <home>system/admin/cores` | admin session | `{ cores: [{ id, url, hosting, available }] }` |
-| `GET <core>system/admin/portal/context` | admin session | `{ contract, coreId, hosting, setup, capabilities: [], lockdown: { <capability>: "readonly" \| "hidden" }, permissions: [] }` |
+| `POST <home>system/admin/session` | `Authorization: <personal token>`, body `{ username }` | 201 `{ adminSession: { token, expiresAt, userId, homeCore, mfaAt, stepUpFresh, permissions: [] } }`. 404 `unknown-resource` when the account holds no role; 403 `forbidden` with data `{ mfaRequired: true }` when administrators need a second factor the sign-in did not prove; 400 `invalid-operation` while setup is pending, or with data `{ homeCoreUrl }` from a core that is not the account's home core (the shell retries there once, same scheme only) |
+| `GET <home>system/admin/session` | admin session | `{ adminSession: { userId, homeCore, mfaAt, createdAt, expiresAt, stepUpFresh, permissions, grants: [{ role, scope, ... }] } }` (the shell reads it only to tell "no `cores:read`" from "session ended") |
+| `POST <home>system/admin/session/renew` | admin session, body `{ personalToken }` | `{ adminSession: { expiresAt, mfaAt } }`; the shell renews when less than 5 minutes are left and the administrator is active |
+| `POST <home>system/admin/session/step-up` | admin session, body `{ personalToken }` | the same, with a fresh `mfaAt`; 403 `forbidden` with data `{ stepUp: true }` when the sign-in behind the token is not recent enough |
+| `DELETE <home>system/admin/session` | admin session | 204 |
+| `GET <home>system/admin/cores` | admin session with `cores:read` | `{ cores: [{ id, url, hosting, available, userCount }] }`. Without `cores:read` (404) the shell works on the home core only |
+| `GET <core>system/admin/portal/context` | admin session | `{ portalContext: { core: { id, url }, setup: { state }, subject: { kind, userId, permissions: [] }, capabilities: [], portal: { url, setupPageUrl }, adminSession: { ttlMinutes, stepUpMinutes, mfaRequired } } }`, mapped to the modules' `PortalContext` (`permissions` from `subject`, `hosting` from the core list, `lockdown` empty unless the answer holds one) |
 | module calls `<core>system/<path>` | admin session | as the route defines |
 
-Errors are Pryv errors `{ error: { id, message } }`; `id: "step-up-required"` asks for a fresh second factor.
+Errors are Pryv errors `{ error: { id, message, data? } }`. Every refusal of the admin gate (unknown route,
+missing permission, unknown or ended session, origin not allowed) is a 404 `unknown-resource`. A permission
+that needs a recent second factor (`roles:grant`, `claimCodes:mint`, `users:delete`) is refused with 403
+`forbidden` and data `{ stepUp: true }` (`ApiError.stepUpRequired`) until a step-up.
 
 ## Extension points
 

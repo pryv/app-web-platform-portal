@@ -11,7 +11,6 @@ const users: PortalModule = {
 
 function ctx(partial: Partial<PortalContext> = {}): PortalContext {
   return {
-    contract: 1,
     coreId: "core-a",
     hosting: null,
     setup: "ready",

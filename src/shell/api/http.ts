@@ -1,7 +1,8 @@
 import type { CoreRef, PortalContext } from "../../contract";
-import { apiEndpointFor, homeCoreRoot } from "../platform";
+import { apiEndpointFor, homeCoreRoot, withSlash } from "../platform";
 import {
   ApiError,
+  defaultPortalSettings,
   type AccountSession,
   type AdminSession,
   type CorePortalSettings,
@@ -9,6 +10,7 @@ import {
   type PortalApi,
   type SetupStatus,
 } from "./types";
+import { parseAdminSession, parseCores, parsePortalContext, parseRenewal, parseSetupStatus } from "./wire";
 
 /** The app id this portal signs in with (`auth.trustedApps` must accept it for the portal's origin). */
 export const PORTAL_APP_ID = "pryv-platform-portal";
@@ -30,12 +32,18 @@ export class HttpPortalApi implements PortalApi {
     this.fetchImpl = fetchImpl;
   }
 
-  setupStatus(): Promise<SetupStatus> {
-    return this.json<SetupStatus>(this.apiRoot + "system/setup/status");
+  async setupStatus(): Promise<SetupStatus> {
+    return parseSetupStatus(await this.json<unknown>(this.apiRoot + "system/setup/status"));
   }
 
-  portalSettings(): Promise<CorePortalSettings> {
-    return this.json<CorePortalSettings>(this.apiRoot + "system/portal/settings");
+  async portalSettings(): Promise<CorePortalSettings> {
+    try {
+      return await this.json<CorePortalSettings>(this.apiRoot + "system/portal/settings");
+    } catch (err) {
+      // A core that does not publish portal settings yet: contract 1, both spaces, every module.
+      if (err instanceof ApiError && err.status === 404) return defaultPortalSettings();
+      throw err;
+    }
   }
 
   async login(username: string, password: string): Promise<LoginResult> {
@@ -67,13 +75,26 @@ export class HttpPortalApi implements PortalApi {
 
   async openAdminSession(account: AccountSession): Promise<AdminSession> {
     const { api } = await this.loadServiceInfo();
-    const homeCoreUrl = homeCoreRoot(api, account.apiEndpoint, this.apiRoot);
-    const body = await this.json<Omit<AdminSession, "homeCoreUrl">>(homeCoreUrl + "system/admin/session", {
+    const first = homeCoreRoot(api, account.apiEndpoint, this.apiRoot);
+    try {
+      return await this.createAdminSession(account, first);
+    } catch (err) {
+      // The core that answered hosts another account set: it names the
+      // account's home core (`invalid-operation`, data `{ homeCoreUrl }`). One retry there.
+      const other = homeCoreRedirect(err, first);
+      if (other == null) throw err;
+      return await this.createAdminSession(account, other);
+    }
+  }
+
+  async renewAdminSession(account: AccountSession, session: AdminSession, opts: { stepUp?: boolean } = {}): Promise<AdminSession> {
+    const body = await this.json<unknown>(session.homeCoreUrl + "system/admin/session/" + (opts.stepUp === true ? "step-up" : "renew"), {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: account.token },
-      body: JSON.stringify({ username: account.username }),
+      headers: { "content-type": "application/json", ...adminAuth(session) },
+      body: JSON.stringify({ personalToken: account.token }),
     });
-    return { ...body, homeCoreUrl };
+    const renewed = parseRenewal(body);
+    return { ...session, ...renewed, stepUpFresh: opts.stepUp === true ? true : session.stepUpFresh };
   }
 
   async closeAdminSession(_account: AccountSession, session: AdminSession): Promise<void> {
@@ -84,14 +105,22 @@ export class HttpPortalApi implements PortalApi {
   }
 
   async listCores(_account: AccountSession, session: AdminSession): Promise<CoreRef[]> {
-    const body = await this.json<{ cores: CoreRef[] }>(session.homeCoreUrl + "system/admin/cores", {
-      headers: adminAuth(session),
-    });
-    return body.cores;
+    try {
+      return parseCores(await this.json<unknown>(session.homeCoreUrl + "system/admin/cores", { headers: adminAuth(session) }));
+    } catch (err) {
+      // Listing the cores needs `cores:read`. Without it (or with an ended
+      // session) the core answers 404: when the session still reads, the
+      // administrator works on the home core only.
+      if (!(err instanceof ApiError) || err.status !== 404) throw err;
+      await this.json(session.homeCoreUrl + "system/admin/session", { headers: adminAuth(session) }).catch(() => {
+        throw err;
+      });
+      return [{ id: session.homeCore, url: session.homeCoreUrl, hosting: null, available: true }];
+    }
   }
 
-  portalContext(session: AdminSession, core: CoreRef): Promise<PortalContext> {
-    return this.adminCall<PortalContext>(session, core, "admin/portal/context");
+  async portalContext(session: AdminSession, core: CoreRef): Promise<PortalContext> {
+    return parsePortalContext(await this.adminCall<unknown>(session, core, "admin/portal/context"), core);
   }
 
   adminCall<T>(session: AdminSession, core: CoreRef, path: string, init: RequestInit = {}): Promise<T> {
@@ -106,6 +135,15 @@ export class HttpPortalApi implements PortalApi {
       ...init,
       headers: { ...headersOf(init), authorization: account.token },
     });
+  }
+
+  private async createAdminSession(account: AccountSession, homeCoreUrl: string): Promise<AdminSession> {
+    const body = await this.json<unknown>(homeCoreUrl + "system/admin/session", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: account.token },
+      body: JSON.stringify({ username: account.username }),
+    });
+    return parseAdminSession(body, homeCoreUrl);
   }
 
   private loadServiceInfo(): Promise<{ api: string }> {
@@ -141,11 +179,13 @@ export class HttpPortalApi implements PortalApi {
       }
     }
     if (!response.ok) {
-      const error = (body as { error?: { id?: unknown; message?: unknown } } | null)?.error;
+      // Pryv errors: `{ error: { id, message, data? } }`.
+      const error = (body as { error?: { id?: unknown; message?: unknown; data?: unknown } } | null)?.error;
       throw new ApiError(
         response.status,
         typeof error?.id === "string" ? error.id : null,
         typeof error?.message === "string" ? error.message : `HTTP ${response.status}`,
+        error?.data ?? null,
       );
     }
     return body as T;
@@ -154,6 +194,22 @@ export class HttpPortalApi implements PortalApi {
 
 function adminAuth(session: AdminSession): Record<string, string> {
   return { authorization: `AdminSession ${session.token}` };
+}
+
+/** The home core a refusal names, when it is another http(s) URL of the same scheme. */
+function homeCoreRedirect(err: unknown, tried: string): string | null {
+  if (!(err instanceof ApiError) || err.id !== "invalid-operation") return null;
+  const raw = (err.data as { homeCoreUrl?: unknown } | null)?.homeCoreUrl;
+  if (typeof raw !== "string") return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== new URL(tried).protocol || url.username !== "" || url.password !== "") return null;
+  const target = withSlash(url.origin + url.pathname);
+  return target === tried ? null : target;
 }
 
 function headersOf(init: RequestInit): Record<string, string> {

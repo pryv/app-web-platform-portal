@@ -3,6 +3,7 @@ import type { PortalModule } from "../contract";
 import { MODULES } from "../modules";
 import routes from "../routes.json";
 import { applyCoreSettings, navItems, publishedPaths, validateModules } from "./registry";
+import { SERVER_CAPABILITIES, SERVER_PERMISSIONS } from "./serverNames";
 
 function mod(partial: Partial<PortalModule> & Pick<PortalModule, "id">): PortalModule {
   return { space: "admin", routes: [{ path: partial.id, element: null }], requires: {}, ...partial };
@@ -15,6 +16,14 @@ describe("[REG] module registry", () => {
 
   it("[REG2] src/routes.json lists exactly the published pages (drift test)", () => {
     expect([...routes.pages].sort()).toEqual(publishedPaths(MODULES).sort());
+  });
+
+  it("[REG2b] every permission and capability a shipped module requires is one the server knows", () => {
+    const unknown = MODULES.flatMap((m) => [
+      ...(m.requires.permissions ?? []).filter((p) => !SERVER_PERMISSIONS.includes(p)).map((p) => `${m.id}: permission ${p}`),
+      ...(m.requires.capabilities ?? []).filter((c) => !SERVER_CAPABILITIES.includes(c)).map((c) => `${m.id}: capability ${c}`),
+    ]);
+    expect(unknown).toEqual([]);
   });
 
   it("[REG3] refuses a module id declared twice", () => {

@@ -30,6 +30,7 @@
     "openAdmin": "Continue to the administration as {{username}}",
     "noRole": "The account {{username}} holds no administrator role on this platform.",
     "noRoleHint": "If you were given an administrator code, sign in with the account that should receive the role and enter the code once the administrator code page is available.",
+    "adminMfaRequired": "Administrators sign in with their second factor on this platform. Set up a second factor for {{username}}, sign out, then sign in again with it.",
     "idle": "You were signed out after a period of inactivity.",
     "sessionEnded": "Your session ended. Sign in again."
   },

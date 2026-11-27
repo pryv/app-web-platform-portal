@@ -26,11 +26,16 @@ export type SessionEvent =
   | { type: "mfa-required"; pending: { username: string; apiEndpoint: string; mfaToken: string } }
   | { type: "signed-in"; account: AccountSession }
   | { type: "admin-opened"; admin: AdminSession }
+  /** The same session with a later expiry (renewal, step-up). */
+  | { type: "admin-renewed"; admin: AdminSession }
   | { type: "admin-refused"; error: string | null }
   | { type: "failed"; error: string }
   | { type: "signed-out"; error?: string | null };
 
 export const SIGNED_OUT: SessionState = { status: "signed-out", error: null };
+
+/** `admin-refused` error: the platform wants administrators signed in with their second factor. */
+export const ADMIN_MFA_REQUIRED = "admin-mfa-required";
 
 export function sessionReducer(state: SessionState, event: SessionEvent): SessionState {
   switch (event.type) {
@@ -41,6 +46,9 @@ export function sessionReducer(state: SessionState, event: SessionEvent): Sessio
     case "admin-opened":
       if (state.status !== "account" && state.status !== "admin") return state;
       return { status: "admin", account: state.account, admin: event.admin };
+    case "admin-renewed":
+      if (state.status !== "admin" || state.admin.token !== event.admin.token) return state;
+      return { ...state, admin: event.admin };
     case "admin-refused":
       if (state.status !== "account") return state;
       return { ...state, adminRefused: true, error: event.error };
@@ -77,7 +85,7 @@ export function saveSession(state: SessionState, storage: Storage | null = safeS
 /** The stored state, with an expired admin session dropped. */
 export function restoreSession(
   storage: Storage | null = safeSessionStorage(),
-  nowSeconds: number = Date.now() / 1000,
+  nowMs: number = Date.now(),
 ): SessionState {
   if (storage == null) return SIGNED_OUT;
   let stored: Stored | null = null;
@@ -89,7 +97,15 @@ export function restoreSession(
   const account = stored?.account;
   if (account == null || typeof account.token !== "string" || typeof account.apiEndpoint !== "string") return SIGNED_OUT;
   const admin = stored?.admin;
-  if (admin != null && typeof admin.token === "string" && typeof admin.expires === "number" && admin.expires > nowSeconds) {
+  if (
+    admin != null &&
+    typeof admin.token === "string" &&
+    typeof admin.expiresAt === "number" &&
+    admin.expiresAt > nowMs &&
+    typeof admin.homeCore === "string" &&
+    typeof admin.homeCoreUrl === "string" &&
+    Array.isArray(admin.permissions)
+  ) {
     return { status: "admin", account, admin };
   }
   return { status: "account", account, adminRefused: false, error: null };

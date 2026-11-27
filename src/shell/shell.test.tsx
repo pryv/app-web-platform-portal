@@ -171,6 +171,27 @@ describe("[SHELL] portal shell against the mock API", () => {
     expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
   });
 
+  it("[SHELL16] a core without portal settings: both spaces, every module", async () => {
+    renderShell({ path: "/developer/x-example", scenario: { settings: null } });
+    await signIn("developer");
+    expect(await screen.findByTestId("x-example-access")).toBeTruthy();
+  });
+
+  it("[SHELL17] admin MFA required and the sign-in had none: said so, not 'no role'", async () => {
+    renderShell({ path: "/", scenario: { mfa: [], adminMfaRequired: true } });
+    await signIn("owner");
+    expect(await screen.findByText(/Administrators sign in with their second factor/)).toBeTruthy();
+    expect(screen.queryByText(/holds no administrator role/)).toBeNull();
+  });
+
+  it("[SHELL18] the second factor proved at sign-in opens the admin session when MFA is required", async () => {
+    renderShell({ path: "/overview", scenario: { adminMfaRequired: true } });
+    await signIn("owner");
+    fireEvent.change(await screen.findByLabelText("Code"), { target: { value: MOCK_MFA_CODE } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    expect(await screen.findByRole("heading", { name: "Platform overview" })).toBeTruthy();
+  });
+
   it("[SHELL15] a failing module shows an error card, the shell stays up", async () => {
     function Broken(): never {
       throw new Error("module bug");

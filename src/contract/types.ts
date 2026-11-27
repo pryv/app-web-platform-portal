@@ -37,9 +37,9 @@ export interface ModuleRoute {
 }
 
 export interface ModuleRequirements {
-  /** Capability names from the core's portal context; all must be present. */
+  /** Capability names from the core's portal context; all must be present. The names are the server's (README "Server contract"). */
   capabilities?: string[];
-  /** Permission names (`users:read`); all must be granted on the current core. */
+  /** Permission names (`users:read`); all must be granted on the current core. The names are the server's. */
   permissions?: string[];
   /** The setup state the module works in (wizard steps declare `pending`). Unset: `ready`. */
   setup?: SetupState;
@@ -74,14 +74,24 @@ export interface CoreRef {
   available: boolean;
 }
 
-/** `GET /system/admin/portal/context` on one core: what it offers and what the caller may do on it. */
+/**
+ * What one core offers and what the caller may do on it, read from
+ * `GET /system/admin/portal/context` on that core (the shell maps the answer;
+ * see README "Server contract").
+ */
 export interface PortalContext {
-  contract: number;
   coreId: string;
+  /** The hosting of the core, as the core list gives it. */
   hosting: string | null;
   setup: SetupState;
+  /** Capability names the core offers (`users`, `config`, ...). */
   capabilities: string[];
+  /**
+   * What the operator locked on this core, per capability. Current cores do
+   * not send it: empty unless the answer holds a `lockdown` object.
+   */
   lockdown: Record<string, LockdownState>;
+  /** Permission names the caller holds on this core (`users:read`, ...). */
   permissions: string[];
 }
 

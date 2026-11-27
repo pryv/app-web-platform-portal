@@ -4,7 +4,7 @@ import { ApiError, type PortalApi } from "./api/types";
 import { isSupportedContract, parseCoreSettings } from "./coreSettings";
 import type { LocalSettings } from "./localSettings";
 import { applyCoreSettings } from "./registry";
-import { restoreSession, saveSession, sessionReducer } from "./session";
+import { ADMIN_MFA_REQUIRED, restoreSession, saveSession, sessionReducer } from "./session";
 import { ShellContext, type BootState, type ShellValue } from "./shellContext";
 
 function message(err: unknown): string {
@@ -15,6 +15,11 @@ function message(err: unknown): string {
 function isRefusal(err: unknown): boolean {
   return err instanceof ApiError && (err.status === 404 || err.status === 403 || err.status === 401);
 }
+
+/** Renew the admin session when it has less than this left, while the administrator is active. */
+const RENEW_BEFORE_MS = 5 * 60_000;
+/** At most one renewal attempt per this interval (a refused renewal leaves the session to expire). */
+const RENEW_RETRY_MS = 60_000;
 
 export function ShellProvider(props: {
   api: PortalApi;
@@ -74,17 +79,28 @@ export function ShellProvider(props: {
   }, [signOut]);
 
   // Admin session: list the cores once, then this core's portal context.
+  // Keyed on the session token: a renewal (same token and home core, later
+  // expiry) reloads nothing and keeps the modules' `api` object.
   const admin = session.status === "admin" ? session.admin : null;
+  const adminToken = admin?.token ?? null;
+  // Deliberately keyed on the token alone (a renewal changes the expiry only).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const opened = useMemo(() => admin, [adminToken]);
+  // The latest (renewed) session, for the expiry and renewal timer.
+  const adminRef = useRef(admin);
+  useEffect(() => {
+    adminRef.current = admin;
+  }, [admin]);
   const account = session.status === "account" || session.status === "admin" ? session.account : null;
   useEffect(() => {
-    if (admin == null || account == null) return;
+    if (opened == null || account == null) return;
     let live = true;
     api
-      .listCores(account, admin)
+      .listCores(account, opened)
       .then((list) => {
         if (!live) return;
         setCores(list);
-        setCoreId((current) => current ?? (list.find((c) => c.url === admin.homeCoreUrl) ?? list[0])?.id ?? null);
+        setCoreId((selected) => selected ?? (list.find((c) => c.id === opened.homeCore) ?? list[0])?.id ?? null);
       })
       .catch((err: unknown) => {
         if (!live) return;
@@ -94,18 +110,16 @@ export function ShellProvider(props: {
     return () => {
       live = false;
     };
-  }, [api, admin, account]);
+  }, [api, opened, account]);
 
   const core = cores.find((c) => c.id === coreId) ?? null;
   useEffect(() => {
-    if (admin == null || core == null) return;
+    if (opened == null || core == null) return;
     let live = true;
     api
-      .portalContext(admin, core)
+      .portalContext(opened, core)
       .then((ctx) => {
-        if (!live) return;
-        if (!isSupportedContract(ctx.contract)) setLoaded({ coreId: core.id, error: `unsupported-contract:${ctx.contract}` });
-        else setLoaded({ coreId: core.id, context: ctx });
+        if (live) setLoaded({ coreId: core.id, context: ctx });
       })
       .catch((err: unknown) => {
         if (live) setLoaded({ coreId: core.id, error: message(err) });
@@ -113,13 +127,14 @@ export function ShellProvider(props: {
     return () => {
       live = false;
     };
-  }, [api, admin, core]);
+  }, [api, opened, core]);
   const current = core != null && loaded?.coreId === core.id ? loaded : null;
   const context = current?.context ?? null;
   const contextError = coresError ?? current?.error ?? null;
 
-  // Idle lock and admin-session expiry, client side.
+  // Idle lock, admin-session renewal while active, and expiry, client side.
   const lastActivity = useRef(now());
+  const lastRenewal = useRef(0);
   useEffect(() => {
     if (account == null) return;
     lastActivity.current = now();
@@ -129,14 +144,25 @@ export function ShellProvider(props: {
     const events = ["pointerdown", "keydown"] as const;
     for (const e of events) window.addEventListener(e, touch);
     const timer = setInterval(() => {
-      if (now() - lastActivity.current > local.idleMinutes * 60_000) signOutRef.current("idle");
-      else if (admin != null && admin.expires * 1000 <= now()) signOutRef.current("session-ended");
+      const at = now();
+      const current = adminRef.current;
+      if (at - lastActivity.current > local.idleMinutes * 60_000) signOutRef.current("idle");
+      else if (current != null && current.expiresAt <= at) signOutRef.current("session-ended");
+      else if (current != null && current.expiresAt - at < RENEW_BEFORE_MS && at - lastRenewal.current >= RENEW_RETRY_MS) {
+        lastRenewal.current = at;
+        api
+          .renewAdminSession(account, current)
+          .then((renewed) => dispatch({ type: "admin-renewed", admin: renewed }))
+          .catch(() => {
+            // Refused or unreachable: the session ends at its expiry.
+          });
+      }
     }, 15_000);
     return () => {
       for (const e of events) window.removeEventListener(e, touch);
       clearInterval(timer);
     };
-  }, [account, admin, local.idleMinutes, now]);
+  }, [api, account, local.idleMinutes, now]);
 
   const openAdminFor = useCallback(
     async (acct: NonNullable<typeof account>) => {
@@ -144,7 +170,8 @@ export function ShellProvider(props: {
         const opened = await api.openAdminSession(acct);
         dispatch({ type: "admin-opened", admin: opened });
       } catch (err) {
-        dispatch({ type: "admin-refused", error: isRefusal(err) ? null : message(err) });
+        const error = err instanceof ApiError && err.mfaRequired ? ADMIN_MFA_REQUIRED : isRefusal(err) ? null : message(err);
+        dispatch({ type: "admin-refused", error });
       }
     },
     [api],
@@ -188,19 +215,19 @@ export function ShellProvider(props: {
   const moduleApi = useMemo<ModuleApi>(
     () => ({
       admin: <T,>(path: string, init?: RequestInit) => {
-        if (admin == null || core == null) return Promise.reject(new ApiError(0, "signed-out", "no admin session"));
-        return api.adminCall<T>(admin, core, path, init);
+        if (opened == null || core == null) return Promise.reject(new ApiError(0, "signed-out", "no admin session"));
+        return api.adminCall<T>(opened, core, path, init);
       },
       adminOn: <T,>(target: CoreRef, path: string, init?: RequestInit) => {
-        if (admin == null) return Promise.reject(new ApiError(0, "signed-out", "no admin session"));
-        return api.adminCall<T>(admin, target, path, init);
+        if (opened == null) return Promise.reject(new ApiError(0, "signed-out", "no admin session"));
+        return api.adminCall<T>(opened, target, path, init);
       },
       account: <T,>(path: string, init?: RequestInit) => {
         if (account == null) return Promise.reject(new ApiError(0, "signed-out", "not signed in"));
         return api.accountCall<T>(account, path, init);
       },
     }),
-    [api, admin, core, account],
+    [api, opened, core, account],
   );
 
   const modules = useMemo(
