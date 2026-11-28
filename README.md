@@ -7,10 +7,15 @@ theming.
 
 Stack: React, TypeScript, Vite, Tailwind, React Router (history routing). License: BSD-3-Clause.
 
-> **Status: shell and module stubs.** This version is the shell, two example modules, and one registered stub
-> per administration and developer module (routes, requirements and mock routes final, pages not written yet:
-> they say so). It follows the administration routes of the core's current development line (see
-> [Server contract](#server-contract)); they are not in a released core yet. The in-memory mock
+> **Status: administration modules written, a few pages pending.** The shell and the administration modules
+> are written: setup steps and the after-setup checklist, overview, administrators (roles and administrator
+> codes), accounts, platform trail, erasure ledger, effective configuration, platform configuration, mail
+> templates, certificates, external-id namespaces, what stays on the command line, and the OAuth review (clients,
+> review queue, publishers). Still registered stubs (routes, requirements and mock routes final, pages not
+> written yet: they say so): invitation tokens, observability and DNS records in the administration space, the
+> developer's submission page of the OAuth review, and every module of the developer space (my apps, publisher,
+> app team, review thread). It follows the administration routes of the core's current development line (see
+> [Server contract](#server-contract)); some are not in a released core yet. The in-memory mock
 > (`npm run dev:mock`) answers with the same shapes.
 
 - [For operators](#for-operators)
@@ -101,9 +106,15 @@ of its depth. Static hosts with GitHub Pages semantics (and the core's `static:`
 its script (the folder above `assets/`), so the same files work at `/`, under `/admin/`, under any other site
 name, or in any folder of a static host. There is no separate build per base path.
 
-The consequence for modules: **routes have no path parameters.** Identifiers go in the query string
-(`users/details?id=...`), so that every route is a known page. An address that is not a page gets the static
-`404.html`, which loads nothing.
+The consequence for modules: **routes have no path parameters**, so that every route is a known page. An
+address that is not a page gets the static `404.html`, which loads nothing. What a page is about (an account,
+a client, a core) goes in the **URL fragment**, never in the query string: `selectionPath("/users/account",
+{ core, username })` gives `users/account#core=...&username=...`, and the page reads it with `useSelection()`
+(both from `src/contract`). A browser never sends a fragment, so the name of a person or a record id stays
+out of the request for the page, out of the access logs of a proxy, a static host or a core (with `proxy:`
+the query string of a page request reaches the publishing host), and out of the `Referer`. A reload or a
+pasted link keeps the selection; it stays in the browser's own history. Filters and page numbers may use
+the query string.
 
 The DNS-topology rule assumes the portal's host is exactly `<site>.<dns.domain>` (a `hostedSites` entry). On
 any other host, set `platform.apiRoot`.
@@ -269,7 +280,8 @@ Everything a module imports comes from `src/contract/` (`import { ... } from "..
 | `api.admin(path, init)`, `api.adminOn(core, path, init)` | admin calls on `<core>/system/<path>`; step-up handled by the shell |
 | `api.account(path, init)` | call on the signed-in account's API endpoint |
 | `api.setup(path, init)`, `api.setupFirstAdmin()` | setup steps: calls with the setup session; the first administrator is the signed-in account |
-| `ApiError` | `status`, `id`, `data`, `stepUpRequired`, `mfaRequired`, `notHere` (404: the admin gate refuses this administrator on that core) |
+| `ApiError` | `status`, `id`, `data`, `stepUpRequired`, `mfaRequired`, `notHere` (404: the admin gate refuses this administrator on that core); status 0 with id `redirected` when the server answered a redirect (never followed unless the call sets `redirect` itself) |
+| `selectionPath(path, selection)`, `useSelection()` | what a page is about, in the URL fragment of the portal's own page (never its query string): see [Serving](#serving) |
 | `Button`, `FormField`, `TextInput`, `Select`, `TextArea`, `Notice`, `Table`, `Modal`, `ConfirmDialog`, `useConfirm()`, `CoreSection`, `ModulePlaceholder` | the UI kit: theme tokens, no inline style. Confirm with `ConfirmDialog` or `useConfirm()` (`typeToConfirm` for an act that cannot be undone), never `window.confirm`, `alert` or `prompt` (a test refuses them) |
 | `useFanOut(load, deps)`, `FanOut` | fan-out modules: one call per listed core, one `CoreSection` per core; a core that answers 404 says "your roles do not reach this core, or it needs a grant made on this core" |
 | `serverNames` | the server's roles (and what each gives), permissions, capabilities, step-up permissions, platform-only writes |
