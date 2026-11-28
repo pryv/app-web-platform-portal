@@ -1,10 +1,11 @@
 import { defineModule } from "../../contract";
-import en from "./locales/en.json";
 import ConfigEffectivePage from "./ConfigEffectivePage";
+import en from "./locales/en.json";
 
 /**
- * Admin space: Each core's effective configuration (secrets masked): tree, download as JSON, compare cores by digest.
- * Stub: the routes and requirements are final, the pages are placeholders.
+ * Admin space: each core's effective configuration (secrets redacted by the
+ * core): digests compared between cores, then a core's keys with a filter
+ * and a JSON download.
  */
 const configEffective = defineModule({
   id: "config-effective",

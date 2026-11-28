@@ -1,4 +1,34 @@
 {
   "title": "Effective configuration",
-  "nav": "Effective configuration"
+  "nav": "Effective configuration",
+  "intro": "The configuration each core runs with, secrets redacted by the core. The platform digest covers the keys that must be equal on every core.",
+  "allSame": "Every core that answered has the same platform configuration.",
+  "reload": "Read again",
+  "loading": "Loading...",
+  "showKeys": "Show the keys",
+  "filter": "Key contains",
+  "download": "Download as JSON",
+  "noKey": "No key matches.",
+  "redactedSet": "redacted ({{class}}, {{type}}, set)",
+  "redactedUnset": "redacted ({{class}}, {{type}}, not set)",
+  "fingerprint": "fingerprint {{fingerprint}}",
+  "meta": {
+    "version": "Version",
+    "snapshotAt": "Read at",
+    "platformDigest": "Platform digest",
+    "fullDigest": "Full digest",
+    "sameAs": "same as core {{core}}",
+    "differs": "differs from core {{core}}",
+    "unknownKeys": "Keys this version does not know: {{keys}}"
+  },
+  "col": {
+    "key": "Key",
+    "value": "Value",
+    "source": "From",
+    "scope": "Scope"
+  },
+  "scope": {
+    "platform": "platform",
+    "core": "this core"
+  }
 }
