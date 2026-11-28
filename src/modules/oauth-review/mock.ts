@@ -1,20 +1,410 @@
-import { defineMock, notMocked } from "../../contract/mock";
+import { ApiError } from "../../contract";
+import { defineMock, type MockCall } from "../../contract/mock";
+import { reasonProblem } from "./logic";
+import type { ClientLogEntry, ClientRowView, Publisher, PublisherLogEntry } from "./types";
 
 /**
  * Mock routes of this module (`npm run dev:mock`, tests). Method, path and
- * permission follow the server's route table.
- * Replace `notMocked` with handlers answering the server's shapes.
+ * permission follow the server's route table; answers and refusals follow
+ * the core's review methods: `limit` (1 to 1000) / `skip` paging, the review
+ * queue, the digest-guarded approval (400 without a digest, 409 when the row
+ * changed), the reason rules, publisher decisions. The region rule is not
+ * mocked (every mock administrator acts at scope `platform`).
  */
+
+const LIMIT_MAX = 1000;
+const ORIGINS = ["operator", "metadata-document", "developer"];
+const STATUSES = ["active", "suspended", "review"];
+const PUBLISHER_STATUSES = ["none", "pending", "validated", "suspended"];
+/** Fields left out of the review digest (the review state itself). */
+const NOT_VETTED = new Set(["status", "statusLog", "validation", "updatedAt"]);
+
+export interface OauthMockState {
+  clients: Record<string, ClientRowView>;
+  publishers: Record<string, Omit<Publisher, "userId">>;
+  [key: string]: unknown;
+}
+
+const T0 = 1_760_000_000_000;
+
+/** The mock's review digest: a hash over the row's reviewed fields (the core uses SHA-256 over its own list). */
+export function mockDigest(row: ClientRowView): string {
+  const vetted = Object.keys(row)
+    .filter((k) => !NOT_VETTED.has(k))
+    .sort()
+    .map((k) => [k, row[k]]);
+  let h = 0x811c9dc5;
+  for (const ch of JSON.stringify(vetted)) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `mock-${h.toString(16).padStart(8, "0")}`;
+}
+
+function seed(): OauthMockState {
+  const reviewed: ClientRowView = {
+    clientId: "dev-step-counter",
+    kind: "registry",
+    origin: "developer",
+    owner: { userId: "id-dev-alice" },
+    name: "Step counter",
+    redirectUris: ["https://steps.example/callback"],
+    scope: ["read:steps"],
+    regions: ["eu"],
+    status: "active",
+    updatedAt: T0,
+  };
+  reviewed.validation = { app: { v: 1, at: T0 + 1000, by: "id-owner", digest: mockDigest(reviewed) } };
+  reviewed.statusLog = [{ at: T0 + 1000, by: "id-owner", from: "active", to: "active", reason: "validate" }];
+  const clients: ClientRowView[] = [
+    {
+      clientId: "app-diary",
+      kind: "registry",
+      origin: "operator",
+      name: "Diary",
+      redirectUris: ["https://diary.example/callback"],
+      scope: ["read:diary", "contribute:diary"],
+      clientSecretHash: "(set)",
+      status: "active",
+      updatedAt: T0,
+    },
+    {
+      clientId: "dev-sleep-tracker",
+      kind: "registry",
+      origin: "developer",
+      owner: { userId: "id-dev-alice" },
+      name: { en: "Sleep tracker", fr: "Suivi du sommeil" },
+      redirectUris: ["https://sleep.example/callback"],
+      scope: ["read:sleep"],
+      regions: ["eu"],
+      status: "active",
+      updatedAt: T0 + 2000,
+    },
+    reviewed,
+    {
+      clientId: "lab-results",
+      kind: "registry",
+      origin: "operator",
+      name: "Lab results",
+      redirectUris: ["https://lab.example/new-callback"],
+      scope: ["read:lab"],
+      status: "review",
+      updatedAt: T0 + 3000,
+      statusLog: [{ at: T0 + 3000, by: "cli:operator", from: "active", to: "review", reason: "review", fields: ["redirectUris"] }],
+    },
+    {
+      clientId: "dev-mood-diary",
+      kind: "registry",
+      origin: "developer",
+      owner: { userId: "id-dev-bob" },
+      name: "Mood diary",
+      redirectUris: ["https://mood.example/callback"],
+      scope: ["read:mood"],
+      status: "suspended",
+      updatedAt: T0 + 4000,
+      statusLog: [{ at: T0 + 4000, by: "id-owner", from: "active", to: "suspended", reason: "suspend", note: "Complaint received" }],
+    },
+    {
+      clientId: "https://agent.example/client.json",
+      kind: "registry",
+      origin: "metadata-document",
+      name: "Example agent",
+      metadataUrl: "https://agent.example/client.json",
+      status: "active",
+      updatedAt: T0 + 5000,
+    },
+  ];
+  return {
+    clients: Object.fromEntries(clients.map((c) => [c.clientId, c])),
+    publishers: {
+      "id-dev-alice": {
+        status: "validated",
+        displayName: "Alice Health",
+        updatedAt: T0,
+        statusLog: [{ at: T0, by: "id-owner", from: "absent", to: "validated", reason: "Contract signed" }],
+      },
+      "id-dev-bob": {
+        status: "pending",
+        updatedAt: T0 + 100,
+        statusLog: [{ at: T0 + 100, by: "id-owner", from: "absent", to: "pending", reason: "Asked by email" }],
+      },
+    },
+  };
+}
+
+const stateOf = (call: MockCall) => call.state as OauthMockState;
+const badParams = (message: string, data: unknown = null) => new ApiError(400, "invalid-parameters-format", message, data);
+const notFound = (what: string) => new ApiError(404, "unknown-resource", `Unknown ${what}`);
+const actor = (call: MockCall) => `id-${call.username ?? "admin"}`;
+
+function unknownParams(call: MockCall, known: string[], body: Record<string, unknown> = {}) {
+  const extra = [...call.query.keys(), ...Object.keys(body)].filter((k) => !known.includes(k));
+  if (extra.length > 0) throw badParams(`Unknown parameter(s): ${extra.join(", ")}.`, { parameters: extra });
+}
+
+function page(call: MockCall): { limit: number | null; skip: number } {
+  const int = (v: string | null) => (v != null && /^\d{1,9}$/.test(v) ? Number(v) : NaN);
+  const limit = call.query.has("limit") ? int(call.query.get("limit")) : null;
+  const skip = call.query.has("skip") ? int(call.query.get("skip")) : 0;
+  if (limit != null && !(limit >= 1 && limit <= LIMIT_MAX)) throw badParams(`\`limit\` must be an integer from 1 to ${LIMIT_MAX}.`);
+  if (!(skip >= 0)) throw badParams("`skip` must be an integer, 0 or more.");
+  return { limit, skip };
+}
+
+function reviewStands(row: ClientRowView): boolean {
+  return typeof row.validation?.app?.digest === "string" && row.validation.app.digest === mockDigest(row);
+}
+
+function validationOf(state: OauthMockState, row: ClientRowView) {
+  if (row.origin === "metadata-document") return { level: "nonValidated" };
+  if (row.origin !== "developer") return { level: "appValidated" };
+  const pub = row.owner != null ? state.publishers[row.owner.userId] : undefined;
+  const validated = pub?.status === "validated";
+  const publisher = pub != null ? { publisher: { ...(validated && pub.displayName != null ? { name: pub.displayName } : {}), validated } } : {};
+  if (reviewStands(row)) return { level: "appValidated", ...publisher, validatedAt: row.validation?.app?.at };
+  return { level: validated ? "publisherValidated" : "nonValidated", ...publisher };
+}
+
+function reviewOf(state: OauthMockState, row: ClientRowView) {
+  const stands = reviewStands(row);
+  return {
+    validation: validationOf(state, row),
+    digest: mockDigest(row),
+    reviewStands: stands,
+    inQueue: (row.origin === "developer" && !stands) || (row.status ?? "active") === "review",
+  };
+}
+
+function answer(state: OauthMockState, row: ClientRowView) {
+  return { client: row, ...reviewOf(state, row) };
+}
+
+function clientOr404(call: MockCall): ClientRowView {
+  const row = stateOf(call).clients[call.params.clientId];
+  if (row == null) throw notFound("oauth client");
+  return row;
+}
+
+function bodyOf(call: MockCall): Record<string, unknown> {
+  return call.body != null && typeof call.body === "object" && !Array.isArray(call.body) ? (call.body as Record<string, unknown>) : {};
+}
+
+function reasonOf(body: Record<string, unknown>, required: boolean): string | null {
+  if (body.reason == null && !required) return null;
+  const r = body.reason;
+  if (typeof r !== "string" || reasonProblem(r) != null) {
+    throw badParams("`reason` must be a non-empty text of at most 500 characters, no control characters.");
+  }
+  return r;
+}
+
+function unapproved(row: ClientRowView): boolean {
+  const log = row.statusLog ?? [];
+  const last = log.map((e) => e.reason).lastIndexOf("approve");
+  return log.slice(last + 1).some((e) => e.reason === "review");
+}
+
+function holdsChanges(row: ClientRowView): boolean {
+  if (row.kind !== "registry") return false;
+  const status = row.status ?? "active";
+  return status === "review" || (status === "suspended" && unapproved(row));
+}
+
+function withEntry(row: ClientRowView, entry: Omit<ClientLogEntry, "at" | "by">, call: MockCall, note: string | null): ClientRowView {
+  const log = [...(row.statusLog ?? []), { at: Date.now(), by: actor(call), ...entry, ...(note != null ? { note } : {}) }];
+  return { ...row, statusLog: log.slice(-50) };
+}
+
+/** One act: params checked, the row read, `decide` answers the next row (or null: unchanged). */
+function act(known: string[], required: boolean, decide: (row: ClientRowView, call: MockCall, note: string | null, body: Record<string, unknown>) => ClientRowView | null) {
+  return (call: MockCall) => {
+    const body = bodyOf(call);
+    unknownParams(call, ["reason", ...known], body);
+    const row = clientOr404(call);
+    const note = reasonOf(body, required);
+    const next = decide(row, call, note, body);
+    const state = stateOf(call);
+    if (next != null) state.clients[row.clientId] = next;
+    return { ...answer(state, next ?? row), changed: next != null };
+  };
+}
+
+const notApplicable = (row: ClientRowView) =>
+  new ApiError(400, "invalid-operation", `The client "${row.clientId}" ${row.origin === "metadata-document" ? "is a metadata-document client" : "was registered by the operator: it is appValidated by rule"}.`, {
+    clientId: row.clientId,
+  });
+
 export default defineMock({
+  seed,
   admin: [
-    { method: "GET", path: "admin/oauth/clients", permission: "oauthClients:read", handle: notMocked },
-    { method: "GET", path: "admin/oauth/clients/:clientId", permission: "oauthClients:read", handle: notMocked },
-    { method: "POST", path: "admin/oauth/clients/:clientId/approve", permission: "oauthClients:review", handle: notMocked },
-    { method: "POST", path: "admin/oauth/clients/:clientId/unvalidate", permission: "oauthClients:review", handle: notMocked },
-    { method: "POST", path: "admin/oauth/clients/:clientId/suspend", permission: "oauthClients:review", handle: notMocked },
-    { method: "POST", path: "admin/oauth/clients/:clientId/resume", permission: "oauthClients:review", handle: notMocked },
-    { method: "GET", path: "admin/oauth/publishers", permission: "publishers:read", handle: notMocked },
-    { method: "GET", path: "admin/oauth/publishers/:userId", permission: "publishers:read", handle: notMocked },
-    { method: "PUT", path: "admin/oauth/publishers/:userId", permission: "publishers:review", handle: notMocked },
+    {
+      method: "GET",
+      path: "admin/oauth/clients",
+      permission: "oauthClients:read",
+      handle: (call) => {
+        unknownParams(call, ["queue", "origin", "status", "limit", "skip"]);
+        const { limit, skip } = page(call);
+        const queue = call.query.get("queue");
+        const origin = call.query.get("origin");
+        const status = call.query.get("status");
+        if (queue != null && !["true", "false"].includes(queue)) throw badParams("`queue` must be true or false.");
+        if (origin != null && !ORIGINS.includes(origin)) throw badParams(`\`origin\` must be one of: ${ORIGINS.join(", ")}.`);
+        if (status != null && !STATUSES.includes(status)) throw badParams(`\`status\` must be one of: ${STATUSES.join(", ")}.`);
+        const state = stateOf(call);
+        const rows = Object.values(state.clients)
+          .filter((c) => origin == null || (c.origin ?? "operator") === origin)
+          .filter((c) => status == null || (c.status ?? "active") === status)
+          .map((c) => ({
+            clientId: c.clientId,
+            kind: c.kind ?? "app-account",
+            origin: c.origin ?? "operator",
+            ...(c.owner != null ? { owner: c.owner } : {}),
+            name: c.name ?? c.clientName ?? null,
+            status: c.status ?? "active",
+            ...(c.regions?.length ? { regions: c.regions } : {}),
+            updatedAt: c.updatedAt,
+            ...reviewOf(state, c),
+          }))
+          .filter((c) => queue !== "true" || c.inQueue);
+        return { clients: rows.slice(skip, limit == null ? undefined : skip + limit) };
+      },
+    },
+    {
+      method: "GET",
+      path: "admin/oauth/clients/:clientId",
+      permission: "oauthClients:read",
+      handle: (call) => answer(stateOf(call), clientOr404(call)),
+    },
+    {
+      method: "POST",
+      path: "admin/oauth/clients/:clientId/approve",
+      permission: "oauthClients:review",
+      handle: act(["digest"], false, (row, call, note, body) => {
+        const approves = holdsChanges(row);
+        if (row.origin !== "developer" && !approves) throw notApplicable(row);
+        if (typeof body.digest !== "string" || body.digest === "") {
+          throw badParams("`digest` (the review digest shown for the client) is required.", { clientId: row.clientId });
+        }
+        if (body.digest !== mockDigest(row)) {
+          throw new ApiError(409, "stale-resource", "Stale oauth client reference: refetch and retry with the current head id.", { clientId: row.clientId });
+        }
+        let next: ClientRowView = { ...row };
+        if (approves) {
+          const from = row.status ?? "active";
+          const to = from === "suspended" ? "suspended" : "active";
+          next = withEntry({ ...next, status: to }, { from, to, reason: "approve" }, call, note);
+        }
+        if (row.origin === "developer") {
+          const status = next.status ?? "active";
+          next = withEntry({ ...next, validation: { app: { v: 1, at: Date.now(), by: actor(call), digest: mockDigest(row) } } }, { from: status, to: status, reason: "validate" }, call, note);
+        }
+        return next;
+      }),
+    },
+    {
+      method: "POST",
+      path: "admin/oauth/clients/:clientId/unvalidate",
+      permission: "oauthClients:review",
+      handle: act([], true, (row, call, note) => {
+        if (row.origin !== "developer") throw notApplicable(row);
+        if (row.validation?.app == null) return null;
+        const next = { ...row };
+        delete next.validation;
+        const status = row.status ?? "active";
+        return withEntry(next, { from: status, to: status, reason: "unvalidate" }, call, note);
+      }),
+    },
+    {
+      method: "POST",
+      path: "admin/oauth/clients/:clientId/suspend",
+      permission: "oauthClients:review",
+      handle: act([], true, (row, call, note) => {
+        const from = row.status ?? "active";
+        if (from === "suspended") return null;
+        return withEntry({ ...row, status: "suspended", updatedAt: Date.now() }, { from, to: "suspended", reason: "suspend" }, call, note);
+      }),
+    },
+    {
+      method: "POST",
+      path: "admin/oauth/clients/:clientId/resume",
+      permission: "oauthClients:review",
+      handle: act([], false, (row, call, note) => {
+        const from = row.status ?? "active";
+        if (from === "review") {
+          throw new ApiError(400, "invalid-operation", `The client "${row.clientId}" is under review: approve it first.`, { clientId: row.clientId, status: "review" });
+        }
+        if (from === "suspended" && row.kind === "registry" && unapproved(row)) {
+          throw new ApiError(400, "invalid-operation", `The client "${row.clientId}" changes made while the client was suspended are not approved: approve them first.`, {
+            clientId: row.clientId,
+            status: "suspended",
+          });
+        }
+        if (from === "active") return null;
+        return withEntry({ ...row, status: "active", updatedAt: Date.now() }, { from, to: "active", reason: "resume" }, call, note);
+      }),
+    },
+    {
+      method: "GET",
+      path: "admin/oauth/publishers",
+      permission: "publishers:read",
+      handle: (call) => {
+        unknownParams(call, ["status", "limit", "skip"]);
+        const { limit, skip } = page(call);
+        const status = call.query.get("status");
+        if (status != null && !PUBLISHER_STATUSES.includes(status)) throw badParams(`\`status\` must be one of: ${PUBLISHER_STATUSES.join(", ")}.`);
+        const rows = Object.entries(stateOf(call).publishers)
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .filter(([, p]) => status == null || p.status === status)
+          .map(([userId, p]) => ({
+            userId,
+            status: p.status,
+            ...(p.displayName != null ? { displayName: p.displayName } : {}),
+            ...(p.regions != null ? { regions: p.regions } : {}),
+            ...(p.updatedAt != null ? { updatedAt: p.updatedAt } : {}),
+          }));
+        return { publishers: rows.slice(skip, limit == null ? undefined : skip + limit) };
+      },
+    },
+    {
+      method: "GET",
+      path: "admin/oauth/publishers/:userId",
+      permission: "publishers:read",
+      handle: (call) => {
+        const row = stateOf(call).publishers[call.params.userId];
+        if (row == null) throw notFound("publisher");
+        return { publisher: { userId: call.params.userId, ...row, statusLog: row.statusLog ?? [] } };
+      },
+    },
+    {
+      method: "PUT",
+      path: "admin/oauth/publishers/:userId",
+      permission: "publishers:review",
+      handle: (call) => {
+        const body = bodyOf(call);
+        unknownParams(call, ["status", "displayName", "regions", "reason"], body);
+        const userId = call.params.userId;
+        if (!/^[A-Za-z0-9.~-]{1,64}$/.test(userId)) throw badParams("The publisher id (an account id) must be 1 to 64 of A-Z a-z 0-9 . ~ -.");
+        if (!PUBLISHER_STATUSES.includes(body.status as string)) throw badParams(`\`status\` must be one of: ${PUBLISHER_STATUSES.join(", ")}.`);
+        if (body.displayName != null && (typeof body.displayName !== "string" || body.displayName.trim() === "" || body.displayName.length > 128)) {
+          throw badParams("displayName must be a non-empty text of at most 128 characters.");
+        }
+        if (body.regions != null && (!Array.isArray(body.regions) || body.regions.length === 0 || body.regions.some((r) => typeof r !== "string" || r === ""))) {
+          throw badParams("`regions` must be a list of 1 to 32 region keys.");
+        }
+        const reason = reasonOf(body, true) as string;
+        const state = stateOf(call);
+        const before = state.publishers[userId];
+        const next: Omit<Publisher, "userId"> = { status: body.status as Publisher["status"] };
+        const displayName = body.displayName === undefined ? before?.displayName : (body.displayName as string | null);
+        if (displayName != null) next.displayName = displayName;
+        const regions = body.regions === undefined ? before?.regions : (body.regions as string[] | null);
+        if (regions != null) next.regions = regions;
+        const entry: PublisherLogEntry = { at: Date.now(), by: actor(call), from: before?.status ?? "absent", to: next.status, reason };
+        next.statusLog = [...(before?.statusLog ?? []), entry].slice(-50);
+        next.updatedAt = entry.at;
+        state.publishers[userId] = next;
+        return { publisher: { userId, ...next } };
+      },
+    },
   ],
 });
