@@ -1,4 +1,69 @@
 {
   "title": "Invitations",
-  "nav": "Invitations"
+  "nav": "Invitations",
+  "intro": "With invitation tokens stored, registration asks for one: each token registers one account. Tokens are known here by their id; a token itself is shown only once, when it is created.",
+  "platformWide": "Tokens are shared by every core of the platform. Read through core {{core}}.",
+  "readOnly": "The operator locked invitation tokens on this core: they can be read here, not changed.",
+  "noWrite": "Your roles let you read the invitation tokens on this core, not create or delete them (invitations:write).",
+  "loading": "Loading...",
+  "stored_one": "{{count}} stored token, {{unused}} not used",
+  "stored_other": "{{count}} stored tokens, {{unused}} not used",
+  "none": "No stored token: registration follows invitationTokens of the configuration files.",
+  "col": {
+    "id": "Id",
+    "description": "Description",
+    "createdAt": "Created",
+    "state": "State",
+    "actions": "Actions"
+  },
+  "state": {
+    "unused": "Not used",
+    "used": "Used on {{when}} by {{by}}"
+  },
+  "action": {
+    "delete": "Delete",
+    "deleteId": "Delete token {{id}}"
+  },
+  "form": {
+    "title": "Create invitation tokens",
+    "count": "How many",
+    "countHint": "1 to {{max}}.",
+    "countInvalid": "A whole number from 1 to {{max}}.",
+    "description": "Description (optional)",
+    "descriptionHint": "Who the tokens are for, at most {{max}} characters. Shown in the list, not recorded in the audit trail.",
+    "descriptionTooLong": "At most {{max}} characters.",
+    "create": "Create"
+  },
+  "created": {
+    "title_one": "{{count}} new token",
+    "title_other": "{{count}} new tokens",
+    "once": "Copy them now: they are not shown again. The core keeps only their id; once this panel is closed or the page left, nobody can read them back.",
+    "tokens": "Tokens, one per line",
+    "copy": "Copy",
+    "copied": "Copied to the clipboard.",
+    "copyFailed": "The browser refused to copy: select the text above and copy it.",
+    "close": "I have copied them, close"
+  },
+  "confirm": {
+    "createTitle_one": "Create {{count}} invitation token?",
+    "createTitle_other": "Create {{count}} invitation tokens?",
+    "createBody_one": "The token can register one account on every core of the platform. It is shown once, right after.",
+    "createBody_other": "Each of the {{count}} tokens can register one account on every core of the platform. They are shown once, right after.",
+    "create": "Create",
+    "deleteTitle": "Delete the token {{id}}?",
+    "deleteBody": "Nobody can register with this token any more.",
+    "deleteUsedBody": "This token was already used: deleting it does not touch the account registered with it.",
+    "delete": "Delete"
+  },
+  "done": {
+    "deleted": "Token {{id}} deleted."
+  },
+  "error": {
+    "lastToken": "This is the last stored token, and the configuration does not set invitationTokens: without a token registration would be open to anyone, so the core keeps it. Create another token first, or close registration in the configuration files (invitationTokens: []) and restart the cores.",
+    "stepUpCancelled": "Cancelled: the act needs a recent second factor.",
+    "locked": "The operator locked invitation tokens on this core: they cannot be changed here.",
+    "notHere": "Your roles do not let you do this on this core, or this token no longer exists.",
+    "invalid": "The core refused the values: {{message}}",
+    "other": "The core refused: {{message}}"
+  }
 }

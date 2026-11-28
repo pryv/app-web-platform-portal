@@ -3,8 +3,8 @@ import en from "./locales/en.json";
 import InvitationsPage from "./InvitationsPage";
 
 /**
- * Admin space: Invitation tokens: list, create (`{ count }`, 1 to 100, answered once), delete.
- * Stub: the routes and requirements are final, the pages are placeholders.
+ * Admin space: invitation tokens of the platform: list (by id, with their
+ * consumed state), create (1 to 100, the tokens shown once), delete by id.
  */
 const invitations = defineModule({
   id: "invitations",

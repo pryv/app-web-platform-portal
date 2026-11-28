@@ -1,4 +1,104 @@
 {
   "title": "Observability",
-  "nav": "Observability"
+  "nav": "Observability",
+  "intro": "Telemetry settings of the platform, stored in the platform store and loaded by every core; read through core {{core}}.",
+  "restart": "A change applies when each core restarts: a running core keeps the settings it started with.",
+  "readOnly": "The operator locked observability on this core: the settings can be read here, not changed.",
+  "noWrite": "Your roles let you read these settings, not change them (observability:write, given at scope platform only).",
+  "loading": "Loading...",
+  "settings": "Settings",
+  "headersHint": "The OTLP headers carry the telemetry backend's credential: this page only says whether they are set. They are set or removed on a core's shell with bin/observability.js set-header.",
+  "originHint": "Where a value comes from: the platform store applies to every core, a value of this core's configuration files may win over it on this core.",
+  "col": {
+    "field": "Setting",
+    "value": "Value",
+    "origin": "From",
+    "actions": "Actions"
+  },
+  "field": {
+    "enabled": "Telemetry",
+    "endpoint": "Endpoint (OTLP)",
+    "flushIntervalSeconds": "Reporting interval",
+    "appName": "App name",
+    "logLevel": "Log level",
+    "headers": "OTLP headers"
+  },
+  "value": {
+    "on": "On",
+    "off": "Off",
+    "unset": "Not set",
+    "defaultInterval": "Default (300 seconds)",
+    "seconds": "{{n}} seconds",
+    "removed": "the value of the files or the default",
+    "headersSet": "Set",
+    "headersNotSet": "Not set"
+  },
+  "origin": {
+    "local": "This core's files",
+    "db": "Platform store",
+    "default": "Default"
+  },
+  "action": {
+    "remove": "Remove the stored value",
+    "removeId": "Remove the stored value of {{field}}",
+    "clearAndSave": "Remove the stored headers and change the endpoint"
+  },
+  "form": {
+    "title": "Change the settings",
+    "enabled": "Send telemetry",
+    "endpointHint": "An https URL (http only to a loopback or private collector), without user name, password, query or fragment. Empty: remove the stored endpoint.",
+    "intervalHint": "60 to 3600 seconds. Empty: the default. A longer interval shows activity less finely.",
+    "appNameHint": "1 to 128 characters, the name the telemetry is reported under.",
+    "endpointInvalid": "Not an http(s) URL of at most 2048 characters.",
+    "endpointCredentials": "No user name or password in the URL: the credential goes in the OTLP headers (bin/observability.js set-header).",
+    "endpointQuery": "No query or fragment: the OTLP paths are appended to the endpoint.",
+    "intervalInvalid": "A whole number of seconds from 60 to 3600.",
+    "appNameInvalid": "1 to 128 characters, without control characters.",
+    "logLevelInvalid": "One of error, warn, info, debug.",
+    "nothing": "Nothing changed.",
+    "save": "Save"
+  },
+  "confirm": {
+    "saveTitle": "Change the telemetry settings?",
+    "line": "{{field}}: {{before}} -> {{after}}",
+    "endpoint": "The endpoint decides where every core sends its telemetry. The act needs a recent second factor.",
+    "restart": "Each core loads the change at its next restart.",
+    "save": "Save",
+    "clearTitle": "Remove the stored OTLP headers?",
+    "clearBody": "The stored headers hold the credential of the current telemetry backend: they would be sent to the new endpoint, so the core removes them in the same act. Set the new backend's headers afterwards on a core's shell (bin/observability.js set-header).",
+    "clear": "Remove them and change the endpoint",
+    "removeTitle": "Remove the stored value of {{field}}?",
+    "removeBody": "The cores go back to the value of their own files, or to the default, at their next restart.",
+    "remove": "Remove"
+  },
+  "done": {
+    "saved": "Saved. Each core loads the change at its next restart."
+  },
+  "status": {
+    "title": "Status of core {{core}}",
+    "eventTypes": "Event types",
+    "degraded": "The published event-types list has never loaded on this core: it runs on its embedded list and refuses unknown event types.",
+    "version": "Version",
+    "embedded": "Embedded version",
+    "source": "Source",
+    "lastSuccess": "Last loaded",
+    "lastError": "Last error",
+    "audit": "Audit",
+    "auditActive": "Audit",
+    "lostLabel": "Records not written",
+    "lost_one": "{{count}} audit record could not be written (last on {{when}}).",
+    "lost_other": "{{count}} audit records could not be written (last on {{when}}).",
+    "lostCore": "{{count}} since {{since}}, all processes of the core",
+    "lostProcess": "{{count}} since {{since}}, the answering process only",
+    "unreadable": "This core answered in a form this portal cannot read."
+  },
+  "error": {
+    "headersBound": "OTLP headers are stored for the current endpoint: they hold the credential of that backend and would be sent to the new one, so the core refused. Remove the stored headers in the same act (button below), then set the new backend's headers with bin/observability.js set-header; or change the endpoint on a core's shell.",
+    "headersLocal": "This core's configuration files set the OTLP headers but not the endpoint: they would be sent to a new stored endpoint, so the core refused. Set the endpoint in the same files as the headers.",
+    "stepUpCancelled": "Cancelled: the act needs a recent second factor.",
+    "locked": "The operator locked observability on this core: the settings cannot be changed here.",
+    "notHere": "Your roles do not let you do this on this core.",
+    "invalid": "The core refused the values: {{message}}",
+    "other": "The core refused: {{message}}"
+  }
 }

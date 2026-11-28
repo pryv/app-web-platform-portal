@@ -1,4 +1,69 @@
 {
   "title": "DNS records",
-  "nav": "DNS records"
+  "nav": "DNS records",
+  "intro": "Records of the platform's zone held in the platform store and served by the DNS server of every core; read through core {{core}}. Static entries of the configuration files are not listed here.",
+  "propagation": "A change is served at once by the core that writes it, by the other cores at their next refresh.",
+  "readOnly": "The operator locked DNS records on this core: they can be read here, not changed.",
+  "noWrite": "Your roles let you read the DNS records, not change them (dns:write, given at scope platform only).",
+  "loading": "Loading...",
+  "stored": "Records",
+  "none": "No runtime record.",
+  "col": {
+    "name": "Name",
+    "records": "Records",
+    "actions": "Actions"
+  },
+  "type": {
+    "a": "A (IPv4)",
+    "aaaa": "AAAA (IPv6)",
+    "cname": "CNAME",
+    "txt": "TXT"
+  },
+  "action": {
+    "new": "Add a record",
+    "edit": "Edit",
+    "editId": "Edit {{name}}",
+    "delete": "Delete",
+    "deleteId": "Delete {{name}}"
+  },
+  "form": {
+    "newTitle": "New record",
+    "editTitle": "Record {{name}}",
+    "name": "Name",
+    "nameHint": "Under the platform's domain, without it: lower-case labels of letters, digits, - and _, separated by dots (for example status or _acme-challenge.www).",
+    "nameInvalid": "Lower-case labels of letters, digits, - and _ (at most 63 each), separated by dots, at most 253 characters.",
+    "listHint": "One address per line.",
+    "cnameHint": "One host name.",
+    "txtHint": "One value per line.",
+    "aInvalid": "An A record holds IPv4 addresses, one per line.",
+    "aaaaInvalid": "An AAAA record holds IPv6 addresses, one per line.",
+    "cnameInvalid": "Not a host name.",
+    "empty": "Give at least one value.",
+    "save": "Save",
+    "close": "Close"
+  },
+  "confirm": {
+    "addTitle": "Add the record {{name}}?",
+    "replaceTitle": "Replace the record {{name}}?",
+    "body": "Every core serves it under the platform's domain. The act needs a recent second factor.",
+    "acme": "A TXT record under _acme-challenge proves control of the name to a certificate authority: with it, a certificate for that platform name can be issued. The act needs a recent second factor.",
+    "replacesExisting": "A record with this name exists: it is replaced as a whole.",
+    "add": "Add",
+    "replace": "Replace",
+    "deleteTitle": "Delete the record {{name}}?",
+    "deleteBody": "The cores stop serving it; anything that resolves this name stops reaching it.",
+    "delete": "Delete"
+  },
+  "done": {
+    "saved": "Record {{name}} saved.",
+    "deleted": "Record {{name}} deleted."
+  },
+  "error": {
+    "held": "An account holds the name {{name}}: a record answers before account names, so it would take that account's host. The core refused; choose another name.",
+    "stepUpCancelled": "Cancelled: the act needs a recent second factor.",
+    "locked": "The operator locked DNS records on this core: they cannot be changed here.",
+    "notHere": "Your roles do not let you do this on this core, or this record no longer exists.",
+    "invalid": "The core refused the record: {{message}}",
+    "other": "The core refused: {{message}}"
+  }
 }

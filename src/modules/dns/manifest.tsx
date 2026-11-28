@@ -3,8 +3,8 @@ import en from "./locales/en.json";
 import DnsPage from "./DnsPage";
 
 /**
- * Admin space: DNS records of the platform's zone: list, create, delete.
- * Stub: the routes and requirements are final, the pages are placeholders.
+ * Admin space: runtime DNS records of the platform's zone: list, add or
+ * replace, delete (writes with a recent second factor).
  */
 const dns = defineModule({
   id: "dns",
