@@ -33,7 +33,7 @@
     "target": "On",
     "targetHint": "A value the act names: an account id, a core id, a client id...",
     "targetUsername": "On the account named",
-    "targetUsernameHint": "Matched by a keyed hash on each core; the name is not kept.",
+    "targetUsernameHint": "Matched by a keyed hash on each core: the audit records do not hold the name. The name is sent to every core you can reach, in the address of the request; a core keeps it out of its request log from its next release on, a proxy in front of a core may log it.",
     "limit": "Records per page",
     "apply": "Apply"
   }

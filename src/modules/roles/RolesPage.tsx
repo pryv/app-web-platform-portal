@@ -137,14 +137,14 @@ export default function RolesPage() {
           ]}
         />
       )}
-      {canMint && <InviteForm />}
+      {canMint && <InviteForm confirm={confirm} />}
       {canGrant && <GrantForm onGranted={reload} confirm={confirm} />}
     </section>
   );
 }
 
 /** Invite an administrator: a one-time code for a role at a scope (`POST /system/admin/claim-codes`). */
-function InviteForm() {
+function InviteForm(props: { confirm: (options: ConfirmOptions) => Promise<boolean> }) {
   const { t } = useTranslation("roles");
   const { api } = usePortal();
   const [role, setRole] = useState("viewer");
@@ -159,6 +159,14 @@ function InviteForm() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    // Whoever enters the code gets the role: confirmed first, as a danger for the owner role.
+    const ok = await props.confirm({
+      title: t("invite.confirmTitle", { role, scope: scope.trim() }),
+      message: t(role === "owner" ? "invite.confirmOwner" : "invite.confirmMessage", { role, scope: scope.trim() }),
+      confirmLabel: t("invite.submit"),
+      tone: role === "owner" ? "danger" : "primary",
+    });
+    if (!ok) return;
     setBusy(true);
     setError(null);
     setMinted(null);

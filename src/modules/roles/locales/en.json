@@ -35,6 +35,9 @@
     "title": "Invite an administrator",
     "intro": "Make a one-time administrator code for a role. The person signs in to the portal with their own account and enters the code there.",
     "submit": "Make the code",
+    "confirmTitle": "Make a code for {{role}} at scope {{scope}}?",
+    "confirmMessage": "Whoever enters this code with their account gets the role {{role}} at scope {{scope}}.",
+    "confirmOwner": "Whoever enters this code with their account becomes an owner at scope {{scope}}, the role that grants and revokes administrator roles.",
     "done": "Code for {{role}} at scope {{scope}}, valid until {{at}}:",
     "once": "Copy it now and give it to that person only: it is not shown again."
   },

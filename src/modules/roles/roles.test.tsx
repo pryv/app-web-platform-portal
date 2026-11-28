@@ -72,9 +72,26 @@ describe("[ROLE] administrators module", () => {
     fireEvent.change(within(form).getByLabelText(/^Scope/), { target: { value: "hosting:eu-1" } });
     fireEvent.change(within(form).getByLabelText(/Valid for/), { target: { value: "30" } });
     fireEvent.click(within(form).getByRole("button", { name: "Make the code" }));
+    const dialog = await screen.findByRole("dialog", { name: "Make a code for support at scope hosting:eu-1?" });
+    expect(api.calls).not.toContain("admin core-a admin/claim-codes");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Make the code" }));
     expect((await screen.findByTestId("claim-code")).textContent).toBe("MOCK-INVITE-1");
     expect(screen.getByText(/Code for support at scope hosting:eu-1/)).toBeTruthy();
     expect(api.calls).toContain("admin core-a admin/claim-codes");
+  });
+
+  it("[ROLE7] an owner code is confirmed as a danger; cancelling makes no code", async () => {
+    const api = renderShell();
+    await signIn();
+    const form = (await screen.findByRole("heading", { name: "Invite an administrator" })).closest("form") as HTMLElement;
+    fireEvent.change(within(form).getByLabelText("Role the code gives"), { target: { value: "owner" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Make the code" }));
+    const dialog = await screen.findByRole("dialog", { name: "Make a code for owner at scope platform?" });
+    expect(within(dialog).getByText(/becomes an owner at scope platform/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByTestId("claim-code")).toBeNull();
+    expect(api.calls).not.toContain("admin core-a admin/claim-codes");
   });
 
   it("[ROLE5] granting to an account of another core reads its id on its home core, then grants", async () => {
