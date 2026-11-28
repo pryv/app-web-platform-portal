@@ -1,8 +1,426 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ModulePlaceholder } from "../../contract";
+import { Link, useSearchParams } from "react-router-dom";
+import { Button, FormField, Notice, Select, Table, TextArea, TextInput, useConfirm, usePortal, type Column } from "../../contract";
+import { keyPath, parseList, refusesIfRev, writeFailure, type ConfigEntry, type ConfigList, type WriteFailure } from "./api";
+import { ALL_SECTIONS, editorFor, fromDraft, sectionOf, showValue, toDraft, type Editor, type SectionId } from "./keys";
+import ShownSection from "./ShownSection";
 
-/** Placeholder until the module is written: every route of the module renders it. */
+/**
+ * The platform configuration held in the platform store, edited key by key
+ * from `GET /system/admin/platform-config` (every key the core may hold in
+ * the store, with its source and state), plus what this core's files decide
+ * (registration, account policy), shown read-only. Every write is confirmed,
+ * carries the revision the form was read at (`ifRev`) and says when it
+ * applies.
+ */
 export default function ConfigPage() {
   const { t } = useTranslation("config");
-  return <ModulePlaceholder title={t("title")} />;
+  const { api, core, context, readOnly } = usePortal();
+  const [params] = useSearchParams();
+  const asked = params.get("section");
+  const section = ALL_SECTIONS.includes(asked as SectionId) ? (asked as SectionId) : null;
+  const coreId = core?.id;
+
+  const [round, setRound] = useState(0);
+  const [result, setResult] = useState<{ round: number; core: string | undefined; list?: ConfigList; error?: string } | null>(null);
+  const [editing, setEditing] = useState<{ key: string; draft: string | string[]; error: string | null } | null>(null);
+  const [stale, setStale] = useState(false);
+  const [message, setMessage] = useState<{ tone: "success" | "danger"; text: ReactNode } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [dialog, confirm] = useConfirm();
+  // Cleared when the core refuses `ifRev` (a core release without it): writes go without it.
+  const sendRev = useRef(true);
+
+  useEffect(() => {
+    let live = true;
+    api
+      .admin("admin/platform-config")
+      .then((body) => live && setResult({ round, core: coreId, list: parseList(body) }))
+      .catch((err: unknown) => live && setResult({ round, core: coreId, error: err instanceof Error ? err.message : String(err) }));
+    return () => {
+      live = false;
+    };
+  }, [api, coreId, round]);
+  const current = result?.core === coreId && result?.round === round ? result : null;
+  const list = current?.list ?? null;
+  const reload = useCallback(() => {
+    setStale(false);
+    setEditing(null);
+    setRound((r) => r + 1);
+  }, []);
+
+  const permissions = context?.permissions ?? [];
+  const mayWrite = !readOnly && permissions.includes("config:write");
+  const lockedHere = (e: ConfigEntry) => e.locked || (context?.lockdownKeys ?? []).includes(e.key);
+  /** Why a key cannot be written through this core, or null. */
+  const blocked = (e: ConfigEntry): string | null => {
+    if (!mayWrite) return t("blocked.readOnly");
+    if (lockedHere(e)) return t("blocked.locked");
+    if (e.pinnedLocal === true) return t("blocked.pinned");
+    if (e.capability !== "config" && !permissions.includes(`${e.capability}:write`)) return t("blocked.capability", { permission: `${e.capability}:write` });
+    return null;
+  };
+
+  function failed(f: WriteFailure) {
+    if (f.kind === "stale") {
+      setStale(true);
+      return;
+    }
+    const text =
+      f.kind === "invalid"
+        ? t("error.invalid", { errors: f.messages.join("; ") })
+        : f.kind === "other" || f.kind === "permission"
+          ? t("error.other", { message: f.message })
+          : t(`error.${f.kind}`);
+    setMessage({ tone: "danger", text });
+  }
+
+  async function write(method: "PUT" | "DELETE", entry: ConfigEntry, value?: unknown) {
+    if (list == null) return;
+    const rev = list.rev;
+    const send = (withRev: boolean) =>
+      method === "PUT"
+        ? api.admin(keyPath(entry.key), {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(withRev ? { value, ifRev: rev } : { value }),
+          })
+        : api.admin(keyPath(entry.key) + (withRev ? `?ifRev=${rev}` : ""), { method: "DELETE" });
+    setBusy(true);
+    setMessage(null);
+    try {
+      try {
+        await send(sendRev.current);
+      } catch (err) {
+        if (!sendRev.current || !refusesIfRev(err)) throw err;
+        sendRev.current = false;
+        await send(false);
+      }
+      setMessage({
+        tone: "success",
+        text: t(method === "PUT" ? "done.set" : "done.unset", { key: entry.key }) + " " + t(entry.appliesAt === "restart" ? "appliesAt.restart" : "appliesAt.live"),
+      });
+      setEditing(null);
+      setRound((r) => r + 1);
+    } catch (err) {
+      failed(writeFailure(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save(entry: ConfigEntry) {
+    if (editing == null) return;
+    const editor = editorFor(entry.key, entry.effective);
+    const parsed = fromDraft(editor, editing.draft);
+    if ("error" in parsed) {
+      setEditing({ ...editing, error: t(parsed.error) });
+      return;
+    }
+    const ok = await confirm({
+      title: t("confirm.setTitle", { key: entry.key }),
+      message: <WriteSummary entry={entry} after={parsed.value} />,
+      confirmLabel: t("confirm.set"),
+    });
+    if (ok) await write("PUT", entry, parsed.value);
+  }
+
+  async function unset(entry: ConfigEntry) {
+    const ok = await confirm({
+      title: t("confirm.unsetTitle", { key: entry.key }),
+      message: (
+        <>
+          <p className="mb-2">{t("confirm.unsetBody")}</p>
+          <WriteSummary entry={entry} after={undefined} />
+        </>
+      ),
+      confirmLabel: t("confirm.unset"),
+    });
+    if (ok) await write("DELETE", entry);
+  }
+
+  const entries = list?.entries ?? [];
+  const sectionsShown = section == null ? ALL_SECTIONS : [section];
+  const restartKeys = entries.filter((e) => e.appliesAt === "restart" && e.source === "platform-db").map((e) => e.key);
+
+  const columns: Column<ConfigEntry>[] = [
+    {
+      key: "key",
+      header: t("col.key"),
+      render: (e) => (
+        <>
+          <span className="font-medium">{t(`label.${e.key}`, { defaultValue: e.key })}</span>
+          <code className="block text-sm text-muted">{e.key}</code>
+        </>
+      ),
+    },
+    {
+      key: "value",
+      header: t("col.value"),
+      render: (e) => (
+        <>
+          <span className="break-all">{showValue(e.effective)}</span>
+          {e.localOverride != null && (
+            <span className="block text-sm text-muted">{t("state.localOverride", { value: showValue(e.localOverride.value) })}</span>
+          )}
+        </>
+      ),
+    },
+    {
+      key: "source",
+      header: t("col.source"),
+      render: (e) => (
+        <>
+          {t(e.source === "platform-db" ? "source.store" : "source.local")}
+          {e.updatedBy != null && (
+            <span className="block text-sm text-muted">
+              {t(`updatedBy.${e.updatedBy.kind}`, {
+                defaultValue: e.updatedBy.kind,
+                userId: e.updatedBy.userId ?? "",
+                coreId: e.updatedBy.coreId,
+                at: e.updatedAt != null ? new Date(e.updatedAt).toLocaleString() : "",
+              })}
+            </span>
+          )}
+        </>
+      ),
+    },
+    { key: "state", header: t("col.state"), render: (e) => <KeyState entry={e} locked={lockedHere(e)} /> },
+    {
+      key: "actions",
+      header: t("col.actions"),
+      render: (e) => {
+        const why = blocked(e);
+        if (why != null) return <span className="text-sm text-muted">{why}</span>;
+        return (
+          <span className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              disabled={busy || stale}
+              aria-label={t("action.editKey", { key: e.key })}
+              onClick={() => setEditing({ key: e.key, draft: toDraft(editorFor(e.key, e.effective), e.effective), error: null })}
+            >
+              {t("action.edit")}
+            </Button>
+            {e.source === "platform-db" && (
+              <Button variant="secondary" disabled={busy || stale} aria-label={t("action.unsetKey", { key: e.key })} onClick={() => unset(e)}>
+                {t("action.unset")}
+              </Button>
+            )}
+          </span>
+        );
+      },
+    },
+  ];
+
+  const editedEntry = editing == null ? null : (entries.find((e) => e.key === editing.key) ?? null);
+
+  return (
+    <section>
+      {dialog}
+      <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
+      <p className="mb-3 text-muted">{t("intro", { core: coreId ?? "" })}</p>
+      <nav aria-label={t("sections")} className="mb-4 flex flex-wrap gap-3">
+        <Link to="?" className={section == null ? "font-medium" : "text-primary underline"}>
+          {t("section.all")}
+        </Link>
+        {ALL_SECTIONS.map((s) => (
+          <Link key={s} to={`?section=${s}`} className={section === s ? "font-medium" : "text-primary underline"}>
+            {t(`section.${s}`)}
+          </Link>
+        ))}
+      </nav>
+      {!readOnly && !permissions.includes("config:write") && <Notice>{t("noWrite")}</Notice>}
+      {stale && (
+        <Notice tone="danger">
+          <p className="mb-2">{t("stale")}</p>
+          <Button onClick={reload}>{t("action.reload")}</Button>
+        </Notice>
+      )}
+      {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
+      {current?.error != null && <Notice tone="danger">{t("error.load", { message: current.error })}</Notice>}
+      {current == null && <p role="status">{t("loading")}</p>}
+      {list != null && (list.coresBehind.length > 0 || restartKeys.length > 0) && (
+        <Notice tone="warning">
+          {list.coresBehind.length > 0 && (
+            <div className="mb-1" data-testid="cores-behind">
+              <p>{t("behind.title", { rev: list.rev })}</p>
+              <ul className="list-disc pl-6">
+                {list.coresBehind.map((c) => (
+                  <li key={c.coreId}>{c.rev == null ? t("behind.never", { core: c.coreId }) : t("behind.core", { core: c.coreId, rev: c.rev })}</li>
+                ))}
+              </ul>
+              <p className="text-sm">{t("behind.hint")}</p>
+            </div>
+          )}
+          {restartKeys.length > 0 && <p data-testid="restart-keys">{t("restart", { keys: restartKeys.join(", ") })}</p>}
+        </Notice>
+      )}
+      {list != null &&
+        sectionsShown.map((s) => {
+          if (s === "registration" || s === "account-policy") return <ShownSection key={s} section={s} />;
+          const rows = entries.filter((e) => sectionOf(e.key) === s);
+          if (rows.length === 0 && (section == null || s === "other")) return null;
+          return (
+            <div key={s} className="mb-6" data-section={s}>
+              <h2 className="mb-1 text-lg font-medium">{t(`section.${s}`)}</h2>
+              <p className="mb-2 text-sm text-muted">{t(`sectionHint.${s}`)}</p>
+              <Table columns={columns} rows={rows} rowKey={(e) => e.key} empty={t("sectionEmpty")} />
+            </div>
+          );
+        })}
+      {editing != null && editedEntry != null && (
+        <form
+          aria-label={t("editTitle", { key: editing.key })}
+          className="mb-4 rounded border border-divider bg-card p-4"
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            void save(editedEntry);
+          }}
+        >
+          <h2 className="mb-2 text-lg font-medium">{t("editTitle", { key: editing.key })}</h2>
+          <ValueField
+            editor={editorFor(editedEntry.key, editedEntry.effective)}
+            label={t(`label.${editedEntry.key}`, { defaultValue: editedEntry.key })}
+            draft={editing.draft}
+            error={editing.error}
+            onChange={(draft) => setEditing({ ...editing, draft, error: null })}
+          />
+          {editedEntry.stepUp === true && <p className="mb-2 text-sm text-muted">{t("state.stepUp")}</p>}
+          <div className="flex gap-2">
+            <Button type="submit" disabled={busy || stale}>
+              {t("action.save")}
+            </Button>
+            <Button variant="secondary" onClick={() => setEditing(null)}>
+              {t("action.cancel")}
+            </Button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function LockIcon(props: { label: string }) {
+  return (
+    <svg role="img" aria-label={props.label} viewBox="0 0 16 16" className="mr-1 inline h-4 w-4 fill-current">
+      <title>{props.label}</title>
+      <path d="M8 1a3.5 3.5 0 0 0-3.5 3.5V7H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-.5V4.5A3.5 3.5 0 0 0 8 1Zm-2 6V4.5a2 2 0 1 1 4 0V7H6Z" />
+    </svg>
+  );
+}
+
+/** What the core says about a key, as short lines. */
+function KeyState(props: { entry: ConfigEntry; locked: boolean }) {
+  const { t } = useTranslation("config");
+  const e = props.entry;
+  const lines: ReactNode[] = [];
+  if (props.locked) {
+    lines.push(
+      <span key="locked">
+        <LockIcon label={t("state.lockedIcon")} />
+        {t("state.locked")}
+      </span>,
+    );
+  }
+  if (e.pinnedLocal === true) lines.push(<span key="pinned">{t("state.pinned")}</span>);
+  if (e.notApplied != null) lines.push(<span key="notApplied">{t("state.notApplied", { reason: e.notApplied })}</span>);
+  if (e.stepUp === true) lines.push(<span key="stepUp">{t("state.stepUp")}</span>);
+  lines.push(<span key="applies">{t(e.appliesAt === "restart" ? "state.restart" : "state.live")}</span>);
+  return (
+    <ul className="text-sm">
+      {lines.map((l, i) => (
+        <li key={i}>{l}</li>
+      ))}
+    </ul>
+  );
+}
+
+/** Before / after of a write, and when it applies. */
+function WriteSummary(props: { entry: ConfigEntry; after: unknown }) {
+  const { t } = useTranslation("config");
+  const e = props.entry;
+  return (
+    <dl className="text-sm">
+      <dt className="font-medium">{t("confirm.before")}</dt>
+      <dd className="mb-1 break-all">{showValue(e.effective)}</dd>
+      <dt className="font-medium">{t("confirm.after")}</dt>
+      <dd className="mb-1 break-all">
+        {props.after === undefined
+          ? e.localOverride != null
+            ? showValue(e.localOverride.value)
+            : t("confirm.filesValue")
+          : showValue(props.after)}
+      </dd>
+      <dd className="mb-1">{t("confirm.everyCore")}</dd>
+      <dd className="mb-1">{t(e.appliesAt === "restart" ? "appliesAt.restart" : "appliesAt.live")}</dd>
+      {e.stepUp === true && <dd>{t("state.stepUp")}</dd>}
+    </dl>
+  );
+}
+
+function ValueField(props: { editor: Editor; label: string; draft: string | string[]; error: string | null; onChange: (draft: string | string[]) => void }) {
+  const { t } = useTranslation("config");
+  const { editor, draft, onChange } = props;
+  if (editor.kind === "list" && editor.options != null) {
+    const selected = Array.isArray(draft) ? draft : [];
+    return (
+      <fieldset className="mb-3">
+        <legend className="font-medium">{props.label}</legend>
+        {editor.options.map((o) => (
+          <label key={o} className="mr-4 inline-flex items-center gap-1">
+            <input
+              type="checkbox"
+              checked={selected.includes(o)}
+              onChange={(ev) => onChange(ev.target.checked ? [...selected, o] : selected.filter((x) => x !== o))}
+            />
+            {o}
+          </label>
+        ))}
+        {props.error != null && (
+          <span role="alert" className="mt-1 block text-sm text-danger">
+            {props.error}
+          </span>
+        )}
+      </fieldset>
+    );
+  }
+  let control: ReactNode;
+  if (editor.kind === "enum" || editor.kind === "boolean") {
+    const options = editor.kind === "enum" ? editor.options : ["true", "false"];
+    control = (
+      <Select value={String(draft)} onChange={(ev) => onChange(ev.target.value)}>
+        {!options.includes(String(draft)) && <option value={String(draft)}>{String(draft)}</option>}
+        {options.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </Select>
+    );
+  } else if (editor.kind === "list" || editor.kind === "json") {
+    control = (
+      <TextArea
+        rows={editor.kind === "json" ? 6 : 4}
+        value={Array.isArray(draft) ? draft.join("\n") : draft}
+        onChange={(ev) => onChange(editor.kind === "list" ? ev.target.value.split("\n") : ev.target.value)}
+      />
+    );
+  } else {
+    control = (
+      <TextInput
+        // The core checks the value against the key's schema and says why it refuses one.
+        type="text"
+        inputMode={editor.kind === "url" ? "url" : editor.kind === "number" ? "numeric" : "text"}
+        value={String(draft)}
+        onChange={(ev) => onChange(ev.target.value)}
+      />
+    );
+  }
+  return (
+    <FormField label={props.label} hint={t(`hint.${editor.kind}`)} error={props.error}>
+      {control}
+    </FormField>
+  );
 }

@@ -4,5 +4,57 @@
     "checks": "Checks",
     "firstAdministrator": "First administrator",
     "finish": "Finish"
+  },
+  "steps": "Setup steps",
+  "step": {
+    "checks": "Checks",
+    "first-admin": "First administrator",
+    "finish": "Finish"
+  },
+  "loading": "Loading...",
+  "noSession": "The setup steps need the setup code first.",
+  "enterCode": "Enter the setup code",
+  "next": {
+    "firstAdmin": "Next: the first administrator",
+    "finish": "Next: finish the setup"
+  },
+  "status": {
+    "ok": "OK",
+    "info": "Info",
+    "warn": "Warning",
+    "blocking": "Blocking"
+  },
+  "checks": {
+    "intro": "What this core reads from its configuration and state. The checks are advisory: none of them stops the setup from finishing, but a blocking item keeps the platform from serving as configured until it is fixed.",
+    "list": "Checks",
+    "blocking": "{{count}} blocking item(s): fix them in the configuration files of the core, restart it, then run the checks again (you can also finish first and fix them later).",
+    "again": "Run the checks again"
+  },
+  "firstAdmin": {
+    "intro": "Signed in as {{username}}: this account becomes the first administrator of the platform (role owner, scope platform).",
+    "hint": "To use another account, sign out and sign in with it. An account that does not exist yet is created on the platform's account pages first. When the platform requires a second factor for administrators, enable it on the account and sign in again with it.",
+    "submit": "Make {{username}} the first administrator",
+    "confirmTitle": "Make {{username}} the first administrator?",
+    "confirmBody": "{{username}} gets the role owner at scope platform: every administration act, including granting roles to others.",
+    "confirm": "Make it the owner",
+    "done": "{{username}} is the first administrator.",
+    "grant": "{{role}} at scope {{scope}}"
+  },
+  "finish": {
+    "intro": "Finishing marks the platform as set up.",
+    "advisory": "The checks are advisory: finishing is never blocked by them.",
+    "after": "The setup session and the setup code end; registration opens as the configuration says; the administration opens with the first administrator's own sign-in.",
+    "cli": "Some acts stay on the command line of a core (backups, migrations, adding a core): the page \"On the command line\" lists them once the platform is ready.",
+    "submit": "Finish the setup",
+    "confirmTitle": "Finish the setup?",
+    "confirmBody": "The platform becomes ready. The setup steps cannot be run again.",
+    "confirm": "Finish",
+    "needsOwner": "The setup needs its first administrator before it can finish:"
+  },
+  "error": {
+    "sessionEnded": "The setup session ended or the setup is no longer pending: enter the setup code again.",
+    "mfaRequired": "Administrators sign in with a second factor on this platform: enable it on this account, sign out, sign in again with it, then repeat this step.",
+    "tooMany": "Too many attempts: wait a few minutes, then try again.",
+    "other": "The core refused: {{message}}"
   }
 }

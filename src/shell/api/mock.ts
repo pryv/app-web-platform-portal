@@ -314,7 +314,13 @@ export class MockPortalApi implements PortalApi {
     if (this.scenario.setup !== "pending" || !this.setupTokens.has(setup.token)) throw notFound();
     const req = request(path, init);
     if (req.method === "GET" && req.path === "setup/checks") {
-      return { checks: [{ id: "mock", status: "ok", message: "The mock platform answers." }] } as T;
+      // The core's shape: `{ id, status: ok | info | warn | blocking, title, detail }`.
+      return {
+        checks: [
+          { id: "config", status: "ok", title: "Administration configuration", detail: "The mock platform answers." },
+          { id: "certificates", status: "info", title: "Certificates", detail: "letsEncrypt is off on the mock platform." },
+        ],
+      } as T;
     }
     if (req.method === "POST" && req.path === "setup/finish") {
       const owners = Object.values(this.scenario.grants).some((g) => g.some((x) => x.role === "owner"));

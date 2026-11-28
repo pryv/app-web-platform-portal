@@ -116,7 +116,14 @@
   "afterSetup": {
     "title": "After setup: what to review next",
     "intro": "The platform is ready. These pages hold what a new owner usually reviews first.",
-    "empty": "Nothing to review with your current roles on this core."
+    "empty": "Nothing to review with your current roles on this core.",
+    "local": "Each entry is ticked when you open it or skip it, in this browser only; nothing waits on this list.",
+    "unavailable": "Not available: {{reason}}",
+    "skip": "Skip",
+    "skipEntry": "Skip {{entry}}",
+    "opened": "(opened)",
+    "skipped": "(skipped)",
+    "reset": "Start the list again"
   },
   "kit": {
     "cancel": "Cancel",

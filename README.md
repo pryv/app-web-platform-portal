@@ -53,7 +53,7 @@ Pages of the shell itself:
 | Page | What |
 |---|---|
 | `setup` | While setup is pending: the setup code (from the core's boot log) opens a setup session, then the setup steps; the core's built-in setup page stays linked |
-| `after-setup` | Once ready: what a new owner reviews next (each entry opens a module) |
+| `after-setup` | Once ready: what a new owner reviews next (each entry opens a module; an entry whose module is switched off or not available on this core is greyed with the reason). Opening or skipping an entry ticks it, kept in this browser's `localStorage` per platform (the only thing the portal keeps there: no credential); nothing waits on the list |
 | `claim` | Enter an administrator code an owner gave you: the signed-in account gets the code's role |
 | `my-roles` | Your grants, what they give on the current core and what they do not (and why), the core's local policy, your second-factor state |
 

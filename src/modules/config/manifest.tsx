@@ -3,8 +3,11 @@ import en from "./locales/en.json";
 import ConfigPage from "./ConfigPage";
 
 /**
- * Admin space: Platform configuration held in the platform store: editor from the list route, lock icons (`context.lockdownKeys`), restart-needed list, `ifRev`.
- * Stub: the routes and requirements are final, the pages are placeholders.
+ * Admin space: the platform configuration held in the platform store, edited
+ * key by key from the core's list route (source, lock, pin, step-up, when a
+ * change applies, cores still on an older revision), with the registration
+ * and account policy of this core's files shown read-only. Sections:
+ * `config?section=<identity | registration | account-policy | apps | portal | other>`.
  */
 const config = defineModule({
   id: "config",

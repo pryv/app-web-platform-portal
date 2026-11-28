@@ -1,4 +1,62 @@
 {
   "title": "On the command line",
-  "nav": "On the command line"
+  "nav": "On the command line",
+  "intro": "These acts are done on a core's shell, not in the portal: they handle secrets or files of the host, or need the core's own storage while its API is stopped. Run them from the core's install folder; replace the parts in angle brackets.",
+  "docker": "In the Docker image, prefix each command with docker exec and the container name, for example:",
+  "copy": "Copy {{command}}",
+  "copyShort": "Copy",
+  "copied": "Copied",
+  "add-core": {
+    "title": "Add a core",
+    "why": "A join bundle carries the platform's secrets and the new core's node key: it is made on the core that holds the cluster authority, never through a browser.",
+    "issue": "On the core that holds the cluster authority, issue the bundle. It prints the bundle's passphrase once.",
+    "transfer": "Send the bundle file and its passphrase to the new host on two separate channels. Together they are worth the admin key and a node identity: delete both once the core has joined.",
+    "join": "On the new host, write the passphrase to a file only the core can read, then start the core with the bundle (drop the last option when the existing core does not present a public certificate).",
+    "tokens": "On the authority core, list the join tokens still pending.",
+    "revoke": "Revoke a join token that was not used (it does not take back a delivered bundle)."
+  },
+  "backup": {
+    "title": "Back up and restore",
+    "why": "Backups are files on the host, encrypted with keys the operator holds.",
+    "make": "Write a backup of this core's accounts and platform data.",
+    "inspect": "Check what a backup holds before restoring it.",
+    "restore": "Restore a backup into this core."
+  },
+  "migrate": {
+    "title": "Storage migrations",
+    "why": "Migrations change the storage schema of a core and run before it serves the new release.",
+    "status": "See whether this core's storage is behind its release.",
+    "up": "Apply the pending migrations.",
+    "platform": "Move the platform store to another engine (a dry run first; then without --dry-run, the core stopped)."
+  },
+  "reconcile": {
+    "title": "Reconcile and check",
+    "why": "These passes read and repair the core's own rows; run them with the core's API stopped.",
+    "users": "Compare the platform's routing of usernames with this core's accounts (a dry run first).",
+    "extIds": "The same for the external ids of this core's accounts.",
+    "integrity": "Check the integrity of the platform store."
+  },
+  "sso": {
+    "title": "Single sign-on links",
+    "why": "Links between accounts and an identity provider are read and removed on the shell.",
+    "list": "List the links of an account.",
+    "unlink": "Remove one link (the account keeps its other ways to sign in)."
+  },
+  "admins": {
+    "title": "Setup and administrators without the API",
+    "why": "These work on the platform store directly, also when no administrator can sign in.",
+    "setupCode": "Replace a lost or expired setup code (printed once).",
+    "claimCode": "Make an administrator code for an account that should receive a role (printed once).",
+    "roles": "List the administrator roles.",
+    "sessions": "End every administrator session of an account.",
+    "audit": "Read the platform trail of administration acts of the last hour."
+  },
+  "config": {
+    "title": "Configuration",
+    "why": "The configuration files of a core are changed on its host; the platform store can also be read and filled from the shell.",
+    "check": "Check a configuration file before restarting a core with it.",
+    "list": "List the values held in the platform store.",
+    "seed": "Copy this core's current values into the platform store where no value is held yet.",
+    "export": "Export the values of the platform store as JSON."
+  }
 }

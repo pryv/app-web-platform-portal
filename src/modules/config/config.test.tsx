@@ -1,0 +1,236 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it } from "vitest";
+import { ApiError } from "../../contract";
+import { defineMock, type MockRoute } from "../../contract/mock";
+import App from "../../shell/App";
+import { MockPortalApi } from "../../shell/api/mock";
+import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
+import { ShellProvider } from "../../shell/ShellProvider";
+import { MODULES } from "../../modules";
+import ConfigPage from "./ConfigPage";
+import configMock, { type ConfigMockState } from "./mock";
+import { renderModulePage } from "./testHarness";
+
+const ALL = ["config:read", "config:write", "configEffective:read", "oauthClients:write"];
+
+function rowOf(key: string): HTMLElement {
+  return screen.getByText(key, { selector: "code" }).closest("tr") as HTMLElement;
+}
+
+async function change(key: string, value: string) {
+  fireEvent.click(await screen.findByRole("button", { name: `Change ${key}` }));
+  const form = await screen.findByRole("form", { name: `Change ${key}` });
+  const field = within(form).getByRole("textbox");
+  fireEvent.change(field, { target: { value } });
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+}
+
+const effectiveRoute: MockRoute = {
+  method: "GET",
+  path: "admin/config/effective",
+  permission: "configEffective:read",
+  handle: () => ({
+    configMeta: { coreId: "core-a" },
+    keys: {
+      "auth.passwordComplexityMinLength": { value: 12, source: "base-file", scope: "platform" },
+      "services.mfa.mode": { value: "optional", source: "built-in", scope: "platform" },
+      invitationTokens: { redacted: true, class: "secret", set: false, type: "null", source: "built-in", scope: "platform" },
+      "hostings.regions.europe.zones.ch.hostings.eu-1.name": { value: "Europe 1", source: "base-file", scope: "platform" },
+    },
+  }),
+};
+
+describe("[PBCF] platform configuration editor", () => {
+  it("[PBCF1] lists the store keys with their source, lock, pin, not-applied and step-up states", async () => {
+    renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL });
+    expect(await screen.findByText("Platform name")).toBeTruthy();
+    const name = rowOf("service.name");
+    expect(within(name).getByText("Mock Platform")).toBeTruthy();
+    expect(within(name).getByText("Platform store")).toBeTruthy();
+    expect(within(name).getByText("This core's files say Pryv Lab (replaced by the platform store)")).toBeTruthy();
+    expect(within(rowOf("service.home")).getByText("This core's files")).toBeTruthy();
+    expect(within(rowOf("service.eventTypes")).getByText("Applies after a restart")).toBeTruthy();
+    expect(within(rowOf("service.eventTypes")).getByText("A change needs a recent second factor")).toBeTruthy();
+    const disabled = rowOf("portal.modules.disabled");
+    expect(within(disabled).getByRole("img", { name: "Locked" })).toBeTruthy();
+    expect(within(disabled).queryByRole("button", { name: /Change/ })).toBeNull();
+    const pinned = rowOf("oauth.clientRegistration.levels.nonValidated.consent");
+    expect(within(pinned).getByText("Pinned to this core's files: a store value does not apply here")).toBeTruthy();
+    expect(within(pinned).getByText("Change it on a core that does not pin it")).toBeTruthy();
+  });
+
+  it("[PBCF2] a change is confirmed with before, after and when it applies, and carries the revision read", async () => {
+    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL });
+    await change("service.home", "https://example.com/");
+    const dialog = await screen.findByRole("dialog", { name: "Change service.home?" });
+    expect(within(dialog).getByText("https://mock.test/")).toBeTruthy();
+    expect(within(dialog).getByText("https://example.com/")).toBeTruthy();
+    expect(within(dialog).getByText("It applies at once on this core, and on the others at their next check.")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
+    expect(await screen.findByText(/service\.home changed\./)).toBeTruthy();
+    const s = h.state as unknown as ConfigMockState;
+    expect(s.rows["service.home"].value).toBe("https://example.com/");
+    expect(s.rev).toBe(4);
+    expect(await screen.findByTestId("cores-behind")).toBeTruthy();
+    expect(screen.getByText("core-b: revision 3")).toBeTruthy();
+    await waitFor(() => expect(within(rowOf("service.home")).getByText("Platform store")).toBeTruthy());
+  });
+
+  it("[PBCF3] a write after another administrator's answers 409: the form says it is stale until reloaded", async () => {
+    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL });
+    await screen.findByText("Platform name");
+    // Another administrator changes a key after this page was read.
+    await h.call("admin", "admin/platform-config/service.support", {
+      method: "PUT",
+      body: JSON.stringify({ value: "https://other.test/help" }),
+    });
+    await change("service.home", "https://example.com/");
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Change it" }));
+    expect(await screen.findByText(/Another administrator changed the platform configuration/)).toBeTruthy();
+    expect((h.state as unknown as ConfigMockState).rows["service.home"]).toBeUndefined();
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(within(rowOf("service.support")).getByText("https://other.test/help")).toBeTruthy());
+    expect(screen.queryByText(/Another administrator changed/)).toBeNull();
+  });
+
+  it("[PBCF4] a core that does not take ifRev yet: the write is sent again without it", async () => {
+    const put = configMock.admin!.find((r) => r.method === "PUT")!;
+    const strict = defineMock({
+      ...configMock,
+      admin: configMock.admin!.map((r) =>
+        r !== put
+          ? r
+          : {
+              ...r,
+              handle(call) {
+                const body = call.body as Record<string, unknown>;
+                if ("ifRev" in body) throw new ApiError(400, "invalid-parameters-format", "Unknown parameter(s): ifRev.", { parameters: ["ifRev"] });
+                return r.handle(call);
+              },
+            },
+      ),
+    });
+    const h = renderModulePage(<ConfigPage />, { mock: strict, permissions: ALL });
+    await change("service.terms", "https://example.com/terms");
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Change it" }));
+    expect(await screen.findByText(/service\.terms changed\./)).toBeTruthy();
+    expect(h.calls.filter((c) => c === "admin PUT admin/platform-config/service.terms")).toHaveLength(2);
+  });
+
+  it("[PBCF5] a key of another capability needs that capability's write permission too", async () => {
+    renderModulePage(<ConfigPage />, { mock: configMock, permissions: ["config:read", "config:write"] });
+    const mode = (await screen.findByText("oauth.clientRegistration.mode", { selector: "code" })).closest("tr") as HTMLElement;
+    expect(within(mode).getByText("Needs oauthClients:write")).toBeTruthy();
+    expect(within(rowOf("service.name")).getByRole("button", { name: "Change service.name" })).toBeTruthy();
+  });
+
+  it("[PBCF6] without config:write nothing can be changed", async () => {
+    renderModulePage(<ConfigPage />, { mock: configMock, permissions: ["config:read"] });
+    expect(await screen.findByText(/not change it \(config:write\)/)).toBeTruthy();
+    expect(screen.queryAllByRole("button", { name: /^Change / })).toHaveLength(0);
+  });
+
+  it("[PBCF15] with the capability locked read-only by the operator, nothing can be changed", async () => {
+    renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, readOnly: true });
+    expect((await screen.findAllByText("Read-only")).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole("button", { name: /^Change / })).toHaveLength(0);
+  });
+
+  it("[PBCF7] a value the core refuses shows its schema errors; a key in the core's lockdown list is locked", async () => {
+    renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, context: { lockdownKeys: ["service.terms"] } });
+    await screen.findByText("Platform name");
+    expect(within(rowOf("service.terms")).getByRole("img", { name: "Locked" })).toBeTruthy();
+    expect(within(rowOf("service.terms")).queryByRole("button", { name: /Change/ })).toBeNull();
+    await change("service.support", "not a url");
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Change it" }));
+    expect(await screen.findByText("The core refused this value: must be an http(s) URL")).toBeTruthy();
+  });
+
+  it("[PBCF8] giving a key back to the files deletes the row with the revision read", async () => {
+    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL });
+    fireEvent.click(await screen.findByRole("button", { name: "Back to the files: service.name" }));
+    const dialog = await screen.findByRole("dialog", { name: "Give service.name back to the configuration files?" });
+    expect(within(dialog).getByText("Pryv Lab")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove the store value" }));
+    expect(await screen.findByText("service.name reads the configuration files again.", { exact: false })).toBeTruthy();
+    expect((h.state as unknown as ConfigMockState).rows["service.name"]).toBeUndefined();
+    expect(h.calls).toContain("admin DELETE admin/platform-config/service.name");
+  });
+
+  it("[PBCF9] a section of the list: app registration, with an enum editor; a row that cannot apply here says why", async () => {
+    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, path: "/page?section=apps" });
+    expect(await screen.findByText("oauth.clientRegistration.mode", { selector: "code" })).toBeTruthy();
+    expect(screen.queryByText("service.name", { selector: "code" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Change oauth.clientRegistration.mode" }));
+    const form = await screen.findByRole("form");
+    fireEvent.change(within(form).getByRole("combobox"), { target: { value: "delegated" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("A change needs a recent second factor")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
+    expect(await screen.findByText(/Not applied on this core: no OAuth extension/)).toBeTruthy();
+    expect((h.state as unknown as ConfigMockState).rows["oauth.clientRegistration.mode"].value).toBe("delegated");
+  });
+
+  it("[PBCF10] registration and account policy are shown from the effective configuration, with no change button", async () => {
+    const mock = defineMock({ ...configMock, admin: [...configMock.admin!, effectiveRoute] });
+    renderModulePage(<ConfigPage />, { mock, permissions: ALL, path: "/page?section=account-policy" });
+    expect(await screen.findByText("auth.passwordComplexityMinLength")).toBeTruthy();
+    expect(screen.getByText("12")).toBeTruthy();
+    expect(screen.getByText("services.mfa.mode")).toBeTruthy();
+    expect(screen.queryAllByRole("button", { name: /^Change / })).toHaveLength(0);
+    expect(screen.getByText(/changed in the files/)).toBeTruthy();
+  });
+
+  it("[PBCF11] registration policy: open or by invitation, the hostings, a link to the invitation tokens", async () => {
+    const mock = defineMock({ ...configMock, admin: [...configMock.admin!, effectiveRoute] });
+    renderModulePage(<ConfigPage />, { mock, permissions: ALL, path: "/page?section=registration" });
+    expect((await screen.findByTestId("registration-mode")).textContent).toBe("Registration is open: anyone may create an account.");
+    expect(screen.getByText(/set in the configuration files \(invitationTokens, hostings\); restart to apply/)).toBeTruthy();
+    expect(screen.getByText("hostings.regions.europe.zones.ch.hostings.eu-1.name")).toBeTruthy();
+    // No invitation tokens capability nor permission here: no action.
+    expect(screen.queryByRole("link", { name: "Manage invitation tokens" })).toBeNull();
+    expect(screen.queryAllByRole("button", { name: /^Change / })).toHaveLength(0);
+  });
+
+  it("[PBCF13] registration by invitation (a redacted list): tokens never shown, the tokens page offered with invitations:read", async () => {
+    const byInvitation: MockRoute = {
+      ...effectiveRoute,
+      handle: () => ({ keys: { invitationTokens: { redacted: true, class: "secret", set: true, type: "array", size: 2, source: "base-file" } } }),
+    };
+    const mock = defineMock({ ...configMock, admin: [...configMock.admin!, byInvitation] });
+    renderModulePage(<ConfigPage />, {
+      mock,
+      permissions: [...ALL, "invitations:read"],
+      context: { capabilities: ["config", "invitations"] },
+      path: "/page?section=registration",
+    });
+    expect((await screen.findByTestId("registration-mode")).textContent).toBe("Registration needs an invitation token.");
+    expect(screen.getByRole("link", { name: "Manage invitation tokens" })).toBeTruthy();
+  });
+
+  it("[PBCF14] account policy links to what stays on the command line", async () => {
+    const mock = defineMock({ ...configMock, admin: [...configMock.admin!, effectiveRoute] });
+    renderModulePage(<ConfigPage />, { mock, permissions: ALL, path: "/page?section=account-policy" });
+    expect(await screen.findByRole("link", { name: "What stays on the command line" })).toBeTruthy();
+  });
+
+  it("[PBCF12] in the shell: the page is reached from the navigation with the mock platform", async () => {
+    const api = new MockPortalApi({ mfa: [] });
+    render(
+      <MemoryRouter initialEntries={["/config"]}>
+        <ShellProvider api={api} apiRoot="https://reg.mock.test/" local={DEFAULT_LOCAL_SETTINGS} modules={MODULES}>
+          <App modules={MODULES} />
+        </ShellProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "owner" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("heading", { name: "Platform configuration" })).toBeTruthy();
+    expect(await screen.findByText("Mock Platform")).toBeTruthy();
+    expect(api.calls).toContain("admin core-a admin/platform-config");
+  });
+});

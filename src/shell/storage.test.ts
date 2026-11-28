@@ -13,12 +13,22 @@ function sources(dir: string): string[] {
   });
 }
 
+/** The one file allowed to use `localStorage`: the after-setup checklist's ticks (no credential). */
+const CHECKLIST_STORE = join("shell", "checklistStore.ts");
+
 describe("[STORE] where the shell keeps state", () => {
   it("[STORE1] no application code touches localStorage, IndexedDB or cookies (tokens: memory and sessionStorage only)", () => {
     const hits = sources(SRC).flatMap((file) => {
+      if (relative(SRC, file) === CHECKLIST_STORE) return [];
       const text = readFileSync(file, "utf8");
-      return /\blocalStorage\s*[.[]|\bindexedDB\b|document\.cookie/.test(text) ? [relative(SRC, file)] : [];
+      return /\blocalStorage\s*[.[:]|\bindexedDB\b|document\.cookie/.test(text) ? [relative(SRC, file)] : [];
     });
     expect(hits).toEqual([]);
+  });
+
+  it("[STORE2] the checklist store keeps marks only: it imports nothing and names no session or token", () => {
+    const text = readFileSync(join(SRC, CHECKLIST_STORE), "utf8");
+    expect(text).not.toMatch(/^import /m);
+    expect(text).not.toMatch(/token|session|password/i);
   });
 });

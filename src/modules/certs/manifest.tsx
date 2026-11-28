@@ -3,8 +3,8 @@ import en from "./locales/en.json";
 import CertsPage from "./CertsPage";
 
 /**
- * Admin space: Certificates of the platform's names and their renewal.
- * Stub: the routes and requirements are final, the pages are placeholders.
+ * Admin space: certificates of the platform's names (validity only) and a
+ * forced renewal.
  */
 const certs = defineModule({
   id: "certs",
