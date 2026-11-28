@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "pryv/open-pryv.io",
-    "commit": "6ccda042398f06355baebce058e2c9c0aa991792"
+    "commit": "74ab1ab3f26b73f30d53bdd1ffcc65bc643fb1f3"
   },
   "routes": [
     {
@@ -662,6 +662,78 @@
       "methodId": "system.publishers.set",
       "auth": "admin",
       "permission": "publishers:review",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/invitations",
+      "methodId": "system.invitations.list",
+      "auth": "admin",
+      "permission": "invitations:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/invitations",
+      "methodId": "system.invitations.create",
+      "auth": "admin",
+      "permission": "invitations:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/system/admin/invitations/:id",
+      "methodId": "system.invitations.delete",
+      "auth": "admin",
+      "permission": "invitations:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/observability",
+      "methodId": "system.observability.get",
+      "auth": "admin",
+      "permission": "observability:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "PUT",
+      "path": "/system/admin/observability",
+      "methodId": "system.observability.set",
+      "auth": "admin",
+      "permission": "observability:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/dns/records",
+      "methodId": "system.dnsRecords.list",
+      "auth": "admin",
+      "permission": "dns:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/dns/records",
+      "methodId": "system.dnsRecords.set",
+      "auth": "admin",
+      "permission": "dns:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/system/admin/dns/records/:subdomain",
+      "methodId": "system.dnsRecords.delete",
+      "auth": "admin",
+      "permission": "dns:write",
       "breakGlass": false,
       "accepts": null
     }

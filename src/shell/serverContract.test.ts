@@ -13,6 +13,14 @@ import {
   STEP_UP_PERMISSIONS,
 } from "./serverNames";
 
+/**
+ * A capability of the server's list, or one a platform declares itself
+ * (`portal.customCapabilities`: `x-` then 1 to 40 of a-z 0-9 -), which the
+ * core offers in the portal context after the built-in ones.
+ */
+const CUSTOM_CAPABILITY = /^x-[a-z0-9-]{1,40}$/;
+const knownCapability = (c: string) => SERVER_CAPABILITIES.includes(c) || CUSTOM_CAPABILITY.test(c);
+
 /** The server calls the shell itself makes (README "Server contract"). */
 const SHELL_CALLS: ReadonlyArray<[string, string]> = [
   ["GET", "/system/setup/status"],
@@ -135,7 +143,9 @@ describe("[SRV] the server's administration contract", () => {
         else if ((route.permission ?? null) !== server.permission) {
           problems.push(`${id}: ${route.method} ${route.path} needs ${server.permission}, the mock says ${route.permission}`);
         }
-        if (route.stepUp === true) problems.push(`${id}: ${route.method} ${route.path}: stepUp is for planned routes (served ones take it from the permission)`);
+        if (route.stepUp === true && server?.permission != null && STEP_UP_PERMISSIONS.includes(server.permission)) {
+          problems.push(`${id}: ${route.method} ${route.path}: stepUp is implied by ${server.permission}`);
+        }
       }
     }
     expect(problems).toEqual([]);
@@ -156,9 +166,18 @@ describe("[SRV] the server's administration contract", () => {
   it("[SRV6] every module of the build requires names the server knows", () => {
     const unknown = MODULES.flatMap((m) => [
       ...(m.requires.permissions ?? []).filter((p) => !SERVER_PERMISSIONS.includes(p)).map((p) => `${m.id}: permission ${p}`),
-      ...(m.requires.capabilities ?? []).filter((c) => !SERVER_CAPABILITIES.includes(c)).map((c) => `${m.id}: capability ${c}`),
+      ...(m.requires.capabilities ?? []).filter((c) => !knownCapability(c)).map((c) => `${m.id}: capability ${c}`),
     ]);
     expect(unknown).toEqual([]);
+  });
+
+  it("[SRV8] a platform's own capability names (portal.customCapabilities, x-<name>) count as known", () => {
+    expect(knownCapability("users")).toBe(true);
+    expect(knownCapability("x-reports")).toBe(true);
+    expect(knownCapability("x-")).toBe(false);
+    expect(knownCapability("x-Reports")).toBe(false);
+    expect(knownCapability(`x-${"a".repeat(41)}`)).toBe(false);
+    expect(knownCapability("reports")).toBe(false);
   });
 
   it("[SRV7] every module has a mock file, and every mock file belongs to a module", () => {

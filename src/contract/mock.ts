@@ -48,7 +48,12 @@ export interface MockRoute {
   permission?: string | null;
   /** The server does not serve this route yet: kept out of the route-table check. */
   planned?: boolean;
-  /** Planned routes: the act will need a recent second factor (served routes take it from the permission). */
+  /**
+   * The act needs a recent second factor although its permission is not one
+   * of the server's step-up permissions: a planned route, or a served route
+   * whose method asks for it (DNS records, observability). Served routes whose
+   * permission is a step-up permission take it from there.
+   */
   stepUp?: boolean;
   /** Answer the body, or throw an `ApiError` to refuse. */
   handle(call: MockCall): unknown;
