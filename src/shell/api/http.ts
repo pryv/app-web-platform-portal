@@ -233,10 +233,16 @@ export class HttpPortalApi implements PortalApi {
   private async json<T>(url: string, init: RequestInit = {}): Promise<T> {
     let response: Response;
     try {
-      // No cookie is ever sent: sessions are bearer headers.
-      response = await this.fetchImpl(url, { ...init, credentials: "omit" });
+      // No cookie is ever sent: sessions are bearer headers. A redirect is
+      // never followed unless the caller asks: a credential header must not
+      // travel to wherever an answer points (some engines keep it across origins).
+      response = await this.fetchImpl(url, { redirect: "manual", ...init, credentials: "omit" });
     } catch (err) {
       throw new ApiError(0, "unreachable", (err as Error).message || "network error");
+    }
+    // What a browser shows for a redirect not followed: no status, no headers, no body.
+    if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
+      throw new ApiError(0, "redirected", "the server answered with a redirect");
     }
     const text = await response.text();
     let body: unknown = null;
@@ -249,8 +255,9 @@ export class HttpPortalApi implements PortalApi {
     }
     // A text answer (a mail template reads as its Pug source) is given as a
     // string: `text/plain` whose body is not a JSON object.
+    // An empty text answer is an empty text (an empty template), not "no answer".
     const plain = (response.headers.get("content-type") ?? "").toLowerCase().startsWith("text/plain");
-    if (response.ok && plain && text !== "" && (body === null || typeof body !== "object")) return text as T;
+    if (response.ok && plain && (body === null || typeof body !== "object")) return text as T;
     if (!response.ok) {
       // Pryv errors: `{ error: { id, message, data? } }`; a few routes answer `{ error: "<text>" }`.
       const raw = (body as { error?: unknown } | null)?.error;

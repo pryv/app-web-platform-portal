@@ -401,6 +401,40 @@ describe("[HTTP] portal API over HTTP", () => {
     await expect(new HttpPortalApi(ROOT, impl).openAdminSession(ACCOUNT)).rejects.toMatchObject({ id: "invalid-answer" });
   });
 
+  it("[HTTP16] redirects are not followed by default; a redirect answer is the error `redirected`", async () => {
+    const seen: RequestInit[] = [];
+    const impl = (async (_input: RequestInfo | URL, init: RequestInit = {}) => {
+      seen.push(init);
+      if (init.redirect === "manual") {
+        // What a browser gives for a redirect read with `redirect: "manual"`.
+        const r = new Response(null, { status: 200 });
+        Object.defineProperty(r, "type", { value: "opaqueredirect" });
+        Object.defineProperty(r, "status", { value: 0 });
+        Object.defineProperty(r, "ok", { value: false });
+        return r;
+      }
+      return new Response(JSON.stringify({ followed: true }), { status: 200 });
+    }) as typeof fetch;
+    const api = new HttpPortalApi(ROOT, impl);
+    const core = { id: "core-a", url: "https://core-a.pryv.example.com/", hosting: null, available: true };
+    const err = await api.adminCall(session(), core, "admin/ext-id/release", { method: "POST", body: "{}" }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "ApiError", status: 0, id: "redirected" });
+    await expect(api.setupStatus()).rejects.toMatchObject({ id: "redirected" });
+    expect(seen.every((i) => i.redirect === "manual")).toBe(true);
+    // A call that sets `redirect` itself keeps it.
+    expect(await api.adminCall(session(), core, "admin/x", { redirect: "follow" })).toEqual({ followed: true });
+    expect(seen.at(-1)?.redirect).toBe("follow");
+    // A 3xx read as such (a non-browser fetch) is the same error.
+    const raw = fakeFetch({ [`GET ${ROOT}service/info`]: { status: 307, body: { server: "https://core-b.pryv.example.com/" } } });
+    await expect(new HttpPortalApi(ROOT, raw.impl).login("alice", "x")).rejects.toMatchObject({ status: 0, id: "redirected" });
+  });
+
+  it("[HTTP17] an empty text/plain answer is an empty text", async () => {
+    const core = { id: "core-a", url: HOME, hosting: null, available: true };
+    const impl = (async () => new Response("", { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } })) as typeof fetch;
+    expect(await new HttpPortalApi(ROOT, impl).adminCall(session(), core, "admin/mail/templates/welcome-email/en/subject")).toBe("");
+  });
+
   it("[HTTP15] a text/plain answer is given as its text; an error whose `error` is a string keeps it as the message", async () => {
     const core = { id: "core-a", url: HOME, hosting: null, available: true };
     const impl = (async (input: RequestInfo | URL) => {

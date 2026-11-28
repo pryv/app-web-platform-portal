@@ -1,8 +1,10 @@
 /**
  * A refused or failed call. `id` is the Pryv error id when the server sent
  * one, `data` the error's `data` (`{ error: { id, message, data } }` on the wire).
- * Status 0: no HTTP answer (`unreachable`, `invalid-answer`, `foreign-core`,
- * `signed-out`, `no-setup-session`, `step-up-cancelled`).
+ * Status 0: no HTTP answer the portal reads (`unreachable`, `invalid-answer`,
+ * `foreign-core`, `signed-out`, `no-setup-session`, `step-up-cancelled`, and
+ * `redirected`: the server answered a redirect, which the portal never
+ * follows unless the call sets `redirect` itself).
  */
 export class ApiError extends Error {
   readonly status: number;
