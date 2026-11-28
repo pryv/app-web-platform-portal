@@ -1,10 +1,10 @@
 import { defineModule } from "../../contract";
-import en from "./locales/en.json";
 import ErasuresPage from "./ErasuresPage";
+import en from "./locales/en.json";
 
 /**
- * Admin space: Erasure records of deleted accounts, per core: list and lookup.
- * Stub: the routes and requirements are final, the pages are placeholders.
+ * Admin space: the erasure ledger of deleted accounts, one section per core,
+ * with pages, and the lookup of one account by id or name.
  */
 const erasures = defineModule({
   id: "erasures",

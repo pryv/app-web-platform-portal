@@ -1,4 +1,38 @@
 {
   "title": "Erasures",
-  "nav": "Erasures"
+  "nav": "Erasures",
+  "intro": "The durable records of deleted accounts. A record names the account by keyed hashes only. The ledger is platform-wide: every core answers with the same records.",
+  "empty": "No erasure recorded.",
+  "since": "Erased since",
+  "apply": "Apply",
+  "more": "More records",
+  "sameAs": "Same records as core {{core}}.",
+  "notHere": "Your roles do not allow this on this core.",
+  "col": {
+    "deletedAt": "Erased",
+    "trigger": "Trigger",
+    "core": "Core",
+    "auditMode": "Account trail",
+    "steps": "Steps done",
+    "restored": "Restored",
+    "account": "Account (hash)"
+  },
+  "auditMode": {
+    "erase": "erased",
+    "keep": "kept"
+  },
+  "lookup": {
+    "title": "Was this account erased?",
+    "intro": "Looks the account up by its id or by a name it held. The value is sent in the request body and is not recorded.",
+    "by": "Look up by",
+    "username": "Username",
+    "userId": "Account id",
+    "value": "Value",
+    "submit": "Look up",
+    "erased_one": "Erased: one record.",
+    "erased_other": "Erased: {{count}} records.",
+    "notErased": "No erasure recorded for this account.",
+    "notProof_one": "No record found with the current key, but one record was made with another key: this is not a proof that the account was not erased.",
+    "notProof_other": "No record found with the current key, but {{count}} records were made with other keys: this is not a proof that the account was not erased."
+  }
 }
