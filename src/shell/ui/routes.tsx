@@ -1,7 +1,18 @@
-import type { ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { ModuleContext, type PortalModule, type PortalModuleContext, type SpaceId } from "../../contract";
+import {
+  ApiError,
+  Button,
+  FormField,
+  ModuleContext,
+  Notice,
+  TextInput,
+  type ModuleRoute as PortalModuleRoute,
+  type PortalModule,
+  type PortalModuleContext,
+  type SpaceId,
+} from "../../contract";
 import { evaluateGate } from "../gates";
 import { useShell } from "../shellContext";
 import { useNav, useSpaceEnabled } from "./hooks";
@@ -49,12 +60,34 @@ export function SpaceGuard(props: { space: SpaceId; allowPending?: boolean; chil
   return <>{props.children}</>;
 }
 
+/**
+ * What a setup step needs: the space switched on, setup pending, and a
+ * signed-in account only when the page says so (`signIn` on the route). No
+ * admin session exists before the first administrator.
+ */
+function SetupStepGuard(props: { route: PortalModuleRoute; children: ReactNode }) {
+  const shell = useShell();
+  const enabled = useSpaceEnabled("admin");
+  if (shell.boot.status !== "ready") return <Loading />;
+  if (!enabled) return <NotAvailable reason="space-disabled" />;
+  const status = shell.session.status;
+  if (props.route.signIn === true && (status === "signed-out" || status === "mfa")) return <SignIn space="admin" />;
+  return <>{props.children}</>;
+}
+
 /** One module route: the space guard, the module's gates, then the module with its context. */
-export function ModuleRoute(props: { module: PortalModule; element: ReactNode }) {
-  const { module } = props;
+export function ModuleRoute(props: { module: PortalModule; route: PortalModuleRoute }) {
+  const { module, route } = props;
+  if (module.space === "admin" && module.requires.setup === "pending") {
+    return (
+      <SetupStepGuard route={route}>
+        <GatedModule module={module}>{route.element}</GatedModule>
+      </SetupStepGuard>
+    );
+  }
   return (
-    <SpaceGuard space={module.space} allowPending={module.requires.setup === "pending"}>
-      <GatedModule module={module}>{props.element}</GatedModule>
+    <SpaceGuard space={module.space}>
+      <GatedModule module={module}>{route.element}</GatedModule>
     </SpaceGuard>
   );
 }
@@ -73,13 +106,16 @@ function GatedModule(props: { module: PortalModule; children: ReactNode }) {
   });
   if (!gate.available) return <NotAvailable reason={gate.reason ?? "disabled"} />;
   const account = shell.session.status === "account" || shell.session.status === "admin" ? shell.session.account : null;
+  const setupStep = module.requires.setup === "pending";
   const value: PortalModuleContext = {
     space: module.space,
     username: account?.username ?? null,
-    core: module.space === "admin" ? shell.core : null,
-    cores: module.space === "admin" ? shell.cores : [],
-    context: module.space === "admin" ? shell.context : null,
+    core: module.space === "admin" && !setupStep ? shell.core : null,
+    cores: module.space === "admin" && !setupStep ? shell.cores : [],
+    context: module.space === "admin" && !setupStep ? shell.context : null,
     readOnly: gate.readOnly,
+    setup: setupStep ? shell.setup : null,
+    developer: shell.boot.settings.developer ?? null,
     api: shell.moduleApi,
   };
   return (
@@ -134,8 +170,19 @@ export function SetupFrame() {
   const steps = shell.modules
     .filter((m) => m.wizardStep != null)
     .sort((a, b) => (a.wizardStep?.order ?? 0) - (b.wizardStep?.order ?? 0));
+  const pending = shell.boot.status === "ready" && shell.boot.setup === "pending";
   return (
     <Card title={t("setup.title")}>
+      {!pending && (
+        <p className="mb-2">
+          {t("setup.done")}{" "}
+          <Link to="/after-setup" className="text-primary underline">
+            {t("afterSetup.title")}
+          </Link>
+        </p>
+      )}
+      {pending && !shell.setup.open && steps.length > 0 && <SetupCodeForm />}
+      {pending && shell.setup.open && <p className="mb-2">{t("setup.sessionOpen")}</p>}
       {steps.length === 0 && <p className="mb-2 text-muted">{t("setup.noSteps")}</p>}
       <ol className="mb-3 list-decimal pl-6">
         {steps.map((m) =>
@@ -153,5 +200,40 @@ export function SetupFrame() {
         </a>
       </p>
     </Card>
+  );
+}
+
+/** The setup code from the boot log, redeemed for a setup session the steps use. */
+function SetupCodeForm() {
+  const { t } = useTranslation();
+  const shell = useShell();
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <form
+      className="mb-3"
+      onSubmit={async (e: FormEvent) => {
+        e.preventDefault();
+        setBusy(true);
+        setError(null);
+        try {
+          await shell.setup.start(code);
+        } catch (err) {
+          const status = err instanceof ApiError ? err.status : 0;
+          setError(status === 404 ? t("setup.codeUnknown") : status === 429 ? t("setup.codeTooMany") : err instanceof Error ? err.message : String(err));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {error != null && <Notice tone="danger">{error}</Notice>}
+      <FormField label={t("setup.code")} hint={t("setup.codeHint")}>
+        <TextInput value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" required />
+      </FormField>
+      <Button type="submit" disabled={busy || code.trim() === ""}>
+        {t("setup.codeSubmit")}
+      </Button>
+    </form>
   );
 }

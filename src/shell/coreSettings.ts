@@ -1,4 +1,4 @@
-import type { SpaceId } from "../contract";
+import type { DeveloperPolicy, SpaceId } from "../contract";
 import { SUPPORTED_CONTRACTS, type CorePortalSettings } from "./api/types";
 
 const SPACES: readonly SpaceId[] = ["admin", "developer"];
@@ -21,7 +21,16 @@ export function parseCoreSettings(raw: unknown): CorePortalSettings {
     contract: typeof json.contract === "number" ? json.contract : NaN,
     spaces,
     modules: { disabled: strings(modules.disabled), order: strings(modules.order) },
+    developer: parseDeveloperPolicy(json.developer),
   };
+}
+
+/** `developer: { registration, whoMayRegister }`; null when absent or of another form (treated as `curated`). */
+export function parseDeveloperPolicy(raw: unknown): DeveloperPolicy | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const d = raw as Record<string, unknown>;
+  if (d.registration !== "curated" && d.registration !== "delegated") return null;
+  return { registration: d.registration, whoMayRegister: typeof d.whoMayRegister === "string" ? d.whoMayRegister : null };
 }
 
 export function isSupportedContract(contract: number): boolean {

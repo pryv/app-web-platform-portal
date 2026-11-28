@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import type { SpaceId } from "../../contract";
 import { ADMIN_MFA_REQUIRED } from "../session";
 import { useShell } from "../shellContext";
@@ -95,6 +96,9 @@ export function AdminEntry() {
         <p>{t("signIn.noRole", { username: account.username })}</p>
         {error && <p role="alert" className="text-danger">{error}</p>}
         <p className="mt-2 text-muted">{t("signIn.noRoleHint")}</p>
+        <Link to="/claim" className="mt-2 inline-block text-primary underline">
+          {t("signIn.enterCode")}
+        </Link>
       </Card>
     );
   }

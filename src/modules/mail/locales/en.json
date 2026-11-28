@@ -1,0 +1,10 @@
+{
+  "title": "Mail",
+  "nav": "Mail",
+  "afterSetup": {
+    "mail": {
+      "label": "Mail",
+      "hint": "Templates of the mails the platform sends, and a test mail."
+    }
+  }
+}

@@ -16,7 +16,10 @@ function ctx(partial: Partial<PortalContext> = {}): PortalContext {
     setup: "ready",
     capabilities: ["users"],
     lockdown: {},
+    lockdownKeys: [],
     permissions: ["users:read"],
+    denied: [],
+    localPolicy: null,
     ...partial,
   };
 }
@@ -70,5 +73,21 @@ describe("[GATE] module gates", () => {
   it("[GATE6] developer modules need no admin context", () => {
     const dev: PortalModule = { id: "apps", space: "developer", routes: [{ path: "apps", element: null }], requires: {} };
     expect(evaluateGate(dev, input({ context: null })).available).toBe(true);
+  });
+
+  it("[GATE7] a setup step needs no portal context (there is no administrator yet)", () => {
+    const step: PortalModule = { ...users, requires: { setup: "pending" } };
+    expect(evaluateGate(step, input({ setup: "pending", context: null })).available).toBe(true);
+  });
+
+  it("[GATE8] a hidden capability says hidden although the core leaves it out of capabilities", () => {
+    expect(evaluateGate(users, input({ context: ctx({ capabilities: [], lockdown: { users: "hidden" } }) })).reason).toBe("hidden");
+  });
+
+  it("[GATE9] a permission this core's local policy refuses says so", () => {
+    const denied = ctx({ permissions: [], denied: [{ permission: "users:read", reason: "local-policy" }] });
+    expect(evaluateGate(users, input({ context: denied })).reason).toBe("local-policy");
+    const scoped = ctx({ permissions: [], denied: [{ permission: "users:read", reason: "scope" }] });
+    expect(evaluateGate(users, input({ context: scoped })).reason).toBe("permission");
   });
 });

@@ -3,7 +3,6 @@ import type { PortalModule } from "../contract";
 import { MODULES } from "../modules";
 import routes from "../routes.json";
 import { applyCoreSettings, navItems, publishedPaths, validateModules } from "./registry";
-import { SERVER_CAPABILITIES, SERVER_PERMISSIONS } from "./serverNames";
 
 function mod(partial: Partial<PortalModule> & Pick<PortalModule, "id">): PortalModule {
   return { space: "admin", routes: [{ path: partial.id, element: null }], requires: {}, ...partial };
@@ -16,14 +15,6 @@ describe("[REG] module registry", () => {
 
   it("[REG2] src/routes.json lists exactly the published pages (drift test)", () => {
     expect([...routes.pages].sort()).toEqual(publishedPaths(MODULES).sort());
-  });
-
-  it("[REG2b] every permission and capability a shipped module requires is one the server knows", () => {
-    const unknown = MODULES.flatMap((m) => [
-      ...(m.requires.permissions ?? []).filter((p) => !SERVER_PERMISSIONS.includes(p)).map((p) => `${m.id}: permission ${p}`),
-      ...(m.requires.capabilities ?? []).filter((c) => !SERVER_CAPABILITIES.includes(c)).map((c) => `${m.id}: capability ${c}`),
-    ]);
-    expect(unknown).toEqual([]);
   });
 
   it("[REG3] refuses a module id declared twice", () => {
@@ -86,6 +77,31 @@ describe("[REG] module registry", () => {
     expect(validateModules([mod({ id: "s", wizardStep: { order: 1, optional: false } })])).toEqual([
       's: a setup step must declare requires.setup "pending"',
     ]);
+  });
+
+  it("[REG9b] setup steps: no permission or capability, signIn on their routes only", () => {
+    expect(validateModules([mod({ id: "s", requires: { setup: "pending", permissions: ["setup:read"] } })])).toEqual([
+      "s: a setup step cannot require permissions or capabilities",
+    ]);
+    expect(validateModules([mod({ id: "s", requires: { setup: "pending" }, routes: [{ path: "s", element: null, signIn: true }] })])).toEqual([]);
+    expect(validateModules([mod({ id: "a", routes: [{ path: "a", element: null, signIn: true }] })])).toEqual([
+      "a: signIn on a route is for setup steps only (every other page needs a signed-in account)",
+    ]);
+  });
+
+  it("[REG9c] after-setup entries point to the module's own routes, admin space only", () => {
+    expect(validateModules([mod({ id: "a", afterSetup: [{ label: "A", path: "a?section=x", order: 1 }] })])).toEqual([]);
+    expect(validateModules([mod({ id: "a", afterSetup: [{ label: "A", path: "b", order: 1 }] })])).toEqual([
+      'a: after-setup entry "A" points to "b", not one of its routes',
+    ]);
+    expect(
+      validateModules([mod({ id: "d", space: "developer", afterSetup: [{ label: "D", path: "d", order: 1 }], routes: [{ path: "d", element: null }] })]),
+    ).toEqual(["d: only admin modules of a ready platform add after-setup entries"]);
+  });
+
+  it("[REG9d] claim, my-roles and after-setup are shell pages", () => {
+    const problems = validateModules(["claim", "my-roles", "after-setup"].map((p) => mod({ id: `x-${p}`, routes: [{ path: p, element: null }] })));
+    expect(problems).toHaveLength(3);
   });
 
   it("[REG10] core settings switch modules off and put the listed ones first", () => {

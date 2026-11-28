@@ -1,0 +1,964 @@
+{
+  "source": {
+    "repository": "pryv/open-pryv.io",
+    "commit": "6ccda042398f06355baebce058e2c9c0aa991792"
+  },
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/system/create-user",
+      "methodId": "system.createUser",
+      "auth": "admin",
+      "permission": "users:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/user-info/:username",
+      "methodId": "system.getUserInfo",
+      "auth": "admin",
+      "permission": "users:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/system/users/:username/mfa",
+      "methodId": "system.deactivateMfa",
+      "auth": "admin",
+      "permission": "users:resetMfa",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/accesses/:accessId",
+      "methodId": "system.getAccess",
+      "auth": "admin",
+      "permission": "users:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/users",
+      "methodId": "system.listUsers",
+      "auth": "admin",
+      "permission": "users:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/users/validate",
+      "methodId": "system.users.validate",
+      "auth": "admin",
+      "permission": "users:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "PUT",
+      "path": "/system/users",
+      "methodId": "system.users.update",
+      "auth": "admin",
+      "permission": "users:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/system/users/:username",
+      "methodId": "system.users.delete",
+      "auth": "admin",
+      "permission": "users:delete",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/auto-deletion/clear",
+      "methodId": "system.autoDeletion.reset",
+      "auth": "admin",
+      "permission": "autoDeletion:clear",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/cores",
+      "methodId": "system.listCores",
+      "auth": "admin",
+      "permission": "cores:read",
+      "breakGlass": true,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/cores/ack",
+      "methodId": "system.cores.ack",
+      "auth": "joinToken",
+      "permission": null,
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/ext-id-ns",
+      "methodId": "system.extIdNamespaces.list",
+      "auth": "admin",
+      "permission": "extId:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/ext-id-ns/:namespace",
+      "methodId": "system.extIdNamespaces.get",
+      "auth": "admin",
+      "permission": "extId:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "PUT",
+      "path": "/system/admin/ext-id-ns/:namespace",
+      "methodId": "system.extIdNamespaces.set",
+      "auth": "admin",
+      "permission": "extId:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/system/admin/ext-id-ns/:namespace",
+      "methodId": "system.extIdNamespaces.delete",
+      "auth": "admin",
+      "permission": "extId:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/ext-id/release",
+      "methodId": "system.extIdRelease",
+      "auth": "admin",
+      "permission": "extId:release",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/ext-id/holds",
+      "methodId": "system.extIdHolds",
+      "auth": "admin",
+      "permission": "extId:read",
+      "breakGlass": true,
+      "accepts": [
+        "key"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/erasures",
+      "methodId": "system.erasures.list",
+      "auth": "admin",
+      "permission": "erasures:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/erasures/lookup",
+      "methodId": "system.erasures.get",
+      "auth": "admin",
+      "permission": "erasures:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/config/effective",
+      "methodId": "system.getEffectiveConfig",
+      "auth": "admin",
+      "permission": "configEffective:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/event-types-status",
+      "methodId": "system.getEventTypesStatus",
+      "auth": "admin",
+      "permission": "observability:read",
+      "breakGlass": true,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/migrations-status",
+      "methodId": "system.getMigrationsStatus",
+      "auth": "admin",
+      "permission": "migrations:read",
+      "breakGlass": true,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/audit-status",
+      "methodId": "system.getAuditStatus",
+      "auth": "admin",
+      "permission": "observability:read",
+      "breakGlass": true,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/check-platform-integrity",
+      "methodId": "system.checkPlatformIntegrity",
+      "auth": "admin",
+      "permission": "integrity:read",
+      "breakGlass": true,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/certs/force-renew",
+      "methodId": "system.certs.renew",
+      "auth": "admin",
+      "permission": "certs:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/certs",
+      "methodId": "system.certs.list",
+      "auth": "admin",
+      "permission": "certs:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/mail/templates",
+      "methodId": "system.mailTemplates.list",
+      "auth": "admin",
+      "permission": "mail:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/mail/templates/:type/:lang/:part",
+      "methodId": "system.mailTemplates.get",
+      "auth": "admin",
+      "permission": "mail:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "PUT",
+      "path": "/system/admin/mail/templates/:type/:lang/:part",
+      "methodId": "system.mailTemplates.set",
+      "auth": "admin",
+      "permission": "mail:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/system/admin/mail/templates/:type/:lang/:part",
+      "methodId": "system.mailTemplates.delete",
+      "auth": "admin",
+      "permission": "mail:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/mail/send-test",
+      "methodId": "system.mail.sendTest",
+      "auth": "admin",
+      "permission": "mail:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/delegation/invite",
+      "methodId": "system.delegation.invite",
+      "auth": "admin",
+      "permission": "delegation:write",
+      "breakGlass": true,
+      "accepts": [
+        "key"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/system/delegation/create-account",
+      "methodId": "system.delegation.createAccount",
+      "auth": "admin",
+      "permission": "delegation:write",
+      "breakGlass": true,
+      "accepts": [
+        "key"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/system/setup/",
+      "methodId": null,
+      "auth": "public",
+      "permission": null,
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/setup/setup.js",
+      "methodId": null,
+      "auth": "public",
+      "permission": null,
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/setup/setup.css",
+      "methodId": null,
+      "auth": "public",
+      "permission": null,
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/setup/status",
+      "methodId": "system.setup.getStatus",
+      "auth": "public",
+      "permission": null,
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/setup/checks",
+      "methodId": "system.setup.getChecks",
+      "auth": "admin",
+      "permission": "setup:read",
+      "breakGlass": true,
+      "accepts": [
+        "key",
+        "session",
+        "setup"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/system/setup/session",
+      "methodId": "system.setup.createSession",
+      "auth": "public",
+      "permission": null,
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/setup/first-admin",
+      "methodId": "system.setup.createFirstAdmin",
+      "auth": "admin",
+      "permission": "roles:grant",
+      "breakGlass": false,
+      "accepts": [
+        "setup"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/system/setup/finish",
+      "methodId": "system.setup.setReady",
+      "auth": "admin",
+      "permission": "setup:write",
+      "breakGlass": false,
+      "accepts": [
+        "key",
+        "setup"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/setup/code",
+      "methodId": "system.setup.replaceCode",
+      "auth": "admin",
+      "permission": "setup:write",
+      "breakGlass": true,
+      "accepts": [
+        "key",
+        "session",
+        "setup"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/session",
+      "methodId": "system.adminSession.create",
+      "auth": "personal",
+      "permission": null,
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/session",
+      "methodId": "system.adminSession.get",
+      "auth": "admin",
+      "permission": null,
+      "breakGlass": false,
+      "accepts": [
+        "session"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/system/admin/session",
+      "methodId": "system.adminSession.delete",
+      "auth": "admin",
+      "permission": null,
+      "breakGlass": false,
+      "accepts": [
+        "session"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/session/renew",
+      "methodId": "system.adminSession.updateExpiry",
+      "auth": "admin",
+      "permission": null,
+      "breakGlass": false,
+      "accepts": [
+        "session"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/session/step-up",
+      "methodId": "system.adminSession.verifyStepUp",
+      "auth": "admin",
+      "permission": null,
+      "breakGlass": false,
+      "accepts": [
+        "session"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/claim-codes",
+      "methodId": "system.claimCodes.create",
+      "auth": "admin",
+      "permission": "claimCodes:mint",
+      "breakGlass": true,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/roles/claim",
+      "methodId": "system.roles.claim",
+      "auth": "personal",
+      "permission": null,
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/roles",
+      "methodId": "system.roles.list",
+      "auth": "admin",
+      "permission": "roles:read",
+      "breakGlass": true,
+      "accepts": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/system/admin/roles/:userId",
+      "methodId": "system.roles.delete",
+      "auth": "admin",
+      "permission": "roles:grant",
+      "breakGlass": true,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/portal/context",
+      "methodId": "system.portalContext.get",
+      "auth": "admin",
+      "permission": null,
+      "breakGlass": true,
+      "accepts": [
+        "key",
+        "session",
+        "setup"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/system/portal/settings",
+      "methodId": "system.portalSettings.get",
+      "auth": "public",
+      "permission": null,
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/roles/by-username/:username",
+      "methodId": "system.roles.getByUsername",
+      "auth": "admin",
+      "permission": "roles:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/roles/:userId",
+      "methodId": "system.roles.get",
+      "auth": "admin",
+      "permission": "roles:read",
+      "breakGlass": true,
+      "accepts": null
+    },
+    {
+      "method": "PUT",
+      "path": "/system/admin/roles/:userId",
+      "methodId": "system.roles.set",
+      "auth": "admin",
+      "permission": "roles:grant",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/audit",
+      "methodId": "system.audit.get",
+      "auth": "admin",
+      "permission": "audit:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/platform-config",
+      "methodId": "system.platformConfig.list",
+      "auth": "admin",
+      "permission": "config:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/platform-config/:key",
+      "methodId": "system.platformConfig.get",
+      "auth": "admin",
+      "permission": "config:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "PUT",
+      "path": "/system/admin/platform-config/:key",
+      "methodId": "system.platformConfig.set",
+      "auth": "admin",
+      "permission": "config:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/system/admin/platform-config/:key",
+      "methodId": "system.platformConfig.delete",
+      "auth": "admin",
+      "permission": "config:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/oauth/clients",
+      "methodId": "system.oauthClients.list",
+      "auth": "admin",
+      "permission": "oauthClients:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/oauth/clients/:clientId",
+      "methodId": "system.oauthClients.get",
+      "auth": "admin",
+      "permission": "oauthClients:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/oauth/clients/:clientId/approve",
+      "methodId": "system.oauthClients.approve",
+      "auth": "admin",
+      "permission": "oauthClients:review",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/oauth/clients/:clientId/unvalidate",
+      "methodId": "system.oauthClients.unvalidate",
+      "auth": "admin",
+      "permission": "oauthClients:review",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/oauth/clients/:clientId/suspend",
+      "methodId": "system.oauthClients.suspend",
+      "auth": "admin",
+      "permission": "oauthClients:review",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/oauth/clients/:clientId/resume",
+      "methodId": "system.oauthClients.resume",
+      "auth": "admin",
+      "permission": "oauthClients:review",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/oauth/publishers",
+      "methodId": "system.publishers.list",
+      "auth": "admin",
+      "permission": "publishers:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/oauth/publishers/:userId",
+      "methodId": "system.publishers.get",
+      "auth": "admin",
+      "permission": "publishers:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "PUT",
+      "path": "/system/admin/oauth/publishers/:userId",
+      "methodId": "system.publishers.set",
+      "auth": "admin",
+      "permission": "publishers:review",
+      "breakGlass": false,
+      "accepts": null
+    }
+  ],
+  "permissions": [
+    "setup:read",
+    "setup:write",
+    "roles:read",
+    "roles:grant",
+    "claimCodes:mint",
+    "users:read",
+    "users:write",
+    "users:delete",
+    "users:resetMfa",
+    "invitations:read",
+    "invitations:write",
+    "cores:read",
+    "cores:write",
+    "config:read",
+    "config:write",
+    "configEffective:read",
+    "certs:read",
+    "certs:write",
+    "dns:read",
+    "dns:write",
+    "mail:read",
+    "mail:write",
+    "observability:read",
+    "observability:write",
+    "migrations:read",
+    "integrity:read",
+    "audit:read",
+    "erasures:read",
+    "extId:read",
+    "extId:write",
+    "extId:release",
+    "autoDeletion:clear",
+    "delegation:write",
+    "oauthClients:read",
+    "oauthClients:write",
+    "oauthClients:review",
+    "publishers:read",
+    "publishers:review",
+    "bootstrap:issue"
+  ],
+  "stepUpPermissions": [
+    "roles:grant",
+    "claimCodes:mint",
+    "users:delete"
+  ],
+  "platformOnlyWrites": [
+    "roles:grant",
+    "claimCodes:mint",
+    "setup:write",
+    "config:write",
+    "dns:write",
+    "mail:write",
+    "observability:write",
+    "extId:write",
+    "cores:write",
+    "bootstrap:issue",
+    "delegation:write"
+  ],
+  "ownerOnlyPermissions": [
+    "claimCodes:mint",
+    "roles:grant",
+    "setup:write",
+    "delegation:write",
+    "bootstrap:issue"
+  ],
+  "regionScopedPermissions": [
+    "oauthClients:read",
+    "oauthClients:write",
+    "oauthClients:review",
+    "publishers:read",
+    "publishers:review"
+  ],
+  "capabilities": [
+    {
+      "name": "setup",
+      "conditional": false
+    },
+    {
+      "name": "roles",
+      "conditional": false
+    },
+    {
+      "name": "claimCodes",
+      "conditional": false
+    },
+    {
+      "name": "users",
+      "conditional": false
+    },
+    {
+      "name": "invitations",
+      "conditional": false
+    },
+    {
+      "name": "cores",
+      "conditional": false
+    },
+    {
+      "name": "config",
+      "conditional": false
+    },
+    {
+      "name": "configEffective",
+      "conditional": false
+    },
+    {
+      "name": "certs",
+      "conditional": true
+    },
+    {
+      "name": "dns",
+      "conditional": true
+    },
+    {
+      "name": "mail",
+      "conditional": true
+    },
+    {
+      "name": "observability",
+      "conditional": false
+    },
+    {
+      "name": "migrations",
+      "conditional": false
+    },
+    {
+      "name": "integrity",
+      "conditional": false
+    },
+    {
+      "name": "audit",
+      "conditional": true
+    },
+    {
+      "name": "erasures",
+      "conditional": false
+    },
+    {
+      "name": "extId",
+      "conditional": false
+    },
+    {
+      "name": "autoDeletion",
+      "conditional": false
+    },
+    {
+      "name": "delegation",
+      "conditional": true
+    },
+    {
+      "name": "oauthClients",
+      "conditional": false
+    },
+    {
+      "name": "publishers",
+      "conditional": false
+    },
+    {
+      "name": "bootstrap",
+      "conditional": false
+    }
+  ],
+  "neverLockedCapabilities": [
+    "setup",
+    "roles",
+    "claimCodes"
+  ],
+  "roles": [
+    "owner",
+    "operator",
+    "support",
+    "auditor",
+    "app-reviewer",
+    "viewer"
+  ],
+  "roleBundles": {
+    "owner": [
+      "setup:read",
+      "setup:write",
+      "roles:read",
+      "roles:grant",
+      "claimCodes:mint",
+      "users:read",
+      "users:write",
+      "users:delete",
+      "users:resetMfa",
+      "invitations:read",
+      "invitations:write",
+      "cores:read",
+      "cores:write",
+      "config:read",
+      "config:write",
+      "configEffective:read",
+      "certs:read",
+      "certs:write",
+      "dns:read",
+      "dns:write",
+      "mail:read",
+      "mail:write",
+      "observability:read",
+      "observability:write",
+      "migrations:read",
+      "integrity:read",
+      "audit:read",
+      "erasures:read",
+      "extId:read",
+      "extId:write",
+      "extId:release",
+      "autoDeletion:clear",
+      "delegation:write",
+      "oauthClients:read",
+      "oauthClients:write",
+      "oauthClients:review",
+      "publishers:read",
+      "publishers:review",
+      "bootstrap:issue"
+    ],
+    "operator": [
+      "setup:read",
+      "roles:read",
+      "users:read",
+      "invitations:read",
+      "cores:read",
+      "cores:write",
+      "config:read",
+      "config:write",
+      "configEffective:read",
+      "certs:read",
+      "certs:write",
+      "dns:read",
+      "dns:write",
+      "mail:read",
+      "mail:write",
+      "observability:read",
+      "observability:write",
+      "migrations:read",
+      "integrity:read",
+      "extId:read",
+      "extId:write",
+      "oauthClients:read",
+      "publishers:read"
+    ],
+    "support": [
+      "users:read",
+      "users:write",
+      "users:delete",
+      "users:resetMfa",
+      "invitations:read",
+      "invitations:write",
+      "extId:read",
+      "extId:release",
+      "autoDeletion:clear"
+    ],
+    "auditor": [
+      "setup:read",
+      "roles:read",
+      "users:read",
+      "invitations:read",
+      "cores:read",
+      "config:read",
+      "configEffective:read",
+      "certs:read",
+      "dns:read",
+      "mail:read",
+      "observability:read",
+      "migrations:read",
+      "integrity:read",
+      "audit:read",
+      "erasures:read",
+      "extId:read",
+      "oauthClients:read",
+      "publishers:read"
+    ],
+    "app-reviewer": [
+      "oauthClients:read",
+      "oauthClients:write",
+      "oauthClients:review",
+      "publishers:read",
+      "publishers:review"
+    ],
+    "viewer": [
+      "cores:read",
+      "config:read",
+      "configEffective:read",
+      "certs:read",
+      "dns:read",
+      "mail:read",
+      "observability:read",
+      "migrations:read",
+      "integrity:read",
+      "oauthClients:read",
+      "publishers:read"
+    ]
+  }
+}

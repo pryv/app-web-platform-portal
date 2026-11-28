@@ -148,7 +148,10 @@ describe("[HTTP] portal API over HTTP", () => {
       setup: "ready",
       capabilities: ["users", "cores"],
       lockdown: {},
+      lockdownKeys: [],
       permissions: ["cores:read", "users:read"],
+      denied: [],
+      localPolicy: null,
     });
     expect(calls[2].headers.authorization).toBe("AdminSession adm-1");
     expect(calls[3].headers.authorization).toBe("AdminSession adm-1");
@@ -302,6 +305,95 @@ describe("[HTTP] portal API over HTTP", () => {
     ]);
     const ended = fakeFetch({});
     await expect(new HttpPortalApi(ROOT, ended.impl).listCores(ACCOUNT, session())).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("[HTTP12] a core's lockdown, local policy and denied permissions, as the core sends them", async () => {
+    const core = { id: "core-a", url: "https://core-a.pryv.example.com/", hosting: "eu", available: true };
+    const { impl } = fakeFetch({
+      "GET https://core-a.pryv.example.com/system/admin/portal/context": {
+        body: {
+          portalContext: {
+            core: { id: "core-a", url: core.url },
+            setup: { state: "ready" },
+            subject: {
+              kind: "session",
+              userId: "u1",
+              permissions: ["config:read"],
+              denied: [
+                { permission: "config:write", reason: "local-policy" },
+                { permission: "dns:write", reason: "scope" },
+                { permission: "x", reason: "other" },
+              ],
+            },
+            capabilities: ["config", "dns"],
+            lockdown: { capabilities: { dns: "readonly", mail: "hidden", users: "editable" }, platformConfig: { readonly: ["service.name"] } },
+            localPolicy: { acceptReplicatedGrants: true, requireLocalScope: ["config:write"], localRoles: [] },
+          },
+          ...META,
+        },
+      },
+    });
+    const ctx = await new HttpPortalApi(ROOT, impl).portalContext(session(), core);
+    expect(ctx.lockdown).toEqual({ dns: "readonly", mail: "hidden" });
+    expect(ctx.lockdownKeys).toEqual(["service.name"]);
+    expect(ctx.denied).toEqual([
+      { permission: "config:write", reason: "local-policy" },
+      { permission: "dns:write", reason: "scope" },
+    ]);
+    expect(ctx.localPolicy).toEqual({ acceptReplicatedGrants: true, requireLocalScope: ["config:write"], localRoles: [] });
+  });
+
+  it("[HTTP13] claim a code on the home core with the personal token; read the session's grants", async () => {
+    const { impl, calls } = fakeFetch({
+      ...SERVICE_INFO,
+      [`POST ${HOME}system/admin/roles/claim`]: {
+        body: { role: { userId: "u1", grants: [{ role: "viewer", scope: "platform", grantedAt: 1, grantedBy: "u0", via: "claim-code" }], updatedAt: 1 } },
+      },
+      [`GET ${HOME}system/admin/session`]: {
+        body: {
+          adminSession: {
+            userId: "u1",
+            homeCore: "core-a",
+            mfaAt: null,
+            createdAt: 5,
+            expiresAt: 10,
+            stepUpFresh: false,
+            permissions: ["cores:read"],
+            denied: [],
+            grants: [{ role: "viewer", scope: "platform", grantedAt: 1, grantedBy: "u0", via: "claim-code", scopeState: "known" }],
+          },
+        },
+      },
+    });
+    const api = new HttpPortalApi(ROOT, impl);
+    expect(await api.claimRole(ACCOUNT, "ABCD-EFGH")).toEqual({
+      grants: [{ role: "viewer", scope: "platform", grantedAt: 1, grantedBy: "u0", via: "claim-code", expiresAt: null, scopeState: null }],
+    });
+    expect(calls[1].headers.authorization).toBe("personal-1");
+    expect(calls[1].body).toEqual({ username: "alice", code: "ABCD-EFGH" });
+    const info = await api.sessionInfo(session(), { id: "core-a", url: HOME, hosting: null, available: true });
+    expect(info).toMatchObject({ userId: "u1", expiresAt: 10, stepUpFresh: false, permissions: ["cores:read"], localPolicy: null });
+    expect(info.grants[0].scopeState).toBe("known");
+    expect(calls[2].headers.authorization).toBe("AdminSession adm-1");
+  });
+
+  it("[HTTP14] setup session: redeemed on the API root, then SetupSession calls; first-admin sends the personal token in the body", async () => {
+    const { impl, calls } = fakeFetch({
+      [`POST ${ROOT}system/setup/session`]: { status: 201, body: { setupSession: { token: "set-1", expiresAt: 99 } } },
+      [`GET ${ROOT}system/setup/checks`]: { body: { checks: [] } },
+      [`POST ${ROOT}system/setup/first-admin`]: { body: { role: { userId: "u1", grants: [] } } },
+    });
+    const api = new HttpPortalApi(ROOT, impl);
+    const setup = await api.openSetupSession("SETUP-CODE");
+    expect(setup).toEqual({ token: "set-1", expiresAt: 99 });
+    expect(calls[0].body).toEqual({ code: "SETUP-CODE" });
+    expect(calls[0].headers.authorization).toBeUndefined();
+    await api.setupCall(setup, "setup/checks");
+    expect(calls[1].headers.authorization).toBe("SetupSession set-1");
+    await api.setupFirstAdmin(setup, ACCOUNT);
+    expect(calls[2].headers.authorization).toBe("SetupSession set-1");
+    expect(calls[2].body).toEqual({ username: "alice", personalToken: "personal-1" });
+    expect(() => api.setupCall(setup, "../admin/cores")).toThrow(/not a relative API path/);
   });
 
   it("[HTTP11] an answer without the expected object is an invalid-answer error", async () => {

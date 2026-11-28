@@ -1,4 +1,4 @@
-import type { CoreRef, PortalContext, SetupState, SpaceId } from "../../contract";
+import type { CoreRef, DeniedPermission, DeveloperPolicy, LocalPolicyView, PortalContext, SetupState, SpaceId } from "../../contract";
 
 /** The server contract versions this build understands (`contract` of `GET /system/portal/settings`). */
 export const SUPPORTED_CONTRACTS: readonly number[] = [1];
@@ -34,6 +34,41 @@ export interface CorePortalSettings {
     /** Module ids listed first, in this order; the others follow in build order. */
     order: string[];
   };
+  /** App registration by developers; absent on cores that do not publish it (treated as `curated`). */
+  developer?: DeveloperPolicy | null;
+}
+
+/** One grant of the caller's role row, as `GET /system/admin/session` lists it. */
+export interface RoleGrantView {
+  role: string;
+  scope: string;
+  grantedAt: number | null;
+  /** An account id, `admin-key` or `setup`. */
+  grantedBy: string | null;
+  via: string | null;
+  expiresAt: number | null;
+  /** Whether the scope names something the platform knows (`orphan`: it gives nothing), when the core says so. */
+  scopeState: string | null;
+}
+
+/** `GET <core>/system/admin/session`: the session and what its roles give on that core. */
+export interface AdminSessionInfo {
+  userId: string;
+  homeCore: string;
+  mfaAt: number | null;
+  createdAt: number | null;
+  expiresAt: number;
+  stepUpFresh: boolean;
+  permissions: string[];
+  denied: DeniedPermission[];
+  grants: RoleGrantView[];
+  localPolicy: LocalPolicyView | null;
+}
+
+/** `POST <root>/system/setup/session`: a session redeemed from the setup code. Memory and sessionStorage only. */
+export interface SetupSession {
+  token: string;
+  expiresAt: number | null;
 }
 
 /** What a core without `GET /system/portal/settings` stands for: contract 1, both spaces, every module. */
@@ -102,38 +137,24 @@ export interface PortalApi {
   closeAdminSession(account: AccountSession, session: AdminSession): Promise<void>;
   listCores(account: AccountSession, session: AdminSession): Promise<CoreRef[]>;
   portalContext(session: AdminSession, core: CoreRef): Promise<PortalContext>;
+  /** `GET <core>/system/admin/session`: the grants and what they give on that core. */
+  sessionInfo(session: AdminSession, core: CoreRef): Promise<AdminSessionInfo>;
+  /**
+   * Redeem an administrator code for the signed-in account
+   * (`POST <home>/system/admin/roles/claim`, personal token). Answers the
+   * account's grants. 404 for an unknown, expired or used code, 429 past the
+   * attempt limit.
+   */
+  claimRole(account: AccountSession, code: string): Promise<{ grants: RoleGrantView[] }>;
+  /** Redeem the setup code (`POST <root>/system/setup/session { code }`). */
+  openSetupSession(code: string): Promise<SetupSession>;
+  /** A call on `<root>/system/<path>` with the setup session. */
+  setupCall<T>(setup: SetupSession, path: string, init?: RequestInit): Promise<T>;
+  /** `POST <root>/system/setup/first-admin { username, personalToken }` with the setup session. */
+  setupFirstAdmin<T>(setup: SetupSession, account: AccountSession): Promise<T>;
   adminCall<T>(session: AdminSession, core: CoreRef, path: string, init?: RequestInit): Promise<T>;
   accountCall<T>(account: AccountSession, path: string, init?: RequestInit): Promise<T>;
 }
 
-/**
- * A refused or failed call. `id` is the Pryv error id when the server sent
- * one, `data` the error's `data` (`{ error: { id, message, data } }` on the wire).
- */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly id: string | null;
-  readonly data: unknown;
-  constructor(status: number, id: string | null, message: string, data: unknown = null) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.id = id;
-    this.data = data;
-  }
-
-  private flag(name: string): boolean {
-    const data = this.data as Record<string, unknown> | null;
-    return this.status === 403 && typeof data === "object" && data !== null && data[name] === true;
-  }
-
-  /** The server asks for a fresh second factor before this act (403 `forbidden`, data `{ stepUp: true }`). */
-  get stepUpRequired(): boolean {
-    return this.flag("stepUp");
-  }
-
-  /** Administrators sign in with their second factor on this platform (403 `forbidden`, data `{ mfaRequired: true }`). */
-  get mfaRequired(): boolean {
-    return this.flag("mfaRequired");
-  }
-}
+/** Defined with the module contract, so modules can test a refusal (`stepUpRequired`, `notHere`, `status`). */
+export { ApiError } from "../../contract/errors";

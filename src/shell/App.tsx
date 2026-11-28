@@ -4,7 +4,10 @@ import { Route, Routes } from "react-router-dom";
 import type { PortalModule } from "../contract";
 import { fullPath } from "./registry";
 import { useShell } from "./shellContext";
+import AfterSetupPage from "./ui/AfterSetup";
+import ClaimPage from "./ui/Claim";
 import Layout from "./ui/Layout";
+import MyRolesPage from "./ui/MyRoles";
 import { Card, Loading, NotFound } from "./ui/parts";
 import { ModuleRoute, SetupFrame, SpaceHome } from "./ui/routes";
 
@@ -41,10 +44,13 @@ export default function App(props: { modules: readonly PortalModule[] }) {
       <Route element={<Layout />}>
         <Route index element={<SpaceHome space="admin" />} />
         <Route path="setup" element={<SetupFrame />} />
+        <Route path="claim" element={<ClaimPage />} />
+        <Route path="my-roles" element={<MyRolesPage />} />
+        <Route path="after-setup" element={<AfterSetupPage />} />
         <Route path="developer" element={<SpaceHome space="developer" />} />
         {props.modules.flatMap((m) =>
           m.routes.map((r) => (
-            <Route key={`${m.id}:${r.path}`} path={fullPath(m, r.path)} element={<ModuleRoute module={m} element={r.element} />} />
+            <Route key={`${m.id}:${r.path}`} path={fullPath(m, r.path)} element={<ModuleRoute module={m} route={r} />} />
           )),
         )}
         <Route path="*" element={<NotFound />} />

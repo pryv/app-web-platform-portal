@@ -7,9 +7,11 @@ theming.
 
 Stack: React, TypeScript, Vite, Tailwind, React Router (history routing). License: BSD-3-Clause.
 
-> **Status: shell only.** This version is the shell and two example modules. It follows the administration
-> routes of the core's current development line (see [Server contract](#server-contract)); they are not in a
-> released core yet. The in-memory mock (`npm run dev:mock`) answers with the same shapes.
+> **Status: shell and module stubs.** This version is the shell, two example modules, and one registered stub
+> per administration and developer module (routes, requirements and mock routes final, pages not written yet:
+> they say so). It follows the administration routes of the core's current development line (see
+> [Server contract](#server-contract)); they are not in a released core yet. The in-memory mock
+> (`npm run dev:mock`) answers with the same shapes.
 
 - [For operators](#for-operators)
 - [Serving](#serving)
@@ -45,6 +47,21 @@ A core that does not publish these settings (404) gets both spaces and every mod
 What each administrator sees on a core follows the roles they hold there and what that core offers
 (`GET /system/admin/portal/context`). Hiding a page is a convenience only: the core refuses every act the
 administrator may not do, whatever the portal shows.
+
+Pages of the shell itself:
+
+| Page | What |
+|---|---|
+| `setup` | While setup is pending: the setup code (from the core's boot log) opens a setup session, then the setup steps; the core's built-in setup page stays linked |
+| `after-setup` | Once ready: what a new owner reviews next (each entry opens a module) |
+| `claim` | Enter an administrator code an owner gave you: the signed-in account gets the code's role |
+| `my-roles` | Your grants, what they give on the current core and what they do not (and why), the core's local policy, your second-factor state |
+
+**Step-up.** Some acts need a recent second factor (`roles:grant`, `claimCodes:mint`, `users:delete` on current
+cores). When a core refuses one (403 with data `{ stepUp: true }`), the portal first tries the step-up with the
+current sign-in; when that sign-in is too old it asks for the password (and the second-factor code), signs in
+again, confirms the step-up on the home core and repeats the refused call once. Cancelling gives the refusal
+back to the page.
 
 The deployment's own `settings.json`, next to the build, holds defaults only (with the default set-up it comes
 from the published build, not from your platform):
@@ -136,7 +153,7 @@ platform that points at it. A published version is therefore immutable, and only
 |---|---|---|
 | `<x.y.z>/` | the build of version `x.y.z` (the core's default `hostedSites` entry pins one) | never: a publish that would change or remove a file there is refused |
 | `c<contract>/` | the latest build of each contract in `SUPPORTED_CONTRACTS` | at every publish |
-| `404.html` | static, asset-free page for addresses that are no page (what Pages should answer on a miss under this repository's site; to verify once Pages is on: `curl -i https://pryv.github.io/app-web-platform-portal/0.0.0/nope`) | never, once written |
+| `404.html` | the same static, asset-free page as each build's: Pages answers every miss under this repository's site with the root one, so through a core's `proxy:` an unknown path (even under `<x.y.z>/`) shows this page, never a page of another repository (to verify once Pages is on: `curl -i https://pryv.github.io/app-web-platform-portal/0.0.0/nope`) | never, once written |
 
 **Workflows (`.github/workflows/`):**
 
@@ -144,7 +161,9 @@ platform that points at it. A published version is therefore immutable, and only
   check), `npm audit --omit=dev --audit-level=high`.
 - `publish.yml`, run by hand on `main` or by pushing a tag `v<x.y.z>` equal to `package.json`'s version. It
   refuses an existing release, runs the same checks, builds, then:
-  - lays the build out with `scripts/publish-pages.mjs` (refuses an existing `<x.y.z>/`),
+  - lays the build out with `scripts/publish-pages.mjs` (`scripts/pages-layout.mjs`: refuses an existing
+    `<x.y.z>/` and a build whose `404.html` is not the static page; a test serves the laid-out tree with Pages
+    semantics, `scripts/pages-stub.mjs`, and checks the answer to unknown paths),
   - stages the Pages branch and runs `scripts/check-pages-immutable.mjs`: every `<x.y.z>/` file and the root
     `404.html` of the branch's last commit must keep the same git blob (identical bytes),
   - packs `dist/` into `app-web-platform-portal-<x.y.z>.tgz` (reproducible tar, `gzip -n`), with its sha256,
@@ -225,13 +244,46 @@ export default function Billing() {
 | **Hide** a module on one platform | On the core: list its id in `portal.modules.disabled`. No rebuild. Its pages answer "switched off on this platform". |
 | **Remove** a module from your build | Delete its line in `src/modules.ts` and its paths in `src/routes.json`. |
 | Contribute a **setup step** | `wizardStep: { order, optional }` with `requires.setup: "pending"` (admin space). |
+| Add an **after-setup** entry | `afterSetup: [{ label, hint, path, order }]` (admin space, `path` one of the module's routes, a query string allowed). |
+| Mock its routes | `src/modules/<id>/mock.ts`, default export `defineMock({ admin, account, setup, seed })` from `src/contract/mock.ts`. Found by the mock API on its own; never in a regular build. |
 
 The registry refuses, at boot and in the tests: an id declared twice, a malformed id or path, a path parameter,
-two routes on the same address (or on a shell page: `setup`, `developer`), a nav entry pointing to no route of
-its module, and, in the developer space, permission or capability requirements (that space runs on a plain
-account session, without an admin portal context).
+two routes on the same address (or on a shell page: `setup`, `developer`, `claim`, `my-roles`,
+`after-setup`), a nav or after-setup entry pointing to no route of its module, permission or capability
+requirements in the developer space (that space runs on a plain account session, without an admin portal
+context) and on setup steps, and `signIn` on a route that is not a setup step.
+
+A module agent working on one module edits its own folder only: `src/modules.ts`, `src/routes.json`, the shell,
+the contract and the shell catalogs are shared, so a module that needs another route or a shell change asks
+for it rather than editing them.
 
 `src/modules/x-example/` is the smallest working module: copy it to start.
+
+### What the contract gives a module
+
+Everything a module imports comes from `src/contract/` (`import { ... } from "../../contract"`):
+
+| Export | What |
+|---|---|
+| `usePortal()` | `space`, `username`, `core`, `cores`, `context` (see below), `readOnly`, `setup` (setup steps), `developer` (the platform's app-registration policy, or null), `api` |
+| `api.admin(path, init)`, `api.adminOn(core, path, init)` | admin calls on `<core>/system/<path>`; step-up handled by the shell |
+| `api.account(path, init)` | call on the signed-in account's API endpoint |
+| `api.setup(path, init)`, `api.setupFirstAdmin()` | setup steps: calls with the setup session; the first administrator is the signed-in account |
+| `ApiError` | `status`, `id`, `data`, `stepUpRequired`, `mfaRequired`, `notHere` (404: the admin gate refuses this administrator on that core) |
+| `Button`, `FormField`, `TextInput`, `Select`, `TextArea`, `Notice`, `Table`, `Modal`, `ConfirmDialog`, `useConfirm()`, `CoreSection`, `ModulePlaceholder` | the UI kit: theme tokens, no inline style. Confirm with `ConfirmDialog` or `useConfirm()` (`typeToConfirm` for an act that cannot be undone), never `window.confirm`, `alert` or `prompt` (a test refuses them) |
+| `useFanOut(load, deps)`, `FanOut` | fan-out modules: one call per listed core, one `CoreSection` per core; a core that answers 404 says "your roles do not reach this core, or it needs a grant made on this core" |
+| `serverNames` | the server's roles (and what each gives), permissions, capabilities, step-up permissions, platform-only writes |
+
+`context` (`PortalContext`) on the current core: `capabilities`, `lockdown` (capability to `readonly` or
+`hidden`), `lockdownKeys` (platform configuration keys that cannot be changed through this core),
+`permissions`, `denied` (permissions of the caller's roles not held here, with `scope` or `local-policy`),
+`localPolicy` (or null).
+
+**Setup steps** (`requires.setup: "pending"`) run before any administrator exists: no portal context, no
+permission or capability requirement (the registry refuses one). The shell's `setup` page takes the setup code
+and holds the setup session; a step's route that needs a signed-in account (the first administrator) says
+`signIn: true`, the others run with the setup session alone. After `setup/finish`, `setup.refresh()` switches
+the portal to the ready platform.
 
 ### Gates
 
@@ -241,14 +293,19 @@ account session, without an admin portal context).
 | Module switched off | core portal settings `modules.disabled` | no nav entry, its pages say so |
 | `requires.setup` | `GET /system/setup/status` | setup steps only while `pending`, the rest only once `ready` |
 | `requires.capabilities` | portal context `capabilities` | absent from navigation, "not available" |
-| `requires.permissions` | portal context `permissions` (this core, this administrator) | absent from navigation, "not available" |
-| lockdown `hidden` on a required capability | portal context `lockdown` (not sent by current cores) | absent from navigation |
-| lockdown `readonly` on a required capability | portal context `lockdown` (not sent by current cores) | shown with a notice, `readOnly: true` |
+| `requires.permissions` | portal context `permissions` (this core, this administrator) | absent from navigation, "not available" (says so when this core's local policy is the reason) |
+| lockdown `hidden` on a required capability | portal context `lockdown` | absent from navigation |
+| lockdown `readonly` on a required capability | portal context `lockdown` | shown with a notice, `readOnly: true` |
 
-Capability and permission names are the server's, a fixed list that only grows: `src/shell/serverNames.ts`
-copies it, and a test refuses a module of the build that requires a name outside it (such a module would be
-gated on every core). A core offers some capabilities only with a configuration (`certs`, `dns`, `mail`,
-`audit`, `delegation`).
+Capability and permission names are the server's, a fixed list that only grows. `src/shell/server-snapshot.json`
+holds a snapshot of the core's administration contract (the `/system` route table with each route's
+permission and accepted credentials, the permission, capability and role names, the step-up and
+platform-only permissions), written by `node scripts/server-snapshot.mjs <open-pryv.io checkout> [--ref <commit>]`
+from the core's sources (`--check` compares without writing). The tests refuse a module that requires a name
+outside it (it would be gated on every core), a call of the shell that is not a route of the core, and a mock
+admin route whose method, path or permission differs from the core's table (mock routes the core does not
+serve yet say `planned: true`). A core offers some capabilities only with a configuration (`certs`, `dns`,
+`mail`, `audit`, `delegation`).
 
 The portal refuses to start on a core whose portal settings `contract` it does not know (`SUPPORTED_CONTRACTS`
 in `src/shell/api/types.ts`).
@@ -265,23 +322,28 @@ also carry the API's `meta`; the shell maps them in `src/shell/api/wire.ts`.
 |---|---|---|
 | `GET <root>service/info` | none | `{ api, ... }`: the `api` template finds an account's endpoint |
 | `GET <root>system/setup/status` | none | `{ setup: { state: "pending" \| "ready", codePending, codeExpiresAt, mfaRequired, setupPageUrl, portalUrl } }` (the two URLs are not read: the shell links `<root>system/setup/`) |
-| `GET <root>system/portal/settings` | none | `{ contract, spaces: ["admin", "developer"], modules: { disabled: [], order: [] } }`; 404 on a core without it (both spaces, every module) |
+| `GET <root>system/portal/settings` | none | `{ contract, spaces: ["admin", "developer"], modules: { disabled: [], order: [] }, developer?: { registration: "curated" \| "delegated", whoMayRegister } }`; 404 on a core without it (both spaces, every module). Without `developer`, app registration counts as `curated` |
 | `POST <apiEndpoint>auth/login` | none, body `{ username, password, appId: "pryv-platform-portal" }` | `{ token }`, or `{ mfaToken }` when the account has a second factor |
 | `POST <apiEndpoint>mfa/verify` | `Authorization: <mfaToken>`, body `{ code }` | `{ token }` |
 | `POST <apiEndpoint>auth/logout` | `Authorization: <personal token>` | any 2xx; sent on every sign-out, errors ignored |
 | `POST <home>system/admin/session` | `Authorization: <personal token>`, body `{ username }` | 201 `{ adminSession: { token, expiresAt, userId, homeCore, mfaAt, stepUpFresh, permissions: [] } }`. 404 `unknown-resource` when the account holds no role; 403 `forbidden` with data `{ mfaRequired: true }` when administrators need a second factor the sign-in did not prove; 400 `invalid-operation` while setup is pending, or with data `{ homeCoreUrl }` from a core that is not the account's home core (the shell retries there once, same scheme, platform hosts only) |
-| `GET <home>system/admin/session` | admin session | `{ adminSession: { userId, homeCore, mfaAt, createdAt, expiresAt, stepUpFresh, permissions, grants: [{ role, scope, ... }] } }` (the shell reads it only to tell "no `cores:read`" from "session ended") |
+| `GET <core>system/admin/session` | admin session | `{ adminSession: { userId, homeCore, mfaAt, createdAt, expiresAt, stepUpFresh, permissions, denied: [{ permission, reason }], grants: [{ role, scope, grantedAt, grantedBy, via, expiresAt?, scopeState }], localPolicy? } }`, on that core: the "my roles" page; on the home core also to tell "no `cores:read`" from "session ended" |
+| `POST <home>system/admin/roles/claim` | `Authorization: <personal token>`, body `{ username, code }` | `{ role: { userId, grants, updatedAt } }`; 404 for an unknown, expired or used code, 429 past the attempt limit, 403 `{ mfaRequired: true }`; same home-core retry as the session |
+| `POST <root>system/setup/session` | none, body `{ code }` (the setup code) | 201 `{ setupSession: { token, expiresAt } }`; 404 for an unknown code, 429 past the attempt limit |
+| `<root>system/setup/<path>` (`checks`, `finish`) | `Authorization: SetupSession <token>` | as the route defines |
+| `POST <root>system/setup/first-admin` | setup session, body `{ username, personalToken }` | `{ role: { userId, grants, updatedAt } }`: the signed-in account becomes the first owner |
 | `POST <home>system/admin/session/renew` | admin session, body `{ personalToken }` | `{ adminSession: { expiresAt, mfaAt } }`; the shell renews when less than 5 minutes are left and the administrator is active |
 | `POST <home>system/admin/session/step-up` | admin session, body `{ personalToken }` | the same, with a fresh `mfaAt`; 403 `forbidden` with data `{ stepUp: true }` when the sign-in behind the token is not recent enough |
 | `DELETE <home>system/admin/session` | admin session | 204 |
 | `GET <home>system/admin/cores` | admin session with `cores:read` | `{ cores: [{ id, url, hosting, available, userCount }] }`; a core whose `url` is not on the platform's hosts is left out. Without `cores:read` (404) the shell works on the home core only |
-| `GET <core>system/admin/portal/context` | admin session | `{ portalContext: { core: { id, url }, setup: { state }, subject: { kind, userId, permissions: [] }, capabilities: [], portal: { url, setupPageUrl }, adminSession: { ttlMinutes, stepUpMinutes, mfaRequired } } }`, mapped to the modules' `PortalContext` (`permissions` from `subject`, `hosting` from the core list, `lockdown` empty unless the answer holds one) |
+| `GET <core>system/admin/portal/context` | admin session | `{ portalContext: { core: { id, url }, setup: { state }, subject: { kind, userId, permissions: [], denied: [{ permission, reason }] }, capabilities: [], portal: { url, setupPageUrl }, adminSession: { ttlMinutes, stepUpMinutes, mfaRequired }, lockdown?: { capabilities: { <name>: "readonly" \| "hidden" }, platformConfig: { readonly: [keys] } }, localPolicy?: { acceptReplicatedGrants, requireLocalScope, localRoles } } }`, mapped to the modules' `PortalContext` (`permissions` and `denied` from `subject`, `hosting` from the core list, `lockdown` from `lockdown.capabilities`, `lockdownKeys` from `lockdown.platformConfig.readonly`; `lockdown` and `localPolicy` are absent when the core locks nothing and has the default policy) |
 | module calls `<core>system/<path>` | admin session | as the route defines |
 
 Errors are Pryv errors `{ error: { id, message, data? } }`. Every refusal of the admin gate (unknown route,
 missing permission, unknown or ended session, origin not allowed) is a 404 `unknown-resource`. A permission
 that needs a recent second factor (`roles:grant`, `claimCodes:mint`, `users:delete`) is refused with 403
-`forbidden` and data `{ stepUp: true }` (`ApiError.stepUpRequired`) until a step-up.
+`forbidden` and data `{ stepUp: true }` (`ApiError.stepUpRequired`) until a step-up; the shell handles it
+(see [For operators](#for-operators), "Step-up").
 
 ## Extension points
 
@@ -300,12 +362,14 @@ A fork adapts the portal by replacing a few files; each keeps a stable interface
 
 ```bash
 npm install
-npm run dev:mock    # dev server against the in-memory mock (accounts: owner, support, developer; any password; code 000000)
+npm run dev:mock    # dev server against the in-memory mock (accounts: owner, support, developer; any password;
+                    # second factor 000000; setup code MOCK-SETUP; administrator code MOCK-CODE)
 npm run dev         # dev server against a real platform (set platform.apiRoot in public/settings.json)
 npm test            # unit and component tests
 npm run lint        # oxlint
 npm run typecheck   # tsc
 npm run build       # production build in dist/, with per-route pages and the CSP check
+node scripts/server-snapshot.mjs ../open-pryv.io --check   # the server snapshot still matches a core checkout
 ```
 
 Serve the dev server behind [backloop.dev](https://backloop.dev) when it talks to a real platform over HTTPS.

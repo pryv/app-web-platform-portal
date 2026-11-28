@@ -1,0 +1,171 @@
+import { describe, expect, it } from "vitest";
+import { parseServerSources, patternMatches } from "../../scripts/server-contract.mjs";
+import type { MockRoute } from "../contract/mock";
+import { MODULES } from "../modules";
+import { MODULE_MOCKS } from "./api/mock";
+import {
+  NEVER_LOCKED_CAPABILITIES,
+  ROLE_PERMISSIONS,
+  SERVER_CAPABILITIES,
+  SERVER_PERMISSIONS,
+  SERVER_ROLES,
+  SERVER_ROUTES,
+  STEP_UP_PERMISSIONS,
+} from "./serverNames";
+
+/** The server calls the shell itself makes (README "Server contract"). */
+const SHELL_CALLS: ReadonlyArray<[string, string]> = [
+  ["GET", "/system/setup/status"],
+  ["GET", "/system/portal/settings"],
+  ["POST", "/system/setup/session"],
+  ["POST", "/system/setup/first-admin"],
+  ["POST", "/system/admin/session"],
+  ["GET", "/system/admin/session"],
+  ["DELETE", "/system/admin/session"],
+  ["POST", "/system/admin/session/renew"],
+  ["POST", "/system/admin/session/step-up"],
+  ["GET", "/system/admin/cores"],
+  ["GET", "/system/admin/portal/context"],
+  ["POST", "/system/admin/roles/claim"],
+];
+
+const TABLE = `
+const MAIN_ROUTES: readonly SystemRouteEntry[] = Object.freeze([
+  { method: 'GET', path: '/system/admin/users', methodId: 'system.listUsers', rule: { auth: 'admin', permission: 'users:read' } },
+  { method: 'GET', path: '/system/admin/session', methodId: 'system.adminSession.get', rule: { auth: 'admin', permission: null, accepts: SESSION_ONLY } },
+  { method: 'POST', path: '/system/setup/finish', methodId: 'system.setup.setReady', rule: { auth: 'admin', permission: 'setup:write', accepts: ['key', 'setup'] } },
+  { method: 'GET', path: '/system/setup/status', methodId: 'system.setup.getStatus', rule: { auth: 'public' } }
+] as SystemRouteEntry[]);
+export const SYSTEM_ROUTES: readonly SystemRouteEntry[] = Object.freeze([
+  ...MAIN_ROUTES,
+  ...ROLE_ROUTES
+]);`;
+const ROLES_AREA = `export const ROLE_ROUTES: readonly SystemRouteEntry[] = Object.freeze([
+  { method: 'PUT', path: '/system/admin/roles/:userId', methodId: 'system.roles.set', rule: { auth: 'admin', permission: 'roles:grant', breakGlass: true } }
+] as SystemRouteEntry[]);`;
+const COMMON = "export const SESSION_ONLY = ['session'] as const;";
+const PERMISSIONS = `export const PERMISSIONS = Object.freeze([
+  'users:read',
+  'roles:grant',
+  'setup:write'
+] as const);
+export const STEP_UP_PERMISSIONS: ReadonlySet<AdminPermission> = new Set<AdminPermission>([
+  'roles:grant'
+]);
+export const PLATFORM_ONLY_WRITES: ReadonlySet<AdminPermission> = new Set<AdminPermission>(['roles:grant', 'setup:write']);
+export const OWNER_ONLY_PERMISSIONS: ReadonlySet<AdminPermission> = new Set<AdminPermission>(['roles:grant']);
+export const REGION_SCOPED_PERMISSIONS: ReadonlySet<AdminPermission> = new Set<AdminPermission>([]);`;
+const CAPABILITIES = `const CAPABILITIES: readonly CapabilityDef[] = Object.freeze([
+  { name: 'users' },
+  { name: 'dns', offered: (c) => c.get('dns:active') === true }
+]);`;
+const ROLES = `export const ROLES = Object.freeze(['owner', 'support'] as const);
+export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly AdminPermission[]>> = Object.freeze({
+  owner: PERMISSIONS,
+  support: Object.freeze([
+    'users:read'
+  ] as const)
+});`;
+const LOCKDOWN = "export const NEVER_LOCKED_CAPABILITIES: ReadonlySet<string> = new Set(['setup', 'roles']);";
+
+describe("[SRV] the server's administration contract", () => {
+  it("[SRV1] the snapshot parser reads the route table, the names and the role bundles", () => {
+    const c = parseServerSources({
+      table: TABLE,
+      areas: { "x/systemRoutes/roles.ts": ROLES_AREA, "x/systemRoutes/common.ts": COMMON },
+      permissions: PERMISSIONS,
+      capabilities: CAPABILITIES,
+      roles: ROLES,
+      lockdown: LOCKDOWN,
+    });
+    expect(c.routes.map((r) => `${r.method} ${r.path} ${r.permission}`)).toEqual([
+      "GET /system/admin/users users:read",
+      "GET /system/admin/session null",
+      "POST /system/setup/finish setup:write",
+      "GET /system/setup/status null",
+      "PUT /system/admin/roles/:userId roles:grant",
+    ]);
+    expect(c.routes[1].accepts).toEqual(["session"]);
+    expect(c.routes[2].accepts).toEqual(["key", "setup"]);
+    expect(c.routes[3].auth).toBe("public");
+    expect(c.routes[4].breakGlass).toBe(true);
+    expect(c.permissions).toEqual(["users:read", "roles:grant", "setup:write"]);
+    expect(c.stepUpPermissions).toEqual(["roles:grant"]);
+    expect(c.capabilities).toEqual([
+      { name: "users", conditional: false },
+      { name: "dns", conditional: true },
+    ]);
+    expect(c.roleBundles).toEqual({ owner: ["users:read", "roles:grant", "setup:write"], support: ["users:read"] });
+    expect(c.neverLockedCapabilities).toEqual(["setup", "roles"]);
+    // A layout the parser does not know is an error, not an empty contract.
+    expect(() => parseServerSources({ table: "", areas: {}, permissions: "", capabilities: "", roles: "", lockdown: "" })).toThrow();
+  });
+
+  it("[SRV2] the snapshot is consistent: route permissions, step-up and role bundles are known names", () => {
+    expect(SERVER_ROUTES.length).toBeGreaterThan(50);
+    const unknown = SERVER_ROUTES.filter((r) => r.permission != null && !SERVER_PERMISSIONS.includes(r.permission));
+    expect(unknown).toEqual([]);
+    expect(STEP_UP_PERMISSIONS.every((p) => SERVER_PERMISSIONS.includes(p))).toBe(true);
+    expect(Object.keys(ROLE_PERMISSIONS).sort()).toEqual([...SERVER_ROLES].sort());
+    for (const [role, perms] of Object.entries(ROLE_PERMISSIONS)) {
+      expect(perms.filter((p) => !SERVER_PERMISSIONS.includes(p)), role).toEqual([]);
+    }
+    expect(NEVER_LOCKED_CAPABILITIES.every((c) => SERVER_CAPABILITIES.includes(c))).toBe(true);
+  });
+
+  it("[SRV3] every call the shell makes is a route of the server", () => {
+    const missing = SHELL_CALLS.filter(([m, p]) => !SERVER_ROUTES.some((r) => r.method === m && r.path === p));
+    expect(missing).toEqual([]);
+  });
+
+  it("[SRV4] every mock admin route is a server route with the same permission (planned ones excepted)", () => {
+    const problems: string[] = [];
+    for (const [id, mock] of MODULE_MOCKS) {
+      for (const route of (mock.admin ?? []) as MockRoute[]) {
+        const server = SERVER_ROUTES.find((r) => patternMatches(route.path, route.method, r.path, r.method));
+        if (route.planned === true) {
+          if (server != null) problems.push(`${id}: ${route.method} ${route.path} is served now: drop "planned"`);
+          if (route.permission != null && !SERVER_PERMISSIONS.includes(route.permission)) {
+            problems.push(`${id}: ${route.method} ${route.path}: unknown permission ${route.permission}`);
+          }
+          continue;
+        }
+        if (server == null) problems.push(`${id}: ${route.method} ${route.path} is not a route of the server`);
+        else if (server.auth !== "admin") problems.push(`${id}: ${route.method} ${route.path} is not an admin route (${server.auth})`);
+        else if ((route.permission ?? null) !== server.permission) {
+          problems.push(`${id}: ${route.method} ${route.path} needs ${server.permission}, the mock says ${route.permission}`);
+        }
+        if (route.stepUp === true) problems.push(`${id}: ${route.method} ${route.path}: stepUp is for planned routes (served ones take it from the permission)`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it("[SRV5] every mock setup route is a server route that accepts the setup session", () => {
+    const problems: string[] = [];
+    for (const [id, mock] of MODULE_MOCKS) {
+      for (const route of (mock.setup ?? []) as MockRoute[]) {
+        const server = SERVER_ROUTES.find((r) => patternMatches(route.path, route.method, r.path, r.method));
+        if (route.planned === true) continue;
+        if (server == null || !(server.accepts ?? []).includes("setup")) problems.push(`${id}: ${route.method} ${route.path}`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it("[SRV6] every module of the build requires names the server knows", () => {
+    const unknown = MODULES.flatMap((m) => [
+      ...(m.requires.permissions ?? []).filter((p) => !SERVER_PERMISSIONS.includes(p)).map((p) => `${m.id}: permission ${p}`),
+      ...(m.requires.capabilities ?? []).filter((c) => !SERVER_CAPABILITIES.includes(c)).map((c) => `${m.id}: capability ${c}`),
+    ]);
+    expect(unknown).toEqual([]);
+  });
+
+  it("[SRV7] every module has a mock file, and every mock file belongs to a module", () => {
+    const ids = MODULES.map((m) => m.id).sort();
+    const mocks = MODULE_MOCKS.map(([id]) => id).sort();
+    // The two examples call routes the shell's mock answers.
+    expect(ids.filter((id) => !mocks.includes(id) && !["overview", "x-example"].includes(id))).toEqual([]);
+    expect(mocks.filter((id) => !ids.includes(id))).toEqual([]);
+  });
+});

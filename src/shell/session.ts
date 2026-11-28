@@ -1,4 +1,4 @@
-import type { AccountSession, AdminSession } from "./api/types";
+import type { AccountSession, AdminSession, SetupSession } from "./api/types";
 
 /**
  * Sign-in state machine.
@@ -28,6 +28,8 @@ export type SessionEvent =
   | { type: "admin-opened"; admin: AdminSession }
   /** The same session with a later expiry (renewal, step-up). */
   | { type: "admin-renewed"; admin: AdminSession }
+  /** A step-up after a new sign-in: the same admin session, the new personal token. */
+  | { type: "stepped-up"; account: AccountSession; admin: AdminSession }
   | { type: "admin-refused"; error: string | null }
   | { type: "failed"; error: string }
   | { type: "signed-out"; error?: string | null };
@@ -49,6 +51,11 @@ export function sessionReducer(state: SessionState, event: SessionEvent): Sessio
     case "admin-renewed":
       if (state.status !== "admin" || state.admin.token !== event.admin.token) return state;
       return { ...state, admin: event.admin };
+    case "stepped-up":
+      if (state.status !== "admin" || state.admin.token !== event.admin.token || state.account.username !== event.account.username) {
+        return state;
+      }
+      return { status: "admin", account: event.account, admin: event.admin };
     case "admin-refused":
       if (state.status !== "account") return state;
       return { ...state, adminRefused: true, error: event.error };
@@ -149,6 +156,30 @@ export function restoreSession(
   }
   if (admin != null) return { state: { status: "admin", account, admin }, locked: null };
   return { state: { status: "account", account, adminRefused: false, error: null }, locked: null };
+}
+
+/** The setup session of this tab (setup pending only), next to the sign-in state. */
+export const SETUP_STORAGE_KEY = "platform-portal.setup";
+
+export function saveSetupSession(setup: SetupSession | null, storage: Storage | null = safeSessionStorage()): void {
+  try {
+    if (setup == null) storage?.removeItem(SETUP_STORAGE_KEY);
+    else storage?.setItem(SETUP_STORAGE_KEY, JSON.stringify(setup));
+  } catch {
+    // storage blocked: the setup session holds for this page only
+  }
+}
+
+/** The stored setup session, unless expired. */
+export function restoreSetupSession(storage: Storage | null = safeSessionStorage(), nowMs: number = Date.now()): SetupSession | null {
+  try {
+    const raw = JSON.parse(storage?.getItem(SETUP_STORAGE_KEY) ?? "null") as SetupSession | null;
+    if (raw == null || typeof raw.token !== "string") return null;
+    if (typeof raw.expiresAt === "number" && raw.expiresAt <= nowMs) return null;
+    return { token: raw.token, expiresAt: typeof raw.expiresAt === "number" ? raw.expiresAt : null };
+  } catch {
+    return null;
+  }
 }
 
 function safeSessionStorage(): Storage | null {

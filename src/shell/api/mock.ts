@@ -1,12 +1,17 @@
-import type { CoreRef, PortalContext } from "../../contract";
+import type { CoreRef, DeniedPermission, LocalPolicyView, PortalContext } from "../../contract";
+import { matchPattern, type MockCall, type MockMethod, type MockRoute, type ModuleMock } from "../../contract/mock";
+import { ROLE_PERMISSIONS, SERVER_CAPABILITIES, SERVER_PERMISSIONS, STEP_UP_PERMISSIONS } from "../serverNames";
 import {
   ApiError,
   defaultPortalSettings,
   type AccountSession,
   type AdminSession,
+  type AdminSessionInfo,
   type CorePortalSettings,
   type LoginResult,
   type PortalApi,
+  type RoleGrantView,
+  type SetupSession,
   type SetupStatus,
 } from "./types";
 
@@ -16,11 +21,15 @@ import {
  * (after the HTTP client's mapping) and refuses the way a core does: 404 for
  * anything the caller may not see, 403 `forbidden` with `{ mfaRequired }` or
  * `{ stepUp }` data. Any non-empty password signs in, the second-factor code
- * is `000000`.
+ * is `000000`, the setup code `MOCK-SETUP`, the administrator code `MOCK-CODE`
+ * (role `viewer` at scope `platform`).
  *
  * Accounts: `owner` (every permission, second factor on), `support` (reads
  * users; without `cores:read` it works on its home core only), `developer`
  * (no admin role). The home core of every account is the first core.
+ *
+ * Module routes come from each module's `src/modules/<id>/mock.ts` (found
+ * here by `import.meta.glob`); the shell's own routes are below.
  */
 export interface MockScenario {
   setup: SetupStatus["state"];
@@ -29,21 +38,39 @@ export interface MockScenario {
   cores: CoreRef[];
   /** Permissions per username, per core id. */
   permissions: Record<string, Record<string, string[]>>;
+  /** Role grants per username (what `GET /system/admin/session` lists). */
+  grants: Record<string, RoleGrantView[]>;
+  /** Permissions of the caller's roles not held, per username, per core id. */
+  denied: Record<string, Record<string, DeniedPermission[]>>;
   /** Accounts with a second factor. */
   mfa: string[];
   /** `admin.session.requireMfa`: an admin session needs a sign-in that proved a second factor. */
   adminMfaRequired: boolean;
+  /** `admin.session.stepUpMinutes`: how recent the sign-in behind a step-up must be. */
+  stepUpMinutes: number;
   capabilities: string[];
   lockdown: PortalContext["lockdown"];
+  lockdownKeys: string[];
+  localPolicy: LocalPolicyView | null;
+  /** Administrator codes not redeemed yet. */
+  claimCodes: Record<string, { role: string; scope: string }>;
+  /** The setup code while setup is pending. */
+  setupCode: string;
 }
 
 export const MOCK_MFA_CODE = "000000";
+export const MOCK_SETUP_CODE = "MOCK-SETUP";
+export const MOCK_CLAIM_CODE = "MOCK-CODE";
 
 /** Admin session lifetime (`admin.session.ttlMinutes`, default 60). */
 const SESSION_TTL_MS = 60 * 60_000;
 
+function grant(role: string, scope = "platform"): RoleGrantView {
+  return { role, scope, grantedAt: 1_700_000_000_000, grantedBy: "setup", via: "setup", expiresAt: null, scopeState: "known" };
+}
+
 export function defaultScenario(): MockScenario {
-  const all = ["cores:read", "config:read", "users:read", "users:write"];
+  const all = [...SERVER_PERMISSIONS];
   return {
     setup: "ready",
     settings: { contract: 1, spaces: ["admin", "developer"], modules: { disabled: [], order: [] } },
@@ -55,24 +82,81 @@ export function defaultScenario(): MockScenario {
       owner: { "core-a": all, "core-b": all },
       support: { "core-a": ["users:read"], "core-b": ["users:read"] },
     },
+    grants: { owner: [grant("owner")], support: [grant("support", "hosting:eu-1"), grant("support", "hosting:eu-2")] },
+    denied: {},
     mfa: ["owner"],
     adminMfaRequired: false,
-    capabilities: ["cores", "config", "users"],
+    stepUpMinutes: 5,
+    capabilities: [...SERVER_CAPABILITIES],
     lockdown: {},
+    lockdownKeys: [],
+    localPolicy: null,
+    claimCodes: { [MOCK_CLAIM_CODE]: { role: "viewer", scope: "platform" } },
+    setupCode: MOCK_SETUP_CODE,
   };
 }
+
+/** Every module mock of the build, by module id (the folder name). */
+function moduleMocks(): Array<[string, ModuleMock]> {
+  const found = import.meta.glob<{ default: ModuleMock }>("../../modules/*/mock.ts", { eager: true });
+  return Object.entries(found).map(([path, m]) => [path.split("/").slice(-2, -1)[0], m.default]);
+}
+
+export const MODULE_MOCKS: ReadonlyArray<readonly [string, ModuleMock]> = Object.freeze(moduleMocks());
+
+type Kind = "admin" | "account" | "setup";
+
+interface Request {
+  method: MockMethod;
+  path: string;
+  query: URLSearchParams;
+  body: unknown;
+}
+
+function request(path: string, init: RequestInit | undefined): Request {
+  const [bare, query = ""] = path.split("?");
+  let body: unknown = null;
+  if (typeof init?.body === "string" && init.body !== "") {
+    try {
+      body = JSON.parse(init.body);
+    } catch {
+      throw new ApiError(400, "invalid-request-structure", "mock: the body is not JSON");
+    }
+  }
+  return { method: (init?.method ?? "GET").toUpperCase() as MockMethod, path: bare, query: new URLSearchParams(query), body };
+}
+
+const notFound = (what = "Not found") => new ApiError(404, "unknown-resource", what);
 
 export class MockPortalApi implements PortalApi {
   readonly scenario: MockScenario;
   /** Every call, as `<method> <name>`, for tests. */
   readonly calls: string[] = [];
-  private sessions = new Map<string, string>();
-  /** Personal tokens released by a second-factor sign-in. */
-  private mfaTokens = new Set<string>();
+  private sessions = new Map<string, { username: string; mfaAt: number | null; createdAt: number }>();
+  /** Personal tokens: when their sign-in happened, and whether it proved the second factor. */
+  private signIns = new Map<string, { at: number; mfa: boolean }>();
+  private setupTokens = new Set<string>();
+  private moduleState = new Map<string, Record<string, unknown>>();
   private counter = 0;
+  private readonly now: () => number;
+  private readonly mocks: ReadonlyArray<readonly [string, ModuleMock]>;
 
-  constructor(scenario: Partial<MockScenario> = {}) {
+  /** `opts.mocks`: more module mocks for this instance (tests of modules outside the build). */
+  constructor(scenario: Partial<MockScenario> = {}, opts: { now?: () => number; mocks?: ReadonlyArray<readonly [string, ModuleMock]> } = {}) {
     this.scenario = { ...defaultScenario(), ...scenario };
+    this.now = opts.now ?? Date.now;
+    this.mocks = [...MODULE_MOCKS, ...(opts.mocks ?? [])];
+    for (const [id, mock] of this.mocks) this.moduleState.set(id, mock.seed?.() ?? {});
+  }
+
+  /**
+   * For tests: the admin sessions' second factor becomes too old for a
+   * step-up, and, unless `sessionsOnly`, every sign-in too (a step-up then
+   * needs a new sign-in).
+   */
+  expireStepUp(opts: { sessionsOnly?: boolean } = {}): void {
+    if (opts.sessionsOnly !== true) for (const s of this.signIns.values()) s.at = 0;
+    for (const s of this.sessions.values()) s.mfaAt = s.mfaAt == null ? null : 0;
   }
 
   async setupStatus(): Promise<SetupStatus> {
@@ -97,7 +181,9 @@ export class MockPortalApi implements PortalApi {
     if (this.scenario.mfa.includes(username)) {
       return { kind: "mfa-required", username, apiEndpoint, mfaToken: `mfa-${username}` };
     }
-    return { kind: "signed-in", account: { username, apiEndpoint, token: this.nextToken("personal") } };
+    const token = this.nextToken("personal");
+    this.signIns.set(token, { at: this.now(), mfa: false });
+    return { kind: "signed-in", account: { username, apiEndpoint, token } };
   }
 
   async verifyMfa(
@@ -107,13 +193,13 @@ export class MockPortalApi implements PortalApi {
     this.calls.push("verifyMfa");
     if (code !== MOCK_MFA_CODE) throw new ApiError(400, "invalid-mfa-code", "Invalid code");
     const token = this.nextToken("personal");
-    this.mfaTokens.add(token);
+    this.signIns.set(token, { at: this.now(), mfa: true });
     return { username: pending.username, apiEndpoint: pending.apiEndpoint, token };
   }
 
   async logout(account: AccountSession): Promise<void> {
     this.calls.push("logout");
-    this.mfaTokens.delete(account.token);
+    this.signIns.delete(account.token);
   }
 
   async openAdminSession(account: AccountSession): Promise<AdminSession> {
@@ -121,20 +207,21 @@ export class MockPortalApi implements PortalApi {
     if (this.scenario.setup === "pending") throw new ApiError(400, "invalid-operation", "Setup is not finished");
     const home = this.home();
     const granted = this.scenario.permissions[account.username];
-    if (granted == null) throw new ApiError(404, "unknown-resource", "Not found");
-    const mfaAt = this.mfaTokens.has(account.token) ? Date.now() : null;
+    if (granted == null) throw notFound();
+    const mfaAt = this.factorTime(account.token);
     if (this.scenario.adminMfaRequired && mfaAt == null) {
       throw new ApiError(403, "forbidden", "Administrators sign in with their second factor", { mfaRequired: true });
     }
     const token = this.nextToken("admin");
-    this.sessions.set(token, account.username);
+    const now = this.now();
+    this.sessions.set(token, { username: account.username, mfaAt, createdAt: now });
     return {
       token,
-      expiresAt: Date.now() + SESSION_TTL_MS,
+      expiresAt: now + SESSION_TTL_MS,
       userId: `id-${account.username}`,
       homeCore: home.id,
       mfaAt,
-      stepUpFresh: mfaAt != null,
+      stepUpFresh: this.fresh(mfaAt),
       permissions: granted[home.id] ?? [],
       homeCoreUrl: home.url,
     };
@@ -142,14 +229,16 @@ export class MockPortalApi implements PortalApi {
 
   async renewAdminSession(account: AccountSession, session: AdminSession, opts: { stepUp?: boolean } = {}): Promise<AdminSession> {
     this.calls.push(opts.stepUp === true ? "stepUpAdminSession" : "renewAdminSession");
-    this.userOf(session);
-    if (opts.stepUp !== true) return { ...session, expiresAt: Date.now() + SESSION_TTL_MS };
-    // The real core also wants that second factor to be recent (`admin.session.stepUpMinutes`).
-    if (!this.mfaTokens.has(account.token)) {
-      throw new ApiError(403, "forbidden", "Sign in again with the second factor", { stepUp: true });
+    const s = this.sessionOf(session);
+    if (s.username !== account.username || !this.signIns.has(account.token)) throw notFound();
+    const now = this.now();
+    if (opts.stepUp !== true) return { ...session, expiresAt: now + SESSION_TTL_MS };
+    const factorAt = this.factorTime(account.token);
+    if (factorAt == null || !this.fresh(factorAt)) {
+      throw new ApiError(403, "forbidden", "The sign-in behind this token is not recent enough for a step-up", { stepUp: true });
     }
-    const now = Date.now();
-    return { ...session, expiresAt: now + SESSION_TTL_MS, mfaAt: now, stepUpFresh: true };
+    s.mfaAt = factorAt;
+    return { ...session, expiresAt: now + SESSION_TTL_MS, mfaAt: factorAt, stepUpFresh: true };
   }
 
   async closeAdminSession(_account: AccountSession, session: AdminSession): Promise<void> {
@@ -159,53 +248,183 @@ export class MockPortalApi implements PortalApi {
 
   async listCores(_account: AccountSession, session: AdminSession): Promise<CoreRef[]> {
     this.calls.push("listCores");
-    const username = this.userOf(session);
+    const username = this.sessionOf(session).username;
     const home = this.home();
     // Without `cores:read` the core answers 404 and the client falls back to the home core.
-    if (!(this.scenario.permissions[username][home.id] ?? []).includes("cores:read")) return [home];
+    if (!this.permissionsOn(username, home.id).includes("cores:read")) return [home];
     return this.scenario.cores;
   }
 
   async portalContext(session: AdminSession, core: CoreRef): Promise<PortalContext> {
     this.calls.push(`portalContext ${core.id}`);
-    const username = this.userOf(session);
+    const username = this.sessionOf(session).username;
     return {
       coreId: core.id,
       hosting: core.hosting,
       setup: this.scenario.setup,
-      capabilities: this.scenario.capabilities,
+      capabilities: this.scenario.capabilities.filter((c) => this.scenario.lockdown[c] !== "hidden"),
       lockdown: this.scenario.lockdown,
-      permissions: this.scenario.permissions[username][core.id] ?? [],
+      lockdownKeys: this.scenario.lockdownKeys,
+      permissions: this.permissionsOn(username, core.id),
+      denied: this.scenario.denied[username]?.[core.id] ?? [],
+      localPolicy: this.scenario.localPolicy,
     };
   }
 
-  async adminCall<T>(session: AdminSession, core: CoreRef, path: string): Promise<T> {
-    this.calls.push(`admin ${core.id} ${path}`);
-    const username = this.userOf(session);
-    const granted = this.scenario.permissions[username][core.id] ?? [];
-    if (path === "admin/cores") {
-      if (!granted.includes("cores:read")) throw new ApiError(404, "unknown-resource", "Not found");
-      return {
-        cores: this.scenario.cores.map((c, i) => ({ ...c, userCount: 10 * (i + 1) })),
-      } as T;
-    }
-    throw new ApiError(404, "unknown-resource", `mock: no route ${path}`);
+  async sessionInfo(session: AdminSession, core: CoreRef): Promise<AdminSessionInfo> {
+    this.calls.push(`sessionInfo ${core.id}`);
+    const s = this.sessionOf(session);
+    return {
+      userId: `id-${s.username}`,
+      homeCore: this.home().id,
+      mfaAt: s.mfaAt,
+      createdAt: s.createdAt,
+      expiresAt: session.expiresAt,
+      stepUpFresh: this.fresh(s.mfaAt),
+      permissions: this.permissionsOn(s.username, core.id),
+      denied: this.scenario.denied[s.username]?.[core.id] ?? [],
+      grants: this.scenario.grants[s.username] ?? [],
+      localPolicy: this.scenario.localPolicy,
+    };
   }
 
-  async accountCall<T>(account: AccountSession, path: string): Promise<T> {
+  async claimRole(account: AccountSession, code: string): Promise<{ grants: RoleGrantView[] }> {
+    this.calls.push("claimRole");
+    if (!this.signIns.has(account.token)) throw notFound();
+    if (this.scenario.adminMfaRequired && this.factorTime(account.token) == null) {
+      throw new ApiError(403, "forbidden", "Administrators sign in with their second factor", { mfaRequired: true });
+    }
+    const claimed = this.scenario.claimCodes[code.trim().toUpperCase()];
+    if (claimed == null) throw notFound("administrator code");
+    delete this.scenario.claimCodes[code.trim().toUpperCase()];
+    this.addGrant(account.username, { ...grant(claimed.role, claimed.scope), via: "claim-code", grantedBy: "id-owner" });
+    return { grants: this.scenario.grants[account.username] };
+  }
+
+  async openSetupSession(code: string): Promise<SetupSession> {
+    this.calls.push("openSetupSession");
+    if (this.scenario.setup !== "pending" || code.trim().toUpperCase() !== this.scenario.setupCode) throw notFound("setup code");
+    const token = this.nextToken("setup");
+    this.setupTokens.add(token);
+    return { token, expiresAt: this.now() + 30 * 60_000 };
+  }
+
+  async setupCall<T>(setup: SetupSession, path: string, init?: RequestInit): Promise<T> {
+    this.calls.push(`setup ${path}`);
+    if (this.scenario.setup !== "pending" || !this.setupTokens.has(setup.token)) throw notFound();
+    const req = request(path, init);
+    if (req.method === "GET" && req.path === "setup/checks") {
+      return { checks: [{ id: "mock", status: "ok", message: "The mock platform answers." }] } as T;
+    }
+    if (req.method === "POST" && req.path === "setup/finish") {
+      const owners = Object.values(this.scenario.grants).some((g) => g.some((x) => x.role === "owner"));
+      if (!owners) throw new ApiError(400, "invalid-operation", "Setup needs a first administrator before it can finish.");
+      this.scenario.setup = "ready";
+      this.setupTokens.delete(setup.token);
+      return { setup: { state: "ready", readyAt: this.now() } } as T;
+    }
+    return (await this.moduleRoute("setup", req, { username: null, core: null, permissions: [], stepUpFresh: false })) as T;
+  }
+
+  async setupFirstAdmin<T>(setup: SetupSession, account: AccountSession): Promise<T> {
+    this.calls.push("setupFirstAdmin");
+    if (this.scenario.setup !== "pending" || !this.setupTokens.has(setup.token) || !this.signIns.has(account.token)) throw notFound();
+    this.addGrant(account.username, grant("owner"));
+    return { role: { userId: `id-${account.username}`, grants: this.scenario.grants[account.username], updatedAt: this.now() } } as T;
+  }
+
+  async adminCall<T>(session: AdminSession, core: CoreRef, path: string, init?: RequestInit): Promise<T> {
+    this.calls.push(`admin ${core.id} ${path}`);
+    const s = this.sessionOf(session);
+    const granted = this.permissionsOn(s.username, core.id);
+    const req = request(path, init);
+    if (req.method === "GET" && req.path === "admin/cores") {
+      if (!granted.includes("cores:read")) throw notFound();
+      return { cores: this.scenario.cores.map((c, i) => ({ ...c, userCount: 10 * (i + 1) })) } as T;
+    }
+    if (req.method === "GET" && req.path === "admin/session") {
+      return { adminSession: await this.sessionInfo(session, core) } as T;
+    }
+    return (await this.moduleRoute("admin", req, { username: s.username, core, permissions: granted, stepUpFresh: this.fresh(s.mfaAt) })) as T;
+  }
+
+  async accountCall<T>(account: AccountSession, path: string, init?: RequestInit): Promise<T> {
     this.calls.push(`account ${path}`);
-    if (path === "access-info") return { name: PORTAL_APP_NAME, type: "personal", user: { username: account.username } } as T;
-    throw new ApiError(404, "unknown-resource", `mock: no route ${path}`);
+    if (!this.signIns.has(account.token)) throw new ApiError(403, "invalid-access-token", "mock: unknown token");
+    const req = request(path, init);
+    if (req.method === "GET" && req.path === "access-info") {
+      return { name: PORTAL_APP_NAME, type: "personal", user: { username: account.username } } as T;
+    }
+    return (await this.moduleRoute("account", req, { username: account.username, core: null, permissions: [], stepUpFresh: false })) as T;
+  }
+
+  private async moduleRoute(
+    kind: Kind,
+    req: Request,
+    who: { username: string | null; core: CoreRef | null; permissions: string[]; stepUpFresh: boolean },
+  ): Promise<unknown> {
+    for (const [id, mock] of this.mocks) {
+      for (const route of (mock[kind] ?? []) as MockRoute[]) {
+        if (route.method !== req.method) continue;
+        const params = matchPattern(route.path, req.path);
+        if (params == null) continue;
+        if (kind === "admin") {
+          if (route.permission != null && !who.permissions.includes(route.permission)) throw notFound();
+          const stepUp = route.stepUp === true || (route.permission != null && STEP_UP_PERMISSIONS.includes(route.permission));
+          if (stepUp && !who.stepUpFresh) {
+            throw new ApiError(403, "forbidden", "This act needs a recent second factor", { stepUp: true });
+          }
+        }
+        const call: MockCall = {
+          method: req.method,
+          path: req.path,
+          params,
+          query: req.query,
+          body: req.body,
+          core: who.core,
+          cores: this.scenario.cores,
+          username: who.username,
+          permissions: who.permissions,
+          state: this.moduleState.get(id) ?? {},
+        };
+        return await route.handle(call);
+      }
+    }
+    throw notFound(`mock: no route ${req.method} ${req.path}`);
+  }
+
+  private addGrant(username: string, g: RoleGrantView): void {
+    const grants = (this.scenario.grants[username] ?? []).filter((x) => !(x.role === g.role && x.scope === g.scope));
+    grants.push(g);
+    this.scenario.grants[username] = grants;
+    const perms = new Set(grants.flatMap((x) => (x.scope === "platform" ? (ROLE_PERMISSIONS[x.role] ?? []) : [])));
+    this.scenario.permissions[username] = Object.fromEntries(this.scenario.cores.map((c) => [c.id, [...perms]]));
+  }
+
+  private permissionsOn(username: string, coreId: string): string[] {
+    return this.scenario.permissions[username]?.[coreId] ?? [];
+  }
+
+  /** When the sign-in behind a personal token proved its factor: the second factor when admins need one, else the sign-in. */
+  private factorTime(token: string): number | null {
+    const s = this.signIns.get(token);
+    if (s == null) return null;
+    if (this.scenario.adminMfaRequired) return s.mfa ? s.at : null;
+    return s.at;
+  }
+
+  private fresh(at: number | null): boolean {
+    return at != null && this.now() - at <= this.scenario.stepUpMinutes * 60_000;
   }
 
   private home(): CoreRef {
     return this.scenario.cores[0];
   }
 
-  private userOf(session: AdminSession): string {
-    const username = this.sessions.get(session.token);
-    if (username == null) throw new ApiError(404, "unknown-resource", "Not found");
-    return username;
+  private sessionOf(session: AdminSession) {
+    const s = this.sessions.get(session.token);
+    if (s == null) throw notFound();
+    return s;
   }
 
   private nextToken(kind: string): string {

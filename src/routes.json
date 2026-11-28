@@ -1,3 +1,37 @@
 {
-  "pages": ["setup", "developer", "overview", "developer/x-example"]
+  "pages": [
+    "setup",
+    "developer",
+    "claim",
+    "my-roles",
+    "after-setup",
+    "overview",
+    "roles",
+    "users",
+    "users/account",
+    "audit",
+    "erasures",
+    "config-effective",
+    "setup/checks",
+    "setup/first-admin",
+    "setup/finish",
+    "config",
+    "mail",
+    "certs",
+    "ext-id-ns",
+    "cli-only",
+    "invitations",
+    "observability",
+    "dns",
+    "oauth-review",
+    "oauth-review/client",
+    "oauth-review/publishers",
+    "oauth-review/submission",
+    "developer/x-example",
+    "developer/apps",
+    "developer/apps/app",
+    "developer/apps/team",
+    "developer/publisher",
+    "developer/apps/review"
+  ]
 }

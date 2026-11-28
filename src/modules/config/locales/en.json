@@ -1,0 +1,18 @@
+{
+  "title": "Platform configuration",
+  "nav": "Platform configuration",
+  "afterSetup": {
+    "identity": {
+      "label": "Identity of the platform",
+      "hint": "Name, home page, support and terms addresses."
+    },
+    "registration": {
+      "label": "Registration policy",
+      "hint": "Who may create an account."
+    },
+    "accountPolicy": {
+      "label": "Account policy",
+      "hint": "Password and second-factor rules (shown; changed in the core's files)."
+    }
+  }
+}

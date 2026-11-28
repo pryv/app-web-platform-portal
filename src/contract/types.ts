@@ -34,6 +34,13 @@ export interface ModuleRoute {
    */
   path: string;
   element: ReactNode;
+  /**
+   * Setup steps only (`requires.setup: "pending"`): this page needs a
+   * signed-in account (the first administrator); the shell shows the sign-in
+   * first. Other setup pages run with the setup session alone. Every other
+   * page always needs a signed-in account.
+   */
+  signIn?: boolean;
 }
 
 export interface ModuleRequirements {
@@ -43,6 +50,23 @@ export interface ModuleRequirements {
   permissions?: string[];
   /** The setup state the module works in (wizard steps declare `pending`). Unset: `ready`. */
   setup?: SetupState;
+}
+
+/**
+ * An entry a module adds to the "after setup" checklist (`after-setup`, a
+ * shell page shown once the platform is ready): what a new owner should
+ * review next, opening the module's own page. Listed only when the module is
+ * available to the administrator on the current core.
+ */
+export interface AfterSetupEntry {
+  /** An i18n key (`<module id>:<key>`) or literal text. */
+  label: string;
+  /** Optional one-line explanation. An i18n key or literal text. */
+  hint?: string;
+  /** One of the module's own route paths (a query string may follow). */
+  path: string;
+  /** Lower first. */
+  order: number;
 }
 
 export interface PortalModule {
@@ -56,6 +80,8 @@ export interface PortalModule {
   wizardStep?: { order: number; optional: boolean };
   /** The module acts on several cores: `usePortal().cores` lists the ones it may act on. */
   fanOut?: boolean;
+  /** Entries of the "after setup" checklist (admin space). */
+  afterSetup?: AfterSetupEntry[];
   /** The module's own i18n catalogs, by language, loaded under the namespace `<id>`. */
   locales?: Record<string, Record<string, unknown>>;
 }
@@ -74,6 +100,23 @@ export interface CoreRef {
   available: boolean;
 }
 
+/** A permission of the caller's roles that this core does not give, and why. */
+export interface DeniedPermission {
+  permission: string;
+  /** `scope`: the grant does not reach this core or this permission; `local-policy`: this core's policy refuses it. */
+  reason: "scope" | "local-policy";
+}
+
+/** This core's local policy on administrator grants, when it is not the default (`admin.localPolicy`). */
+export interface LocalPolicyView {
+  /** False: grants of the platform store give nothing here, only this core's local grants do. */
+  acceptReplicatedGrants: boolean;
+  /** Permissions that only a local grant gives on this core. */
+  requireLocalScope: string[];
+  /** The roles this core grants locally to the caller. */
+  localRoles: string[];
+}
+
 /**
  * What one core offers and what the caller may do on it, read from
  * `GET /system/admin/portal/context` on that core (the shell maps the answer;
@@ -84,25 +127,68 @@ export interface PortalContext {
   /** The hosting of the core, as the core list gives it. */
   hosting: string | null;
   setup: SetupState;
-  /** Capability names the core offers (`users`, `config`, ...). */
+  /** Capability names the core offers (`users`, `config`, ...); the ones locked `hidden` are left out. */
   capabilities: string[];
-  /**
-   * What the operator locked on this core, per capability. Current cores do
-   * not send it: empty unless the answer holds a `lockdown` object.
-   */
+  /** What the operator locked on this core, per capability (`admin.lockdown.capabilities`); editable ones are absent. */
   lockdown: Record<string, LockdownState>;
+  /** Platform configuration keys that cannot be changed through this core (`admin.lockdown.platformConfig.readonly`). */
+  lockdownKeys: string[];
   /** Permission names the caller holds on this core (`users:read`, ...). */
   permissions: string[];
+  /** Permissions of the caller's roles not held on this core, with the reason. */
+  denied: DeniedPermission[];
+  /** This core's local policy, or null when it is the default (every replicated grant counts). */
+  localPolicy: LocalPolicyView | null;
 }
 
 /** What a module gets from the shell. A module never stores a credential: it calls through these. */
 export interface ModuleApi {
-  /** Admin call on the current core: `path` is relative to `<core>/system/`, for example `admin/cores`. */
+  /**
+   * Admin call on the current core: `path` is relative to `<core>/system/`,
+   * for example `admin/cores`. When the core asks for a recent second factor
+   * (403 with data `{ stepUp: true }`), the shell asks the administrator to
+   * confirm with their password (and code), then repeats the call once.
+   */
   admin<T = unknown>(path: string, init?: RequestInit): Promise<T>;
-  /** Admin call on a given core (fan-out modules): one of `cores`, called at its listed URL, else refused. */
+  /** Admin call on a given core (fan-out modules): one of `cores`, called at its listed URL, else refused. Same step-up handling. */
   adminOn<T = unknown>(core: CoreRef, path: string, init?: RequestInit): Promise<T>;
   /** Call on the signed-in account's API: `path` is relative to its API endpoint, for example `access-info`. */
   account<T = unknown>(path: string, init?: RequestInit): Promise<T>;
+  /**
+   * Setup steps: call on the platform's API root with the setup session
+   * (`<root>/system/<path>`, `Authorization: SetupSession <token>`), for
+   * example `setup/checks` or `setup/finish`. Refused (`no-setup-session`)
+   * until `setup.open(code)` succeeded.
+   */
+  setup<T = unknown>(path: string, init?: RequestInit): Promise<T>;
+  /**
+   * Setup step "first administrator": `POST <root>/system/setup/first-admin`
+   * with the setup session and the signed-in account (its username and
+   * personal token, which the module never sees). Answers the server's body.
+   */
+  setupFirstAdmin<T = unknown>(): Promise<T>;
+}
+
+/** The setup session the shell holds for the setup steps (setup pending only). */
+export interface SetupSessionState {
+  /** A setup session is open (redeemed from the setup code). */
+  open: boolean;
+  /** Its expiry (Unix ms), or null. */
+  expiresAt: number | null;
+  /** Redeem the setup code (`POST <root>/system/setup/session { code }`). Throws the server's refusal. */
+  start(code: string): Promise<void>;
+  /** Forget the setup session (it ends server side at `setup/finish` or at its expiry). */
+  end(): void;
+  /** Read the setup state again (after `setup/finish`, the portal switches to the ready platform). */
+  refresh(): Promise<void>;
+}
+
+/** What the platform says about app registration by developers (`GET /system/portal/settings` `developer`). */
+export interface DeveloperPolicy {
+  /** `curated`: the operator registers every app; `delegated`: accounts may register apps. */
+  registration: "curated" | "delegated";
+  /** Who may register when delegated (`anyAccount`, `validatedPublishers`), as the core sends it. */
+  whoMayRegister: string | null;
 }
 
 export interface PortalModuleContext {
@@ -117,5 +203,9 @@ export interface PortalModuleContext {
   context: PortalContext | null;
   /** True when the operator locked a capability the module requires to `readonly`: disable forms. */
   readOnly: boolean;
+  /** Setup steps: the setup session. Null in every other module. */
+  setup: SetupSessionState | null;
+  /** The platform's app-registration policy, or null when the core does not publish one (treat as `curated`). */
+  developer: DeveloperPolicy | null;
   api: ModuleApi;
 }

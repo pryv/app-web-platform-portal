@@ -1,0 +1,13 @@
+{
+  "title": "Apps and publishers",
+  "nav": {
+    "apps": "Apps",
+    "publishers": "Publishers"
+  },
+  "afterSetup": {
+    "apps": {
+      "label": "Apps",
+      "hint": "OAuth clients, their review, and app publishers."
+    }
+  }
+}

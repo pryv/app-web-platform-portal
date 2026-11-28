@@ -29,7 +29,8 @@
     "mfaSubmit": "Verify",
     "openAdmin": "Continue to the administration as {{username}}",
     "noRole": "The account {{username}} holds no administrator role on this platform.",
-    "noRoleHint": "If you were given an administrator code, sign in with the account that should receive the role and enter the code once the administrator code page is available.",
+    "noRoleHint": "If you were given an administrator code, enter it while signed in with the account that should receive the role.",
+    "enterCode": "Enter an administrator code",
     "adminMfaRequired": "Administrators sign in with their second factor on this platform. Set up a second factor for {{username}}, sign out, then sign in again with it.",
     "idle": "You were signed out after a period of inactivity.",
     "sessionEnded": "Your session ended. Sign in again."
@@ -44,7 +45,8 @@
     "setup": "This page is not available while the platform's setup is in this state.",
     "signed-out": "Sign in to use this page.",
     "capability": "This core does not offer this feature.",
-    "permission": "Your roles do not give you access to this page on this core, or this core's local policy denies it.",
+    "permission": "Your roles do not give you access to this page on this core.",
+    "local-policy": "This core's local policy denies this to your roles: it needs a grant made on this core.",
     "hidden": "The operator turned this feature off on this core.",
     "disabled": "This page is switched off on this platform.",
     "readOnly": "The operator manages this feature elsewhere: it is read-only here.",
@@ -55,7 +57,79 @@
     "pendingNotice": "This platform is not set up yet.",
     "openSetup": "Open the setup",
     "builtIn": "Use the platform's built-in setup page with the setup code from the boot log:",
-    "noSteps": "This portal version has no setup step yet."
+    "noSteps": "This portal version has no setup step yet.",
+    "done": "This platform is set up.",
+    "sessionOpen": "The setup code was accepted: follow the steps below.",
+    "code": "Setup code",
+    "codeHint": "Printed in the boot log of the core, and written in its setup code file.",
+    "codeSubmit": "Start the setup",
+    "codeUnknown": "This setup code is unknown or expired.",
+    "codeTooMany": "Too many attempts on this core: wait, then try again (the code stays valid)."
+  },
+  "claim": {
+    "title": "Enter an administrator code",
+    "intro": "An owner of the platform gave you a code for a role. It is redeemed for the account {{username}}.",
+    "code": "Administrator code",
+    "codeHint": "Valid once, for a limited time.",
+    "submit": "Redeem the code",
+    "done": "The code was redeemed. Your roles:",
+    "grant": "{{role}} at scope {{scope}}",
+    "continue": "Continue to the administration",
+    "unknown": "This code is unknown, expired or already used.",
+    "tooMany": "Too many attempts for this account: try again later.",
+    "mfaRequired": "Administrators sign in with their second factor on this platform: sign out, then sign in again with it."
+  },
+  "myRoles": {
+    "title": "My roles",
+    "intro": "Your administrator grants, and what they give on core {{core}}.",
+    "grants": "Grants",
+    "noGrant": "No active grant.",
+    "orphan": "names nothing this platform knows: gives nothing",
+    "never": "never",
+    "col": {
+      "role": "Role",
+      "scope": "Scope",
+      "via": "Given by",
+      "expires": "Expires"
+    },
+    "here": "On this core",
+    "nothingHere": "Your grants give nothing on this core.",
+    "denied": "Not given on this core",
+    "reason": {
+      "scope": "{{permission}}: the scope of your grant does not reach it here",
+      "local-policy": "{{permission}}: this core's local policy needs a grant made on this core"
+    },
+    "policyLocalOnly": "This core accepts only the grants made in its own configuration. Your local roles here: {{roles}}.",
+    "policyRequireLocal": "This core requires a grant made on this core for: {{permissions}}. Your local roles here: {{roles}}.",
+    "session": "Session",
+    "sessionExpires": "Your admin session ends at {{at}} unless you stay active.",
+    "stepUpFresh": "Your second factor is recent: sensitive acts are allowed.",
+    "stepUpStale": "Sensitive acts will ask you to confirm your sign-in.",
+    "stepUpNow": "Confirm my sign-in now",
+    "enterCode": "Enter an administrator code"
+  },
+  "stepUp": {
+    "title": "Confirm your sign-in",
+    "intro": "This act needs a recent sign-in. Enter the password of {{username}} (and then your second-factor code, if you have one).",
+    "submit": "Confirm"
+  },
+  "afterSetup": {
+    "title": "After setup: what to review next",
+    "intro": "The platform is ready. These pages hold what a new owner usually reviews first.",
+    "empty": "Nothing to review with your current roles on this core."
+  },
+  "kit": {
+    "cancel": "Cancel",
+    "confirm": "Confirm",
+    "empty": "Nothing to show.",
+    "typeToConfirm": "Type {{text}} to confirm",
+    "coreUnavailable": "unavailable",
+    "placeholder": "This page is not available in this portal version yet."
+  },
+  "fanOut": {
+    "notHere": "Your roles do not reach this core, or it needs a grant made on this core.",
+    "unavailable": "This core is not available.",
+    "error": "This core could not be read: {{message}}"
   },
   "home": {
     "adminTitle": "Administration",

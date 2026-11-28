@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
-import type { CoreRef, ModuleApi, PortalContext, PortalModule, SetupState } from "../contract";
-import type { CorePortalSettings } from "./api/types";
+import type { CoreRef, ModuleApi, PortalContext, PortalModule, SetupSessionState, SetupState } from "../contract";
+import type { AdminSessionInfo, CorePortalSettings, RoleGrantView } from "./api/types";
 import type { LocalSettings } from "./localSettings";
 import type { SessionState } from "./session";
 
@@ -9,6 +9,22 @@ export type BootState =
   | { status: "unreachable"; message: string }
   | { status: "unsupported"; contract: number }
   | { status: "ready"; setup: SetupState; settings: CorePortalSettings };
+
+/**
+ * A step-up the shell is asking for: a core refused an act until the
+ * administrator proves a recent sign-in. The dialog signs in again with the
+ * password (and the second factor when the account has one).
+ */
+export interface StepUpPrompt {
+  username: string;
+  /** The second factor is asked for (after the password). */
+  mfa: boolean;
+  /** Last refusal, to show in the dialog. */
+  error: string | null;
+  submitPassword(password: string): Promise<void>;
+  submitCode(code: string): Promise<void>;
+  cancel(): void;
+}
 
 export interface ShellValue {
   boot: BootState;
@@ -29,6 +45,16 @@ export interface ShellValue {
   openAdmin(): Promise<void>;
   signOut(reason?: string | null): void;
   selectCore(coreId: string): void;
+  /** Redeem an administrator code for the signed-in account, then open (or refresh) the admin session. */
+  claim(code: string): Promise<RoleGrantView[]>;
+  /** The admin session's grants and what they give on the current core. */
+  loadSessionInfo(): Promise<AdminSessionInfo>;
+  /** Ask for a recent second factor now (silently when the last sign-in is recent enough). */
+  requestStepUp(): Promise<void>;
+  /** The step-up the shell is asking for, or null. */
+  stepUp: StepUpPrompt | null;
+  /** The setup session, for the setup steps. */
+  setup: SetupSessionState;
   moduleApi: ModuleApi;
 }
 

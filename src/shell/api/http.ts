@@ -5,12 +5,24 @@ import {
   defaultPortalSettings,
   type AccountSession,
   type AdminSession,
+  type AdminSessionInfo,
   type CorePortalSettings,
   type LoginResult,
   type PortalApi,
+  type RoleGrantView,
+  type SetupSession,
   type SetupStatus,
 } from "./types";
-import { parseAdminSession, parseCores, parsePortalContext, parseRenewal, parseSetupStatus } from "./wire";
+import {
+  parseAdminSession,
+  parseClaim,
+  parseCores,
+  parsePortalContext,
+  parseRenewal,
+  parseSessionInfo,
+  parseSetupSession,
+  parseSetupStatus,
+} from "./wire";
 
 /** The app id this portal signs in with (`auth.trustedApps` must accept it for the portal's origin). */
 export const PORTAL_APP_ID = "pryv-platform-portal";
@@ -78,16 +90,64 @@ export class HttpPortalApi implements PortalApi {
   }
 
   async openAdminSession(account: AccountSession): Promise<AdminSession> {
+    return await this.onHomeCore(account, (homeCoreUrl) => this.createAdminSession(account, homeCoreUrl));
+  }
+
+  async claimRole(account: AccountSession, code: string): Promise<{ grants: RoleGrantView[] }> {
+    return await this.onHomeCore(account, async (homeCoreUrl) =>
+      parseClaim(
+        await this.json<unknown>(homeCoreUrl + "system/admin/roles/claim", {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: account.token },
+          body: JSON.stringify({ username: account.username, code }),
+        }),
+      ),
+    );
+  }
+
+  async sessionInfo(session: AdminSession, core: CoreRef): Promise<AdminSessionInfo> {
+    return parseSessionInfo(await this.adminCall<unknown>(session, core, "admin/session"));
+  }
+
+  async openSetupSession(code: string): Promise<SetupSession> {
+    return parseSetupSession(
+      await this.json<unknown>(this.apiRoot + "system/setup/session", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code }),
+      }),
+    );
+  }
+
+  setupCall<T>(setup: SetupSession, path: string, init: RequestInit = {}): Promise<T> {
+    return this.json<T>(resolveUnder(this.apiRoot + "system/", path), {
+      ...init,
+      headers: { ...headersOf(init), authorization: `SetupSession ${setup.token}` },
+    });
+  }
+
+  setupFirstAdmin<T>(setup: SetupSession, account: AccountSession): Promise<T> {
+    return this.setupCall<T>(setup, "setup/first-admin", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: account.username, personalToken: account.token }),
+    });
+  }
+
+  /**
+   * Runs `fn` on the account's home core. A core that hosts another account
+   * set names the home core (`invalid-operation`, data `{ homeCoreUrl }`):
+   * one retry there, same scheme, platform hosts only.
+   */
+  private async onHomeCore<T>(account: AccountSession, fn: (homeCoreUrl: string) => Promise<T>): Promise<T> {
     const { api } = await this.loadServiceInfo();
     const first = homeCoreRoot(api, account.apiEndpoint, this.apiRoot);
     try {
-      return await this.createAdminSession(account, first);
+      return await fn(first);
     } catch (err) {
-      // The core that answered hosts another account set: it names the
-      // account's home core (`invalid-operation`, data `{ homeCoreUrl }`). One retry there.
       const other = homeCoreRedirect(err, first);
       if (other == null || !isPlatformUrl(other, this.apiRoot)) throw err;
-      return await this.createAdminSession(account, other);
+      return await fn(other);
     }
   }
 

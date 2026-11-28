@@ -4,6 +4,7 @@ import { brand, Logo } from "../../brand";
 import type { SpaceId } from "../../contract";
 import { useShell } from "../shellContext";
 import { useNav, useSpace } from "./hooks";
+import StepUpDialog from "./StepUp";
 
 const SPACE_HOME: Record<SpaceId, string> = { admin: "/", developer: "/developer" };
 
@@ -58,9 +59,15 @@ export default function Layout() {
           )}
           {account && (
             <>
-              <span className="text-sm text-muted" data-testid="signed-in-as">
-                {account.username}
-              </span>
+              {space === "admin" && shell.session.status === "admin" ? (
+                <NavLink to="/my-roles" className="text-sm text-muted hover:text-ink" data-testid="signed-in-as" title={t("myRoles.title")}>
+                  {account.username}
+                </NavLink>
+              ) : (
+                <span className="text-sm text-muted" data-testid="signed-in-as">
+                  {account.username}
+                </span>
+              )}
               <button type="button" onClick={() => shell.signOut()} className="rounded border border-divider px-2 py-1 text-sm">
                 {t("common.signOut")}
               </button>
@@ -91,6 +98,7 @@ export default function Layout() {
           <Outlet />
         </main>
       </div>
+      <StepUpDialog />
     </div>
   );
 }

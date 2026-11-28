@@ -1,0 +1,26 @@
+import { defineModule } from "../../contract";
+import en from "./locales/en.json";
+import ConfigPage from "./ConfigPage";
+
+/**
+ * Admin space: Platform configuration held in the platform store: editor from the list route, lock icons (`context.lockdownKeys`), restart-needed list, `ifRev`.
+ * Stub: the routes and requirements are final, the pages are placeholders.
+ */
+const config = defineModule({
+  id: "config",
+  space: "admin",
+  nav: [
+    { label: "config:nav", path: "config", order: 60 },
+  ],
+  routes: [
+    { path: "config", element: <ConfigPage /> },
+  ],
+  requires: { capabilities: ["config"], permissions: ["config:read"] },
+  afterSetup: [
+    { label: "config:afterSetup.identity.label", hint: "config:afterSetup.identity.hint", path: "config?section=identity", order: 10 },
+    { label: "config:afterSetup.registration.label", hint: "config:afterSetup.registration.hint", path: "config?section=registration", order: 20 },
+    { label: "config:afterSetup.accountPolicy.label", hint: "config:afterSetup.accountPolicy.hint", path: "config?section=account-policy", order: 40 },
+  ],
+  locales: { en },
+});
+export default config;

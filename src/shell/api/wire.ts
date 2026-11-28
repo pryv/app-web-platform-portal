@@ -1,6 +1,6 @@
-import type { CoreRef, LockdownState, PortalContext } from "../../contract";
+import type { CoreRef, DeniedPermission, LocalPolicyView, LockdownState, PortalContext } from "../../contract";
 import { withSlash } from "../platform";
-import { ApiError, type AdminSession, type SetupStatus } from "./types";
+import { ApiError, type AdminSession, type AdminSessionInfo, type RoleGrantView, type SetupSession, type SetupStatus } from "./types";
 
 /**
  * Narrowing of the server's answers (README "Server contract") into the
@@ -85,22 +85,48 @@ export function parseCores(body: unknown): CoreRef[] {
 
 const LOCKDOWN_STATES: readonly string[] = ["readonly", "hidden"];
 
+function sub(raw: unknown): Json {
+  return typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Json) : {};
+}
+
+/** `[{ permission, reason }]`; entries of another form are dropped. */
+function parseDenied(raw: unknown): DeniedPermission[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((d) => {
+    const e = sub(d);
+    const permission = str(e.permission);
+    return permission != null && (e.reason === "scope" || e.reason === "local-policy") ? [{ permission, reason: e.reason }] : [];
+  });
+}
+
+/** `{ acceptReplicatedGrants, requireLocalScope, localRoles }`, or null when absent (the default policy). */
+function parseLocalPolicy(raw: unknown): LocalPolicyView | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const p = raw as Json;
+  return {
+    acceptReplicatedGrants: p.acceptReplicatedGrants !== false,
+    requireLocalScope: strings(p.requireLocalScope),
+    localRoles: strings(p.localRoles),
+  };
+}
+
 /**
  * `GET /system/admin/portal/context`: `{ portalContext: { core: { id, url },
- * setup: { state }, subject: { kind, userId, permissions }, capabilities,
- * portal, adminSession } }`, mapped to the module contract's `PortalContext`.
- * `core` is the core the call went to (its hosting comes from the core list).
+ * setup: { state }, subject: { kind, userId, permissions, denied },
+ * capabilities, portal, adminSession, lockdown?: { capabilities: { <name>:
+ * state }, platformConfig: { readonly: [keys] } }, localPolicy? } }`, mapped
+ * to the module contract's `PortalContext`. `core` is the core the call went
+ * to (its hosting comes from the core list).
  */
 export function parsePortalContext(body: unknown, core: CoreRef): PortalContext {
   const ctx = object(object(body, "portal context").portalContext, "portal context");
-  const ctxCore = typeof ctx.core === "object" && ctx.core !== null ? (ctx.core as Json) : {};
-  const setup = typeof ctx.setup === "object" && ctx.setup !== null ? (ctx.setup as Json) : {};
-  const subject = typeof ctx.subject === "object" && ctx.subject !== null ? (ctx.subject as Json) : {};
+  const ctxCore = sub(ctx.core);
+  const setup = sub(ctx.setup);
+  const subject = sub(ctx.subject);
+  const lockdownRaw = sub(ctx.lockdown);
   const lockdown: Record<string, LockdownState> = {};
-  if (typeof ctx.lockdown === "object" && ctx.lockdown !== null) {
-    for (const [name, state] of Object.entries(ctx.lockdown as Json)) {
-      if (typeof state === "string" && LOCKDOWN_STATES.includes(state)) lockdown[name] = state as LockdownState;
-    }
+  for (const [name, state] of Object.entries(sub(lockdownRaw.capabilities))) {
+    if (typeof state === "string" && LOCKDOWN_STATES.includes(state)) lockdown[name] = state as LockdownState;
   }
   return {
     coreId: str(ctxCore.id) ?? core.id,
@@ -108,6 +134,68 @@ export function parsePortalContext(body: unknown, core: CoreRef): PortalContext 
     setup: setup.state === "pending" ? "pending" : "ready",
     capabilities: strings(ctx.capabilities),
     lockdown,
+    lockdownKeys: strings(sub(lockdownRaw.platformConfig).readonly),
     permissions: strings(subject.permissions),
+    denied: parseDenied(subject.denied),
+    localPolicy: parseLocalPolicy(ctx.localPolicy),
   };
+}
+
+function parseGrants(raw: unknown): RoleGrantView[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((g) => {
+    const e = sub(g);
+    const role = str(e.role);
+    const scope = str(e.scope);
+    if (role == null || scope == null) return [];
+    return [
+      {
+        role,
+        scope,
+        grantedAt: num(e.grantedAt),
+        grantedBy: str(e.grantedBy),
+        via: str(e.via),
+        expiresAt: num(e.expiresAt),
+        scopeState: str(e.scopeState),
+      },
+    ];
+  });
+}
+
+/**
+ * `GET /system/admin/session`: `{ adminSession: { userId, homeCore, mfaAt,
+ * createdAt, expiresAt, stepUpFresh, permissions, denied, grants: [{ role,
+ * scope, grantedAt, grantedBy, via, expiresAt?, scopeState }], localPolicy? } }`.
+ */
+export function parseSessionInfo(body: unknown): AdminSessionInfo {
+  const s = object(object(body, "admin session").adminSession, "admin session");
+  const userId = str(s.userId);
+  const expiresAt = num(s.expiresAt);
+  if (userId == null || expiresAt == null) throw new ApiError(0, "invalid-answer", "admin session: userId or expiresAt missing");
+  return {
+    userId,
+    homeCore: str(s.homeCore) ?? "",
+    mfaAt: num(s.mfaAt),
+    createdAt: num(s.createdAt),
+    expiresAt,
+    stepUpFresh: s.stepUpFresh === true,
+    permissions: strings(s.permissions),
+    denied: parseDenied(s.denied),
+    grants: parseGrants(s.grants),
+    localPolicy: parseLocalPolicy(s.localPolicy),
+  };
+}
+
+/** `POST /system/admin/roles/claim`: `{ role: { userId, grants, updatedAt } }`. */
+export function parseClaim(body: unknown): { grants: RoleGrantView[] } {
+  const role = object(object(body, "claimed role").role, "claimed role");
+  return { grants: parseGrants(role.grants) };
+}
+
+/** `POST /system/setup/session`: `{ setupSession: { token, expiresAt } }`. */
+export function parseSetupSession(body: unknown): SetupSession {
+  const s = object(object(body, "setup session").setupSession, "setup session");
+  const token = str(s.token);
+  if (token == null) throw new ApiError(0, "invalid-answer", "setup session: no token");
+  return { token, expiresAt: num(s.expiresAt) };
 }

@@ -1,0 +1,21 @@
+import { defineModule } from "../../contract";
+import en from "./locales/en.json";
+import ExtIdNsPage from "./ExtIdNsPage";
+
+/**
+ * Admin space: Namespaces of external ids: list, read, write, delete.
+ * Stub: the routes and requirements are final, the pages are placeholders.
+ */
+const extIdNs = defineModule({
+  id: "ext-id-ns",
+  space: "admin",
+  nav: [
+    { label: "ext-id-ns:nav", path: "ext-id-ns", order: 100 },
+  ],
+  routes: [
+    { path: "ext-id-ns", element: <ExtIdNsPage /> },
+  ],
+  requires: { capabilities: ["extId"], permissions: ["extId:read"] },
+  locales: { en },
+});
+export default extIdNs;

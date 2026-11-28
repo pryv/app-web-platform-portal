@@ -6,6 +6,7 @@ export type GateReason =
   | "signed-out"
   | "capability"
   | "permission"
+  | "local-policy"
   | "hidden";
 
 export interface GateResult {
@@ -44,14 +45,21 @@ export function evaluateGate(module: PortalModule, input: GateInput): GateResult
   if (!input.spaceEnabled) return closed("space-disabled");
   if ((module.requires.setup ?? "ready") !== input.setup) return closed("setup");
   if (module.space === "developer") return OPEN;
+  // Setup steps run with the setup session, before any administrator exists:
+  // there is no portal context to gate them on (the registry refuses
+  // requirements on them).
+  if (module.requires.setup === "pending") return OPEN;
   const ctx = input.context;
   if (ctx == null) return closed("signed-out");
 
   const required = module.requires.capabilities ?? [];
+  const missing = (module.requires.permissions ?? []).filter((p) => !ctx.permissions.includes(p));
   let gated: GateReason | null = null;
-  if (required.some((c) => !ctx.capabilities.includes(c))) gated = "capability";
-  else if ((module.requires.permissions ?? []).some((p) => !ctx.permissions.includes(p))) gated = "permission";
-  else if (required.some((c) => ctx.lockdown[c] === "hidden")) gated = "hidden";
+  // A capability locked `hidden` is also left out of `capabilities`: say why.
+  if (required.some((c) => ctx.lockdown[c] === "hidden")) gated = "hidden";
+  else if (required.some((c) => !ctx.capabilities.includes(c))) gated = "capability";
+  else if (missing.some((p) => ctx.denied.some((d) => d.permission === p && d.reason === "local-policy"))) gated = "local-policy";
+  else if (missing.length > 0) gated = "permission";
   const readOnly = required.some((c) => ctx.lockdown[c] === "readonly");
 
   if (gated == null) return { ...OPEN, readOnly };

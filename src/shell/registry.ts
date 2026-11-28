@@ -4,8 +4,12 @@ import type { CorePortalSettings } from "./api/types";
 /** Where a space's routes start, relative to the portal's base path. */
 export const SPACE_ROOTS: Record<SpaceId, string> = { admin: "", developer: "developer" };
 
-/** Paths the shell itself owns (relative to the base path). */
-export const SHELL_PATHS = ["", "setup", "developer"] as const;
+/**
+ * Paths the shell itself owns (relative to the base path): the admin home,
+ * the setup frame, the developer home, "enter an administrator code",
+ * "my roles" and the "after setup" checklist.
+ */
+export const SHELL_PATHS = ["", "setup", "developer", "claim", "my-roles", "after-setup"] as const;
 
 const ID_PATTERN = /^[a-z][a-z0-9-]*$/;
 const PATH_PATTERN = /^[a-z0-9-]+(\/[a-z0-9-]+)*$/;
@@ -55,6 +59,17 @@ export function validateModules(modules: readonly PortalModule[]): string[] {
     }
     if (m.wizardStep && m.requires.setup !== "pending") {
       problems.push(`${m.id}: a setup step must declare requires.setup "pending"`);
+    }
+    if (m.space === "admin" && m.requires.setup === "pending" && (m.requires.permissions?.length || m.requires.capabilities?.length)) {
+      // No administrator exists yet: the setup session holds every permission, and there is no portal context.
+      problems.push(`${m.id}: a setup step cannot require permissions or capabilities`);
+    }
+    if (m.requires.setup !== "pending" && m.routes.some((r) => r.signIn != null)) {
+      problems.push(`${m.id}: signIn on a route is for setup steps only (every other page needs a signed-in account)`);
+    }
+    for (const a of m.afterSetup ?? []) {
+      if (m.space !== "admin" || m.requires.setup === "pending") problems.push(`${m.id}: only admin modules of a ready platform add after-setup entries`);
+      else if (!own.has(a.path.split("?")[0])) problems.push(`${m.id}: after-setup entry "${a.label}" points to "${a.path}", not one of its routes`);
     }
   }
   return problems;

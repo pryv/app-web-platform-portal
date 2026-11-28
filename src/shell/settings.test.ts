@@ -8,8 +8,22 @@ describe("[CSET] core portal settings", () => {
       contract: 1,
       spaces: ["admin"],
       modules: { disabled: ["x"], order: [] },
+      developer: null,
     });
     expect(parseCoreSettings({ contract: 1 }).spaces).toEqual(["admin", "developer"]);
+  });
+
+  it("[CSET3] the developer policy: curated or delegated, anything else is absent", () => {
+    expect(parseCoreSettings({ contract: 1, developer: { registration: "delegated", whoMayRegister: "anyAccount" } }).developer).toEqual({
+      registration: "delegated",
+      whoMayRegister: "anyAccount",
+    });
+    expect(parseCoreSettings({ contract: 1, developer: { registration: "curated" } }).developer).toEqual({
+      registration: "curated",
+      whoMayRegister: null,
+    });
+    expect(parseCoreSettings({ contract: 1, developer: { registration: "open" } }).developer).toBeNull();
+    expect(parseCoreSettings({ contract: 1, developer: "delegated" }).developer).toBeNull();
   });
 
   it("[CSET2] an unknown or missing contract is refused", () => {

@@ -1,9 +1,14 @@
 /**
  * Public entry of the module contract: what a module (here, in a fork, or
  * embedded in another Pryv web app) imports. Keep it small and stable.
+ * Module mocks import `defineMock` from `./mock` (development and tests only).
  */
 export type {
+  AfterSetupEntry,
   CoreRef,
+  DeniedPermission,
+  DeveloperPolicy,
+  LocalPolicyView,
   LockdownState,
   ModuleApi,
   ModuleNavEntry,
@@ -12,8 +17,29 @@ export type {
   PortalContext,
   PortalModule,
   PortalModuleContext,
+  SetupSessionState,
   SetupState,
   SpaceId,
 } from "./types";
 export { defineModule } from "./types";
 export { ModuleContext, usePortal } from "./context";
+export { ApiError } from "./errors";
+export { serverNames } from "./names";
+export {
+  Button,
+  ConfirmDialog,
+  CoreSection,
+  FormField,
+  Modal,
+  ModulePlaceholder,
+  Notice,
+  Select,
+  Table,
+  TextArea,
+  TextInput,
+} from "./ui";
+export type { Column, ConfirmOptions } from "./ui";
+export { useConfirm } from "./useConfirm";
+export { FanOut } from "./fanOut";
+export { useFanOut } from "./useFanOut";
+export type { FanOutResult } from "./useFanOut";
