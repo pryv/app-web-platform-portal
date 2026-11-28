@@ -9,6 +9,7 @@ configure({ asyncUtilTimeout: 10000 });
 
 afterEach(() => {
   cleanup();
-  sessionStorage.clear();
-  localStorage.clear();
+  // Absent in tests that run in the node environment (serving tests).
+  if (typeof sessionStorage !== "undefined") sessionStorage.clear();
+  if (typeof localStorage !== "undefined") localStorage.clear();
 });
