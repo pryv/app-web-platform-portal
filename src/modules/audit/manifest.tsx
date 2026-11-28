@@ -1,10 +1,10 @@
 import { defineModule } from "../../contract";
-import en from "./locales/en.json";
 import AuditPage from "./AuditPage";
+import en from "./locales/en.json";
 
 /**
- * Admin space: The platform trail of administration acts, per core.
- * Stub: the routes and requirements are final, the pages are placeholders.
+ * Admin space: the platform trail of administration acts, one section per
+ * core, with filters (time, act, by, on, account name) and pages.
  */
 const audit = defineModule({
   id: "audit",

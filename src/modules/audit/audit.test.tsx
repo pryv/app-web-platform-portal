@@ -1,0 +1,93 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it } from "vitest";
+import { MODULES } from "../../modules";
+import App from "../../shell/App";
+import { MockPortalApi, type MockScenario } from "../../shell/api/mock";
+import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
+import { ShellProvider } from "../../shell/ShellProvider";
+
+function renderShell(scenario: Partial<MockScenario> = {}) {
+  const api = new MockPortalApi({ mfa: [], ...scenario });
+  render(
+    <MemoryRouter initialEntries={["/audit"]}>
+      <ShellProvider api={api} apiRoot="https://reg.mock.test/" local={DEFAULT_LOCAL_SETTINGS} modules={MODULES}>
+        <App modules={MODULES} />
+      </ShellProvider>
+    </MemoryRouter>,
+  );
+  return api;
+}
+
+async function signIn(username = "owner") {
+  fireEvent.change(await screen.findByLabelText("Username"), { target: { value: username } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+}
+
+const region = (name: string) => screen.findByRole("region", { name });
+
+describe("[AUDT] administration trail module", () => {
+  it("[AUDT1] one trail per core, most recent first, with pages", async () => {
+    const api = renderShell();
+    await signIn();
+    const a = await region("core-a");
+    await waitFor(() => expect(within(a).getAllByRole("row")).toHaveLength(51));
+    expect(within(a).getAllByText("id-owner (owner @ platform)").length).toBeGreaterThan(0);
+    expect(within(a).getAllByText(/refused \(forbidden\)/).length).toBeGreaterThan(0);
+    const b = await region("core-b");
+    await waitFor(() => expect(within(b).getAllByRole("row")).toHaveLength(4));
+    expect((within(b).getByRole("button", { name: "Older records" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(a).getByRole("button", { name: "Older records" }));
+    await waitFor(() => expect(api.calls).toContain("admin core-a admin/audit?limit=50&skip=50"));
+    await waitFor(() => expect(within(a).getAllByRole("row")).toHaveLength(51));
+  });
+
+  it("[AUDT2] search by account name: only for an administrator who may read accounts", async () => {
+    renderShell({ permissions: { owner: { "core-a": ["cores:read", "audit:read"], "core-b": ["audit:read"] } } });
+    await signIn();
+    await region("core-a");
+    expect(screen.queryByLabelText(/On the account named/)).toBeNull();
+    expect(screen.getByLabelText(/^By/)).toBeTruthy();
+  });
+
+  it("[AUDT3] a stopped scan is continued earlier, without showing a record twice", async () => {
+    const api = renderShell();
+    await signIn();
+    await region("core-a");
+    fireEvent.change(screen.getByLabelText(/On the account named/), { target: { value: "Dave" } });
+    fireEvent.change(screen.getByLabelText("Records per page"), { target: { value: "25" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    const a = await region("core-a");
+    expect(await within(a).findByText(/The search stopped before the page was full/)).toBeTruthy();
+    expect(within(a).getAllByRole("row")).toHaveLength(3);
+    expect(api.calls).toContain("admin core-a admin/audit?limit=25&skip=0&targetUsername=dave");
+    fireEvent.click(within(a).getByRole("button", { name: "Continue earlier" }));
+    await waitFor(() => expect(api.calls).toContain(`admin core-a admin/audit?limit=25&skip=0&toTime=${1_700_000_000 - 39 * 60}&targetUsername=dave`));
+    await waitFor(() => expect(within(a).getAllByRole("row")).toHaveLength(2));
+    expect(await within(await region("core-b")).findByText("No record matches.")).toBeTruthy();
+  });
+
+  it("[AUDT4] filters by act and by who acted reach every core", async () => {
+    const api = renderShell();
+    await signIn();
+    await region("core-a");
+    fireEvent.change(screen.getByLabelText(/^Act/), { target: { value: "system.roles.set" } });
+    fireEvent.change(screen.getByLabelText(/^By/), { target: { value: "admin-key" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() =>
+      expect(api.calls).toEqual(
+        expect.arrayContaining([
+          "admin core-a admin/audit?limit=50&skip=0&methodId=system.roles.set&subject=admin-key",
+          "admin core-b admin/audit?limit=50&skip=0&methodId=system.roles.set&subject=admin-key",
+        ]),
+      ),
+    );
+  });
+
+  it("[AUDT5] a core the roles do not reach says so", async () => {
+    renderShell({ permissions: { owner: { "core-a": ["cores:read", "audit:read"], "core-b": [] } } });
+    await signIn();
+    expect(await within(await region("core-b")).findByText(/Your roles do not reach this core/)).toBeTruthy();
+  });
+});

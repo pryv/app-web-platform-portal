@@ -1,4 +1,40 @@
 {
   "title": "Administration trail",
-  "nav": "Administration trail"
+  "nav": "Administration trail",
+  "intro": "The administration acts recorded by each core (each core keeps its own trail), most recent first.",
+  "loading": "Loading...",
+  "unavailable": "This core is not available.",
+  "notHere": "Your roles do not reach this core, or it needs a grant made on this core.",
+  "empty": "No record matches.",
+  "scanLimit": "The search stopped before the page was full: continue to search earlier records.",
+  "tooDeep": "To read further back, set the \"To\" time of the filters.",
+  "newer": "Newer records",
+  "older": "Older records",
+  "continue": "Continue earlier",
+  "refused": "refused ({{id}})",
+  "done": "done",
+  "show": "Show",
+  "col": {
+    "time": "Time",
+    "method": "Act",
+    "subject": "By",
+    "target": "On",
+    "outcome": "Outcome",
+    "details": "Details"
+  },
+  "filters": {
+    "title": "Filters",
+    "from": "From",
+    "to": "To",
+    "methodId": "Act",
+    "methodIdHint": "A method id, for example system.roles.set.",
+    "subject": "By",
+    "subjectHint": "An administrator's account id, admin-key, setup or cli.",
+    "target": "On",
+    "targetHint": "A value the act names: an account id, a core id, a client id...",
+    "targetUsername": "On the account named",
+    "targetUsernameHint": "Matched by a keyed hash on each core; the name is not kept.",
+    "limit": "Records per page",
+    "apply": "Apply"
+  }
 }
