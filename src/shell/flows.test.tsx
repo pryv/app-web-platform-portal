@@ -7,6 +7,7 @@ import { defineMock, type ModuleMock } from "../contract/mock";
 import { MODULES } from "../modules";
 import App from "./App";
 import { MOCK_CLAIM_CODE, MOCK_MFA_CODE, MOCK_SETUP_CODE, MockPortalApi, type MockScenario } from "./api/mock";
+import type { AccountSession, AdminSession, LoginResult } from "./api/types";
 import { DEFAULT_LOCAL_SETTINGS } from "./localSettings";
 import { ShellProvider } from "./ShellProvider";
 
@@ -15,8 +16,9 @@ function renderShell(opts: {
   scenario?: Partial<MockScenario>;
   modules?: readonly PortalModule[];
   mocks?: ReadonlyArray<readonly [string, ModuleMock]>;
+  api?: MockPortalApi;
 }) {
-  const api = new MockPortalApi(opts.scenario, { mocks: opts.mocks });
+  const api = opts.api ?? new MockPortalApi(opts.scenario, { mocks: opts.mocks });
   const modules = opts.modules ?? MODULES;
   render(
     <MemoryRouter initialEntries={[opts.path ?? "/"]}>
@@ -73,7 +75,101 @@ const probeMock: [string, ModuleMock] = [
   }),
 ];
 
+/** The mock API, recording the personal tokens it issues and ends; a step-up can be made to fail once. */
+class TokenLedger extends MockPortalApi {
+  readonly issued: string[] = [];
+  readonly ended: string[] = [];
+  failNextStepUp = false;
+
+  override async login(username: string, password: string): Promise<LoginResult> {
+    const result = await super.login(username, password);
+    if (result.kind === "signed-in") this.issued.push(result.account.token);
+    return result;
+  }
+
+  override async logout(account: AccountSession): Promise<void> {
+    this.ended.push(account.token);
+    await super.logout(account);
+  }
+
+  override async renewAdminSession(account: AccountSession, session: AdminSession, opts: { stepUp?: boolean } = {}): Promise<AdminSession> {
+    if (opts.stepUp === true && this.failNextStepUp) {
+      this.failNextStepUp = false;
+      throw new ApiError(500, "unexpected-error", "step-up failed for the test");
+    }
+    return await super.renewAdminSession(account, session, opts);
+  }
+}
+
 describe("[FLOW] shell flows against the mock API", () => {
+  it("[FLOW9] step-up after a new sign-in: the replaced personal token is ended, and so is a new one whose step-up failed", async () => {
+    const api = new TokenLedger({ mfa: [] }, { mocks: [probeMock] });
+    renderShell({ path: "/probe", modules: [callProbe("admin/x-probe/delete", { method: "POST" })], api });
+    await signIn("owner");
+    await screen.findByRole("button", { name: "Run" });
+    const first = api.issued[0];
+    api.expireStepUp();
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    const dialog = await screen.findByRole("dialog", { name: "Confirm your sign-in" });
+    // The current sign-in is too old: its token stays (it is still the session's).
+    expect(api.ended).toEqual([]);
+    api.failNextStepUp = true;
+    fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: "any-password" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    expect(await within(dialog).findByText("step-up failed for the test")).toBeTruthy();
+    const failed = api.issued[1];
+    await waitFor(() => expect(api.ended).toEqual([failed]));
+    fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: "any-password" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(screen.getByTestId("probe-out").textContent).toBe("done true"));
+    const current = api.issued[2];
+    await waitFor(() => expect(api.ended).toEqual([failed, first]));
+    expect(api.ended).not.toContain(current);
+  });
+
+  it("[FLOW10] account and setup calls refused before any request reject, as admin calls do", async () => {
+    class Throwing extends MockPortalApi {
+      override accountCall<T>(): Promise<T> {
+        throw new Error("not a relative API path: ../x");
+      }
+      override setupCall<T>(): Promise<T> {
+        throw new Error("not a relative API path: ../x");
+      }
+    }
+    function Probe() {
+      const { api } = usePortal();
+      const [out, setOut] = useState("");
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              let thrown = false;
+              let account: Promise<unknown> = Promise.resolve();
+              try {
+                account = api.account("../x");
+              } catch {
+                thrown = true;
+              }
+              account.then(
+                () => setOut(`thrown ${String(thrown)} resolved`),
+                (e: unknown) => setOut(`thrown ${String(thrown)} rejected ${(e as Error).message}`),
+              );
+            }}
+          >
+            Call
+          </button>
+          <p data-testid="probe-out">{out}</p>
+        </>
+      );
+    }
+    const probe = defineModule({ id: "x-throw", space: "admin", routes: [{ path: "throw", element: <Probe /> }], requires: {} });
+    renderShell({ path: "/throw", modules: [probe], api: new Throwing({ mfa: [] }) });
+    await signIn("owner");
+    fireEvent.click(await screen.findByRole("button", { name: "Call" }));
+    await waitFor(() => expect(screen.getByTestId("probe-out").textContent).toBe("thrown false rejected not a relative API path: ../x"));
+  });
+
   it("[FLOW1] step-up: the refused act asks for the password and the code, then runs once", async () => {
     const api = renderShell({ path: "/probe", modules: [callProbe("admin/x-probe/delete", { method: "POST" })], mocks: [probeMock] });
     await signIn("owner", true);

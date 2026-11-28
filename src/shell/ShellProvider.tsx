@@ -25,6 +25,15 @@ function isRefusal(err: unknown): boolean {
   return err instanceof ApiError && (err.status === 404 || err.status === 403 || err.status === 401);
 }
 
+/** A call whose refusal is always a rejected promise, also when it is refused before any request (a path that is not relative). */
+function rejecting<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return call();
+  } catch (err) {
+    return Promise.reject(err);
+  }
+}
+
 /** Renew the admin session when it has less than this left, while the administrator is active. */
 const RENEW_BEFORE_MS = 5 * 60_000;
 /** At most one renewal attempt per this interval (a refused renewal leaves the session to expire). */
@@ -297,14 +306,34 @@ export function ShellProvider(props: {
 
   // --- step-up --- //
 
-  /** With a personal token whose sign-in is recent: the step-up, then the state. */
+  /**
+   * With a personal token whose sign-in is recent: the step-up, then the
+   * state. A new sign-in replaces the personal token: the one it replaces is
+   * ended (the admin session does not depend on it), and a new token whose
+   * step-up failed is ended too. No personal session is left behind.
+   */
   const stepUpWith = useCallback(
     async (acct: AccountSession) => {
       const s = sessionRef.current;
-      if (s.status !== "admin") throw new ApiError(0, "signed-out", "no admin session");
-      const renewed = await api.renewAdminSession(acct, s.admin, { stepUp: true });
-      if (acct.token === s.account.token) dispatch({ type: "admin-renewed", admin: renewed });
-      else dispatch({ type: "stepped-up", account: acct, admin: renewed });
+      const fresh = s.status !== "admin" || acct.token !== s.account.token;
+      const end = (a: AccountSession) => void api.logout(a).catch(() => {});
+      if (s.status !== "admin") {
+        if (fresh) end(acct);
+        throw new ApiError(0, "signed-out", "no admin session");
+      }
+      const renewed = await api.renewAdminSession(acct, s.admin, { stepUp: true }).catch((err: unknown) => {
+        if (fresh) end(acct);
+        throw err;
+      });
+      if (!fresh) {
+        dispatch({ type: "admin-renewed", admin: renewed });
+        return;
+      }
+      dispatch({ type: "stepped-up", account: acct, admin: renewed });
+      // Read by the timers and the next calls before the next render.
+      accountRef.current = acct;
+      sessionRef.current = { ...s, account: acct, admin: renewed };
+      end(s.account);
     },
     [api],
   );
@@ -429,11 +458,11 @@ export function ShellProvider(props: {
       },
       account: <T,>(path: string, init?: RequestInit) => {
         if (account == null) return Promise.reject(new ApiError(0, "signed-out", "not signed in"));
-        return api.accountCall<T>(account, path, init);
+        return rejecting(() => api.accountCall<T>(account, path, init));
       },
       setup: <T,>(path: string, init?: RequestInit) => {
         if (setupSession == null) return Promise.reject(new ApiError(0, "no-setup-session", "no setup session: enter the setup code first"));
-        return api.setupCall<T>(setupSession, path, init);
+        return rejecting(() => api.setupCall<T>(setupSession, path, init));
       },
       setupFirstAdmin: <T,>() => {
         if (setupSession == null) return Promise.reject(new ApiError(0, "no-setup-session", "no setup session: enter the setup code first"));
