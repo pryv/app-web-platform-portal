@@ -1,0 +1,246 @@
+import { useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useSearchParams } from "react-router-dom";
+import { ApiError, Button, Notice, Table, usePortal, type Column } from "../../contract";
+import { NS, useLoad, usePublishersReadable } from "./hooks";
+import { actStates, clientName, errorText, formatTime, holdsChanges, unapprovedChanges, type ActId } from "./logic";
+import { ActDialog, ErrorNotice, Fields, LevelBadge, Loading, type ActRequest } from "./parts";
+import { addressable, clientRoute, clientsPage, publisherPage } from "./paths";
+import type { ClientAnswer, ClientLogEntry, ClientRowView } from "./types";
+
+/** Fields shown in the summary (the others are listed under "Registration"). */
+const SUMMARY_FIELDS = new Set(["clientId", "kind", "origin", "owner", "name", "clientName", "status", "regions", "statusLog", "validation", "updatedAt"]);
+
+/** One client: what it is, who vouches for it now, its review digest and trail, and the review acts. */
+export default function ClientPage() {
+  const { t } = useTranslation(NS);
+  const [params] = useSearchParams();
+  const id = params.get("id") ?? "";
+  return (
+    <section>
+      <p className="mb-2">
+        <Link to={clientsPage()} className="text-primary underline">
+          {t("client.back")}
+        </Link>
+      </p>
+      {id === "" ? (
+        <Notice tone="warning">{t("client.noId")}</Notice>
+      ) : !addressable(id) ? (
+        <Notice tone="warning">{t("client.notAddressable")}</Notice>
+      ) : (
+        <ClientView id={id} />
+      )}
+    </section>
+  );
+}
+
+type Outcome = { tone: "success" | "warning" | "danger"; text: string };
+
+function ClientView(props: { id: string }) {
+  const { t } = useTranslation(NS);
+  const { api, context, readOnly } = usePortal();
+  const loaded = useLoad(() => api.admin<ClientAnswer>(clientRoute(props.id)), [props.id]);
+  const [request, setRequest] = useState<ActRequest | null>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const publishersReadable = usePublishersReadable();
+  const mayReview = context?.permissions.includes("oauthClients:review") === true;
+
+  if (loaded.loading) return <Loading />;
+  if (loaded.error != null) {
+    return (
+      <>
+        {outcome != null && <Notice tone={outcome.tone}>{outcome.text}</Notice>}
+        {loaded.error instanceof ApiError && loaded.error.notHere ? <Notice tone="warning">{t("client.notFound")}</Notice> : <ErrorNotice error={loaded.error} />}
+      </>
+    );
+  }
+  const answer = loaded.data as ClientAnswer;
+  const row = answer.client;
+  const states = actStates(answer);
+  // The digest of the row this page shows: what the reviewer approves.
+  const seenDigest = answer.digest;
+
+  async function act(id: ActId, reason: string | null) {
+    const body: Record<string, unknown> = id === "approve" ? { digest: seenDigest } : {};
+    if (reason != null) body.reason = reason;
+    try {
+      const done = await api.admin<ClientAnswer>(clientRoute(props.id, id), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      setOutcome(done.changed === false ? { tone: "warning", text: t("acts.unchanged") } : { tone: "success", text: t(`acts.done.${id}`) });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) setOutcome({ tone: "warning", text: t("acts.stale") });
+      else if (err instanceof ApiError && err.notHere) setOutcome({ tone: "danger", text: t("acts.outOfReach") });
+      else setOutcome({ tone: "danger", text: errorText(t, err) });
+    }
+    // Read the client again: after a refusal too (the row may have changed).
+    loaded.reload();
+  }
+
+  const ask = (id: ActId) => {
+    setOutcome(null);
+    setRequest(actRequest(t, id, answer, (reason) => act(id, reason)));
+  };
+
+  const held = unapprovedChanges(row);
+  const ownerId = row.owner?.userId;
+  return (
+    <>
+      <h1 className="mb-1 text-2xl font-medium">{clientName(row.name ?? row.clientName, row.clientId)}</h1>
+      <p className="mb-4 text-muted">
+        <code className="break-all">{row.clientId}</code>
+      </p>
+      {outcome != null && <Notice tone={outcome.tone}>{outcome.text}</Notice>}
+      {answer.inQueue && <Notice tone="warning">{t("client.inQueue")}</Notice>}
+      <Fields
+        rows={[
+          [t("col.origin"), t(`origin.${row.origin ?? "operator"}`, { defaultValue: row.origin })],
+          [t("col.kind"), row.kind ?? "-"],
+          [
+            t("col.owner"),
+            ownerId == null ? "-" : publishersReadable ? (
+              <Link to={publisherPage(ownerId)} className="text-primary underline">
+                <code>{ownerId}</code>
+              </Link>
+            ) : (
+              <code>{ownerId}</code>
+            ),
+          ],
+          [t("col.status"), t(`status.${row.status ?? "active"}`, { defaultValue: row.status })],
+          [t("col.regions"), row.regions?.length ? row.regions.join(", ") : t("regions.none")],
+          [t("col.updatedAt"), formatTime(row.updatedAt)],
+        ]}
+      />
+      <h2 className="mb-2 mt-4 text-lg font-medium">{t("client.validation")}</h2>
+      <Fields
+        rows={[
+          [t("col.level"), <LevelBadge key="level" level={answer.validation?.level} />],
+          [
+            t("client.publisher"),
+            answer.validation?.publisher == null
+              ? "-"
+              : `${answer.validation.publisher.name ?? t("client.publisherUnnamed")} (${t(answer.validation.publisher.validated ? "client.publisherValidated" : "client.publisherNotValidated")})`,
+          ],
+          [t("client.validatedAt"), formatTime(answer.validation?.validatedAt)],
+          [t("client.reviewStands"), t(answer.reviewStands ? "yes" : "no")],
+          [t("client.digest"), answer.digest != null ? <code key="digest">{answer.digest}</code> : "-"],
+        ]}
+      />
+      {held != null && (
+        <Notice tone="warning">
+          {t("client.heldChanges", { fields: held.length > 0 ? held.join(", ") : t("client.heldChangesUnknown") })}
+        </Notice>
+      )}
+      <Acts states={states} mayReview={mayReview} readOnly={readOnly} onAct={ask} />
+      <Registration row={row} />
+      <Trail log={row.statusLog ?? []} />
+      <ActDialog request={request} onClose={() => setRequest(null)} />
+    </>
+  );
+}
+
+function actRequest(t: (key: string, opts?: Record<string, unknown>) => string, id: ActId, answer: ClientAnswer, run: (reason: string | null) => Promise<void>): ActRequest {
+  const name = clientName(answer.client.name ?? answer.client.clientName, answer.client.clientId);
+  const ownerTrail = answer.client.origin === "developer" && answer.client.owner != null ? <p className="mt-2 text-sm text-muted">{t("acts.ownerSees")}</p> : null;
+  const message = (text: string, extra?: ReactNode) => (
+    <>
+      <p>{text}</p>
+      {extra}
+      {ownerTrail}
+    </>
+  );
+  switch (id) {
+    case "approve": {
+      const held = holdsChanges(answer.client);
+      return {
+        title: t("acts.approve.title", { name }),
+        message: message(
+          t(held ? "acts.approve.messageHeld" : "acts.approve.message"),
+          <p className="mt-2 text-sm">
+            {t("acts.approve.digest")} <code className="break-all">{answer.digest}</code>
+          </p>,
+        ),
+        confirmLabel: t("acts.approve.confirm"),
+        reason: "optional",
+        run,
+      };
+    }
+    case "unvalidate":
+      return { title: t("acts.unvalidate.title", { name }), message: message(t("acts.unvalidate.message")), confirmLabel: t("acts.unvalidate.confirm"), tone: "danger", reason: "required", run };
+    case "suspend":
+      return { title: t("acts.suspend.title", { name }), message: message(t("acts.suspend.message")), confirmLabel: t("acts.suspend.confirm"), tone: "danger", reason: "required", run };
+    case "resume":
+      return { title: t("acts.resume.title", { name }), message: message(t("acts.resume.message")), confirmLabel: t("acts.resume.confirm"), reason: "optional", run };
+  }
+}
+
+function Acts(props: { states: ReturnType<typeof actStates>; mayReview: boolean; readOnly: boolean; onAct: (id: ActId) => void }) {
+  const { t } = useTranslation(NS);
+  const ids: ActId[] = ["approve", "unvalidate", "suspend", "resume"];
+  if (!props.mayReview) return <p className="mb-3 text-sm text-muted">{t("acts.noPermission")}</p>;
+  return (
+    <div className="mb-4">
+      <h2 className="mb-2 mt-4 text-lg font-medium">{t("acts.title")}</h2>
+      {props.readOnly && <p className="mb-2 text-sm text-muted">{t("acts.readOnly")}</p>}
+      <ul className="space-y-2">
+        {ids.map((id) => {
+          const state = props.states[id];
+          return (
+            <li key={id} className="flex flex-wrap items-center gap-3">
+              <Button
+                variant={id === "suspend" || id === "unvalidate" ? "danger" : id === "approve" ? "primary" : "secondary"}
+                disabled={props.readOnly || !state.available}
+                onClick={() => props.onAct(id)}
+              >
+                {t(`acts.${id}.button`)}
+              </Button>
+              <span className="text-sm text-muted">{state.available ? t(`acts.${id}.hint`) : t(state.why)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** The registration fields not in the summary, as the core answers them (secret hashes said `(set)`). */
+function Registration(props: { row: ClientRowView }) {
+  const { t } = useTranslation(NS);
+  const rows = Object.entries(props.row).filter(([k]) => !SUMMARY_FIELDS.has(k));
+  if (rows.length === 0) return null;
+  return (
+    <>
+      <h2 className="mb-2 mt-4 text-lg font-medium">{t("client.registration")}</h2>
+      <Fields
+        rows={rows.map(([k, v]) => [
+          <code key={k}>{k}</code>,
+          typeof v === "string" ? v : <pre className="whitespace-pre-wrap text-sm">{JSON.stringify(v, null, 2)}</pre>,
+        ])}
+      />
+    </>
+  );
+}
+
+function Trail(props: { log: ClientLogEntry[] }) {
+  const { t } = useTranslation(NS);
+  const rows = [...props.log].reverse().map((e, i) => ({ ...e, key: String(i) }));
+  const columns: Column<ClientLogEntry & { key: string }>[] = [
+    { key: "at", header: t("trail.at"), render: (e) => formatTime(e.at) },
+    { key: "by", header: t("trail.by"), render: (e) => <code>{e.by}</code> },
+    { key: "act", header: t("trail.act"), render: (e) => t(`trail.acts.${e.reason}`, { defaultValue: e.reason }) },
+    { key: "change", header: t("trail.change"), render: (e) => (e.from === e.to ? e.to : `${e.from} -> ${e.to}`) },
+    {
+      key: "note",
+      header: t("trail.note"),
+      render: (e) => [e.note, e.fields?.length ? t("trail.fields", { fields: e.fields.join(", ") }) : null].filter(Boolean).join(" ") || "-",
+    },
+  ];
+  return (
+    <>
+      <h2 className="mb-2 mt-4 text-lg font-medium">{t("trail.title")}</h2>
+      <Table columns={columns} rows={rows} rowKey={(e) => e.key} empty={t("trail.empty")} />
+    </>
+  );
+}

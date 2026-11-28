@@ -1,10 +1,26 @@
 import { defineModule } from "../../contract";
+import ClientPage from "./ClientPage";
+import ClientsPage from "./ClientsPage";
 import en from "./locales/en.json";
 import OauthReviewPage from "./OauthReviewPage";
+import PublishersPage from "./PublishersPage";
 
 /**
- * Admin space: OAuth clients, the review queue and publishers. Details: `oauth-review/client?id=<clientId>`; a developer's submission with its draft diff: `oauth-review/submission?id=<clientId>`.
- * Stub: the routes and requirements are final, the pages are placeholders.
+ * Admin space: OAuth clients, the review queue and app publishers.
+ *
+ * - `oauth-review`: the review queue (clients waiting for a reviewer,
+ *   publishers whose request is pending); `?view=all`: every client, filtered
+ *   by level, status, origin and region, in pages.
+ * - `oauth-review/client?id=<clientId>`: one client, its current level, review
+ *   digest and trail; approve (with the digest shown), withdraw the review,
+ *   suspend, resume.
+ * - `oauth-review/publishers`: the publishers; `?id=<account id>`: one
+ *   publisher, its apps, its trail and a decision.
+ * - `oauth-review/submission?id=<clientId>`: a developer's submission with its
+ *   draft diff (comes with the developer space; placeholder).
+ *
+ * Every act is confirmed in a built-in dialog and judged again by the core
+ * (permission, region of the caller's grants, digest, lockdown).
  */
 const oauthReview = defineModule({
   id: "oauth-review",
@@ -14,9 +30,9 @@ const oauthReview = defineModule({
     { label: "oauth-review:nav.publishers", path: "oauth-review/publishers", order: 131 },
   ],
   routes: [
-    { path: "oauth-review", element: <OauthReviewPage /> },
-    { path: "oauth-review/client", element: <OauthReviewPage /> },
-    { path: "oauth-review/publishers", element: <OauthReviewPage /> },
+    { path: "oauth-review", element: <ClientsPage /> },
+    { path: "oauth-review/client", element: <ClientPage /> },
+    { path: "oauth-review/publishers", element: <PublishersPage /> },
     { path: "oauth-review/submission", element: <OauthReviewPage /> },
   ],
   requires: { capabilities: ["oauthClients"], permissions: ["oauthClients:read"] },

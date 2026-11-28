@@ -1,5 +1,8 @@
 {
   "title": "Apps and publishers",
+  "loading": "Loading...",
+  "yes": "yes",
+  "no": "no",
   "nav": {
     "apps": "Apps",
     "publishers": "Publishers"
@@ -7,7 +10,238 @@
   "afterSetup": {
     "apps": {
       "label": "Apps",
-      "hint": "OAuth clients, their review, and app publishers."
+      "hint": "OAuth clients, their review, and app publishers: what waits for a decision."
     }
+  },
+  "policy": {
+    "curated": "App registration on this platform: curated. The operator registers every app; apps registered by developers are not served.",
+    "delegated": "App registration on this platform: delegated ({{who}} may register apps). Each app's level decides what its consent screen shows and allows.",
+    "who": {
+      "anyAccount": "any account",
+      "validatedPublishers": "validated publishers"
+    }
+  },
+  "tabs": {
+    "label": "Views",
+    "queue": "Review queue",
+    "all": "All clients"
+  },
+  "col": {
+    "name": "Name",
+    "clientId": "Client id",
+    "origin": "Origin",
+    "owner": "Owner",
+    "level": "Level now",
+    "status": "Status",
+    "regions": "Regions",
+    "review": "Review",
+    "account": "Account id",
+    "displayName": "Name shown",
+    "updatedAt": "Updated",
+    "kind": "Kind"
+  },
+  "origin": {
+    "operator": "Operator",
+    "metadata-document": "Metadata document",
+    "developer": "Developer"
+  },
+  "status": {
+    "active": "Active",
+    "suspended": "Suspended",
+    "review": "Under review"
+  },
+  "publisherStatus": {
+    "none": "None",
+    "pending": "Pending",
+    "validated": "Validated",
+    "suspended": "Suspended",
+    "absent": "No decision yet"
+  },
+  "level": {
+    "nonValidated": "Non-Validated",
+    "publisherValidated": "Publisher Validated",
+    "appValidated": "App Validated"
+  },
+  "regions": {
+    "none": "none (platform reviewers)",
+    "every": "every region (platform reviewers)"
+  },
+  "review": {
+    "waiting": "Waiting",
+    "stands": "Reviewed"
+  },
+  "queue": {
+    "clients": "Apps waiting for a reviewer",
+    "clientsHint": "Developer apps whose review does not match the app as it is now, and clients held for review.",
+    "clientsEmpty": "No app waits for a reviewer.",
+    "publishers": "Publishers waiting for a decision",
+    "publishersEmpty": "No publisher waits for a decision.",
+    "morePublishers": "More pending publishers"
+  },
+  "filters": {
+    "label": "Filters",
+    "level": "Level",
+    "status": "Status",
+    "origin": "Origin",
+    "region": "Region",
+    "regionHint": "A region key, or - for clients listing none.",
+    "any": "Any",
+    "truncated": "More rows than the portal reads at once: the level and region filters ran on the first 10000 clients only."
+  },
+  "list": {
+    "empty": "No client matches."
+  },
+  "pager": {
+    "label": "Pages",
+    "previous": "Previous",
+    "next": "Next",
+    "page": "Page {{page}}"
+  },
+  "client": {
+    "back": "Back to the apps",
+    "noId": "No client named: open one from the list.",
+    "notAddressable": "This client's id (a metadata-document client's URL) cannot be opened from the portal yet. Read it with bin/oauth-client.js show on a core.",
+    "notFound": "No such client, or it lists regions your roles do not cover.",
+    "inQueue": "This client waits for a reviewer.",
+    "validation": "Who vouches for it now",
+    "publisher": "Publisher",
+    "publisherUnnamed": "(no name)",
+    "publisherValidated": "validated",
+    "publisherNotValidated": "not validated",
+    "validatedAt": "App review passed",
+    "reviewStands": "Review matches the app",
+    "digest": "Review digest",
+    "heldChanges": "Changes not approved yet: {{fields}}. Approving the client approves them.",
+    "heldChangesUnknown": "fields not listed",
+    "registration": "Registration"
+  },
+  "acts": {
+    "title": "Review",
+    "readOnly": "The operator locked this on this core: read only.",
+    "noPermission": "Your roles let you read clients here, not decide about them.",
+    "unchanged": "Nothing changed: the client was already so.",
+    "stale": "The client changed since you opened it: nothing was approved. It was read again: review it again before approving.",
+    "outOfReach": "The client is gone, or its regions are no longer covered by your roles: nothing was changed.",
+    "ownerSees": "The act and your reason are recorded in the platform trail and shown to the app's owner in their account's trail (without your account).",
+    "reason": "Reason",
+    "reasonOptional": "Reason (optional)",
+    "reasonHint": "One line, at most {{max}} characters.",
+    "reasonProblem": {
+      "empty": "A reason is needed.",
+      "too-long": "At most {{max}} characters.",
+      "control": "One line, without control characters."
+    },
+    "done": {
+      "approve": "Approved.",
+      "unvalidate": "The app review was withdrawn.",
+      "suspend": "Suspended.",
+      "resume": "Resumed."
+    },
+    "why": {
+      "noDigest": "The core gave no review digest for this client.",
+      "reviewStands": "Its review matches the app as it is now.",
+      "metadataLevel": "A metadata-document client: its level follows the platform's metadata-document policy.",
+      "operatorLevel": "Registered by the operator: App Validated by rule.",
+      "notDeveloper": "Only a developer's app has an app review.",
+      "noReview": "It has no app review to withdraw.",
+      "alreadySuspended": "Already suspended.",
+      "underReview": "Under review: approve it instead.",
+      "notSuspended": "Not suspended.",
+      "heldChanges": "Changes made while suspended are not approved: approve them first."
+    },
+    "approve": {
+      "button": "Approve",
+      "hint": "Validate the app as shown on this page.",
+      "title": "Approve {{name}}?",
+      "message": "The app becomes App Validated as it is now. A later change of a reviewed field drops it out of App Validated until it is approved again.",
+      "messageHeld": "The changes it is held for are approved, and the app becomes App Validated as it is now (a suspended client stays suspended).",
+      "digest": "Review digest of what you read:",
+      "confirm": "Approve"
+    },
+    "unvalidate": {
+      "button": "Withdraw review",
+      "hint": "The app falls back to its publisher's level.",
+      "title": "Withdraw the review of {{name}}?",
+      "message": "The app loses App Validated at once on every core. Under a policy that refuses its new level, its sessions stop at their next refresh.",
+      "confirm": "Withdraw"
+    },
+    "suspend": {
+      "button": "Suspend",
+      "hint": "Refused everywhere: sign-ins, consents, refreshes.",
+      "title": "Suspend {{name}}?",
+      "message": "The client is refused at once on every core: no sign-in, no consent, no token refresh. Existing grants stay and work again when it is resumed.",
+      "confirm": "Suspend"
+    },
+    "resume": {
+      "button": "Resume",
+      "hint": "Served again.",
+      "title": "Resume {{name}}?",
+      "message": "The client is served again on every core.",
+      "confirm": "Resume"
+    }
+  },
+  "trail": {
+    "title": "Trail",
+    "at": "When",
+    "by": "By",
+    "act": "Act",
+    "change": "Status",
+    "note": "Reason",
+    "fields": "(fields: {{fields}})",
+    "empty": "No entry.",
+    "acts": {
+      "validate": "Validated",
+      "unvalidate": "Review withdrawn",
+      "approve": "Changes approved",
+      "suspend": "Suspended",
+      "resume": "Resumed",
+      "review": "Held for review"
+    }
+  },
+  "errors": {
+    "stepUpCancelled": "Cancelled: this act needs a recent second factor.",
+    "notFound": "Not found, or not within your roles on this core.",
+    "stale": "Changed since it was read: read it again.",
+    "tooMany": "Too many attempts: wait a moment.",
+    "unreachable": "The core did not answer: {{message}}"
+  },
+  "submission": {
+    "title": "App submission"
+  },
+  "publishers": {
+    "title": "Publishers",
+    "intro": "Accounts that publish apps. A validated publisher's apps show Publisher Validated with its name on every core.",
+    "notOffered": "Publishers are not offered on this core.",
+    "noPermission": "Your roles do not let you read publishers on this core.",
+    "open": "Open an account",
+    "openHint": "An account id, to read its publisher row or take a first decision.",
+    "openSubmit": "Open",
+    "empty": "No publisher.",
+    "back": "Back to the publishers",
+    "badId": "Not an account id (1 to 64 of A-Z a-z 0-9 . ~ -).",
+    "absent": "No publisher row for this account, or it lists regions your roles do not cover.",
+    "noReview": "Your roles let you read publishers here, not decide about them.",
+    "apps": "Apps of this account",
+    "appsEmpty": "No developer app of this account within your roles.",
+    "allDeveloperApps": "Every developer app"
+  },
+  "decision": {
+    "title": "Decision",
+    "firstTitle": "First decision",
+    "firstHint": "Creating a publisher row needs a reviewer at scope platform: a decision counts for every app of the account on every core.",
+    "nameHint": "Shown with the account's apps once validated. Empty: removed.",
+    "nameTooLong": "At most {{max}} characters.",
+    "regionsHint": "Region keys separated by commas: reviewers of those regions decide about it. Empty: platform reviewers only.",
+    "submit": "Record the decision",
+    "confirmTitle": "Decision about {{account}}",
+    "confirmStatus": "Status: {{from}} -> {{to}}.",
+    "confirmName": "Name shown: {{name}}.",
+    "removed": "removed",
+    "confirmRegions": "Regions: {{regions}}.",
+    "effect": "It applies at once to every app of the account, on every core, at their next consent or refresh.",
+    "publisherSees": "The decision and your reason are shown to the publisher in their account's trail (without your account).",
+    "confirm": "Record",
+    "done": "Decision recorded.",
+    "outOfReach": "This publisher is outside your regions, or a first decision needs scope platform: nothing was changed."
   }
 }
