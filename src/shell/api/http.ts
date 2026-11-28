@@ -247,15 +247,16 @@ export class HttpPortalApi implements PortalApi {
         body = null;
       }
     }
+    // A text answer (a mail template reads as its Pug source) is given as a
+    // string: `text/plain` whose body is not a JSON object.
+    const plain = (response.headers.get("content-type") ?? "").toLowerCase().startsWith("text/plain");
+    if (response.ok && plain && text !== "" && (body === null || typeof body !== "object")) return text as T;
     if (!response.ok) {
-      // Pryv errors: `{ error: { id, message, data? } }`.
-      const error = (body as { error?: { id?: unknown; message?: unknown; data?: unknown } } | null)?.error;
-      throw new ApiError(
-        response.status,
-        typeof error?.id === "string" ? error.id : null,
-        typeof error?.message === "string" ? error.message : `HTTP ${response.status}`,
-        error?.data ?? null,
-      );
+      // Pryv errors: `{ error: { id, message, data? } }`; a few routes answer `{ error: "<text>" }`.
+      const raw = (body as { error?: unknown } | null)?.error;
+      const error = typeof raw === "object" && raw !== null ? (raw as { id?: unknown; message?: unknown; data?: unknown }) : null;
+      const message = typeof error?.message === "string" ? error.message : typeof raw === "string" && raw !== "" ? raw : `HTTP ${response.status}`;
+      throw new ApiError(response.status, typeof error?.id === "string" ? error.id : null, message, error?.data ?? null);
     }
     return body as T;
   }

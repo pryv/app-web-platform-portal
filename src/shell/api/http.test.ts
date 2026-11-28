@@ -400,4 +400,22 @@ describe("[HTTP] portal API over HTTP", () => {
     const { impl } = fakeFetch({ ...SERVICE_INFO, [`POST ${HOME}system/admin/session`]: { body: { token: "old-shape", expires: 1 } } });
     await expect(new HttpPortalApi(ROOT, impl).openAdminSession(ACCOUNT)).rejects.toMatchObject({ id: "invalid-answer" });
   });
+
+  it("[HTTP15] a text/plain answer is given as its text; an error whose `error` is a string keeps it as the message", async () => {
+    const core = { id: "core-a", url: HOME, hosting: null, available: true };
+    const impl = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("templates/welcome-email/en/subject")) {
+        return new Response('"looks like JSON"', { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } });
+      }
+      return new Response(JSON.stringify({ ok: false, error: "this core is not the certificate renewer" }), { status: 400 });
+    }) as typeof fetch;
+    const api = new HttpPortalApi(ROOT, impl);
+    expect(await api.adminCall(session(), core, "admin/mail/templates/welcome-email/en/subject")).toBe('"looks like JSON"');
+    await expect(api.adminCall(session(), core, "admin/certs/force-renew", { method: "POST" })).rejects.toMatchObject({
+      status: 400,
+      id: null,
+      message: "this core is not the certificate renewer",
+    });
+  });
 });
