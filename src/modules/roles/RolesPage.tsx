@@ -1,8 +1,312 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ModulePlaceholder } from "../../contract";
+import {
+  ApiError,
+  Button,
+  FormField,
+  Notice,
+  Select,
+  Table,
+  TextInput,
+  serverNames,
+  useConfirm,
+  usePortal,
+  type ConfirmOptions,
+  type CoreRef,
+} from "../../contract";
+import { SCOPE_RE, homeCoreUrlOf, isLastOwner, when, type ClaimCode, type Grant, type RoleEntry } from "./api";
 
-/** Placeholder until the module is written: every route of the module renders it. */
+type Translate = ReturnType<typeof useTranslation>["t"];
+
+/** The text of a refusal, with the cases this page knows. */
+function refusal(err: unknown, t: Translate): string {
+  if (isLastOwner(err)) return t("lastOwner");
+  if (err instanceof ApiError) {
+    if (err.stepUpRequired) return t("stepUpNeeded");
+    if (err.notHere) return t("notHere");
+    if (err.status === 429) return t("tooMany");
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
+interface Row {
+  key: string;
+  entry: RoleEntry;
+  grant: Grant;
+}
+
+/**
+ * Administrators: every role row of the platform (`GET /system/admin/roles`,
+ * read on the current core: the rows are platform-wide), revocation of one
+ * grant, a grant to an existing account, and the invitation of a new
+ * administrator with a one-time administrator code.
+ */
 export default function RolesPage() {
   const { t } = useTranslation("roles");
-  return <ModulePlaceholder title={t("title")} />;
+  const { api, context, core } = usePortal();
+  const permissions = context?.permissions ?? [];
+  const canGrant = permissions.includes("roles:grant");
+  const canMint = permissions.includes("claimCodes:mint") && (context?.capabilities.includes("claimCodes") ?? false);
+  const [dialog, confirm] = useConfirm();
+  const [round, setRound] = useState(0);
+  const reload = useCallback(() => setRound((r) => r + 1), []);
+  const [listed, setListed] = useState<{ key: string; rows?: RoleEntry[]; error?: string } | null>(null);
+  const [notice, setNotice] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
+  const key = `${core?.id ?? ""}:${round}`;
+
+  useEffect(() => {
+    let live = true;
+    api
+      .admin<{ roles: RoleEntry[] }>("admin/roles")
+      .then((body) => live && setListed({ key, rows: body.roles }))
+      .catch((err: unknown) => live && setListed({ key, error: refusal(err, t) }));
+    return () => {
+      live = false;
+    };
+  }, [api, key, t]);
+  const current = listed?.key === key ? listed : null;
+
+  const rows: Row[] = (current?.rows ?? []).flatMap((entry) =>
+    entry.grants.map((grant) => ({ key: `${entry.userId}|${grant.role}|${grant.scope}`, entry, grant })),
+  );
+
+  async function revoke(row: Row) {
+    const name = row.entry.username ?? row.entry.userId;
+    const ok = await confirm({
+      title: t("revoke.title", { role: row.grant.role, name }),
+      message: t("revoke.message", { role: row.grant.role, scope: row.grant.scope, name }),
+      confirmLabel: t("revoke.confirm"),
+      tone: "danger",
+    });
+    if (!ok) return;
+    setNotice(null);
+    const query = new URLSearchParams({ role: row.grant.role, scope: row.grant.scope });
+    try {
+      await api.admin(`admin/roles/${encodeURIComponent(row.entry.userId)}?${query.toString()}`, { method: "DELETE" });
+      setNotice({ tone: "success", text: t("revoke.done", { role: row.grant.role, scope: row.grant.scope, name }) });
+      reload();
+    } catch (err) {
+      setNotice({ tone: "danger", text: refusal(err, t) });
+    }
+  }
+
+  return (
+    <section>
+      {dialog}
+      <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
+      <p className="mb-4 text-muted">{t("intro")}</p>
+      {notice != null && <Notice tone={notice.tone}>{notice.text}</Notice>}
+      {current == null && <p role="status">{t("loading")}</p>}
+      {current?.error != null && <Notice tone="danger">{current.error}</Notice>}
+      {current?.rows != null && (
+        <Table<Row>
+          caption={t("list.caption")}
+          rows={rows}
+          rowKey={(r) => r.key}
+          empty={t("list.empty")}
+          columns={[
+            {
+              key: "account",
+              header: t("col.account"),
+              render: (r) => (
+                <>
+                  {r.entry.username ?? <span className="text-muted">{t("list.notOnThisCore")}</span>}
+                  <span className="block text-sm text-muted">{r.entry.userId}</span>
+                </>
+              ),
+            },
+            { key: "role", header: t("col.role"), render: (r) => r.grant.role },
+            {
+              key: "scope",
+              header: t("col.scope"),
+              render: (r) => (r.grant.scopeState === "orphan" ? `${r.grant.scope} (${t("list.orphan")})` : r.grant.scope),
+            },
+            { key: "via", header: t("col.via"), render: (r) => `${r.grant.via} (${r.grant.grantedBy})` },
+            { key: "grantedAt", header: t("col.grantedAt"), render: (r) => when(r.grant.grantedAt, "-") },
+            { key: "expiresAt", header: t("col.expires"), render: (r) => when(r.grant.expiresAt, t("never")) },
+            {
+              key: "actions",
+              header: <span className="sr-only">{t("col.actions")}</span>,
+              render: (r) =>
+                canGrant ? (
+                  <Button variant="secondary" onClick={() => void revoke(r)} aria-label={t("revoke.button", { role: r.grant.role, name: r.entry.username ?? r.entry.userId })}>
+                    {t("revoke.short")}
+                  </Button>
+                ) : null,
+            },
+          ]}
+        />
+      )}
+      {canMint && <InviteForm />}
+      {canGrant && <GrantForm onGranted={reload} confirm={confirm} />}
+    </section>
+  );
+}
+
+/** Invite an administrator: a one-time code for a role at a scope (`POST /system/admin/claim-codes`). */
+function InviteForm() {
+  const { t } = useTranslation("roles");
+  const { api } = usePortal();
+  const [role, setRole] = useState("viewer");
+  const [scope, setScope] = useState("platform");
+  const [ttl, setTtl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [minted, setMinted] = useState<ClaimCode | null>(null);
+  const scopeOk = SCOPE_RE.test(scope.trim());
+  const ttlMinutes = ttl.trim() === "" ? null : Number(ttl);
+  const ttlOk = ttlMinutes == null || (Number.isInteger(ttlMinutes) && ttlMinutes >= 1 && ttlMinutes <= 1440);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setMinted(null);
+    try {
+      const body: Record<string, unknown> = { role, scope: scope.trim() };
+      if (ttlMinutes != null) body.ttlMinutes = ttlMinutes;
+      const answer = await api.admin<{ claimCode: ClaimCode }>("admin/claim-codes", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      setMinted(answer.claimCode);
+    } catch (err) {
+      setError(refusal(err, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="mt-6 rounded border border-divider bg-card p-4" aria-labelledby="roles-invite">
+      <h2 id="roles-invite" className="mb-2 text-lg font-medium">
+        {t("invite.title")}
+      </h2>
+      <p className="mb-3 text-muted">{t("invite.intro")}</p>
+      {error != null && <Notice tone="danger">{error}</Notice>}
+      {minted != null && (
+        <Notice tone="success">
+          <p>{t("invite.done", { role: minted.role, scope: minted.scope, at: when(minted.expiresAt, "-") })}</p>
+          <p className="mt-1 font-mono text-lg" data-testid="claim-code">
+            {minted.code}
+          </p>
+          <p className="mt-1 text-sm">{t("invite.once")}</p>
+        </Notice>
+      )}
+      <FormField label={t("field.role")}>
+        <Select value={role} onChange={(e) => setRole(e.target.value)}>
+          {serverNames.roles.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+      <FormField label={t("field.scope")} hint={t("field.scopeHint")} error={scopeOk ? null : t("field.scopeInvalid")}>
+        <TextInput value={scope} onChange={(e) => setScope(e.target.value)} autoComplete="off" />
+      </FormField>
+      <FormField label={t("field.ttl")} hint={t("field.ttlHint")} error={ttlOk ? null : t("field.ttlInvalid")}>
+        <TextInput value={ttl} onChange={(e) => setTtl(e.target.value)} inputMode="numeric" autoComplete="off" />
+      </FormField>
+      <Button type="submit" disabled={busy || !scopeOk || !ttlOk}>
+        {t("invite.submit")}
+      </Button>
+    </form>
+  );
+}
+
+/**
+ * Grant a role to an existing account: its id is read on its home core
+ * (`GET /system/admin/roles/by-username/:username`, which names the home
+ * core when asked elsewhere), then `PUT /system/admin/roles/:userId`.
+ */
+function GrantForm(props: { onGranted: () => void; confirm: (options: ConfirmOptions) => Promise<boolean> }) {
+  const { t } = useTranslation("roles");
+  const { api, cores } = usePortal();
+  const [username, setUsername] = useState("");
+  const [role, setRole] = useState("viewer");
+  const [scope, setScope] = useState("platform");
+  const [expires, setExpires] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
+  const scopeOk = SCOPE_RE.test(scope.trim());
+  const expiresAt = expires === "" ? null : new Date(expires).getTime();
+  // In the future: checked at submit (and by the core).
+  const expiresOk = expiresAt == null || Number.isFinite(expiresAt);
+
+  async function lookUp(name: string): Promise<RoleEntry> {
+    const path = `admin/roles/by-username/${encodeURIComponent(name)}`;
+    try {
+      return (await api.admin<{ role: RoleEntry }>(path)).role;
+    } catch (err) {
+      const url = homeCoreUrlOf(err);
+      if (url == null) throw err;
+      const home: CoreRef | undefined = cores.find((c) => c.url.replace(/\/?$/, "/") === url.replace(/\/?$/, "/"));
+      if (home == null) throw new ApiError(0, "foreign-core", t("grant.homeNotListed"));
+      return (await api.adminOn<{ role: RoleEntry }>(home, path)).role;
+    }
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setNotice(null);
+    if (expiresAt != null && expiresAt <= Date.now()) {
+      setNotice({ tone: "danger", text: t("field.expiresInvalid") });
+      return;
+    }
+    const name = username.trim().toLowerCase();
+    const ok = await props.confirm({
+      title: t("grant.confirmTitle", { role, name }),
+      message: t("grant.confirmMessage", { role, scope: scope.trim(), name, at: when(expiresAt, t("never")) }),
+      confirmLabel: t("grant.submit"),
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const entry = await lookUp(name);
+      await api.admin<{ role: RoleEntry }>(`admin/roles/${encodeURIComponent(entry.userId)}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ role, scope: scope.trim(), expiresAt }),
+      });
+      setNotice({ tone: "success", text: t("grant.done", { role, scope: scope.trim(), name }) });
+      props.onGranted();
+    } catch (err) {
+      setNotice({ tone: "danger", text: err instanceof ApiError && err.notHere ? t("grant.unknown", { name }) : refusal(err, t) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="mt-6 rounded border border-divider bg-card p-4" aria-labelledby="roles-grant">
+      <h2 id="roles-grant" className="mb-2 text-lg font-medium">
+        {t("grant.title")}
+      </h2>
+      <p className="mb-3 text-muted">{t("grant.intro")}</p>
+      {notice != null && <Notice tone={notice.tone}>{notice.text}</Notice>}
+      <FormField label={t("field.username")}>
+        <TextInput value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" required />
+      </FormField>
+      <FormField label={t("field.grantRole")}>
+        <Select value={role} onChange={(e) => setRole(e.target.value)}>
+          {serverNames.roles.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+      <FormField label={t("field.grantScope")} hint={t("field.scopeHint")} error={scopeOk ? null : t("field.scopeInvalid")}>
+        <TextInput value={scope} onChange={(e) => setScope(e.target.value)} autoComplete="off" />
+      </FormField>
+      <FormField label={t("field.expires")} hint={t("field.expiresHint")} error={expiresOk ? null : t("field.expiresInvalid")}>
+        <TextInput type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} />
+      </FormField>
+      <Button type="submit" disabled={busy || username.trim() === "" || !scopeOk || !expiresOk}>
+        {t("grant.submit")}
+      </Button>
+    </form>
+  );
 }

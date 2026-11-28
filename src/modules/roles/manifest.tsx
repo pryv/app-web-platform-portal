@@ -3,8 +3,10 @@ import en from "./locales/en.json";
 import RolesPage from "./RolesPage";
 
 /**
- * Admin space: Administrator grants: list, grant a role at a scope, invite an administrator (claim code), revoke.
- * Stub: the routes and requirements are final, the pages are placeholders.
+ * Admin space: administrator grants of the platform: list, revoke, grant a
+ * role at a scope to an existing account, invite an administrator with a
+ * one-time administrator code. Role rows are platform-wide: read on the
+ * current core.
  */
 const roles = defineModule({
   id: "roles",

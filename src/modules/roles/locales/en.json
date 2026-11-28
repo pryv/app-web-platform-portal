@@ -1,4 +1,66 @@
 {
   "title": "Administrators",
-  "nav": "Administrators"
+  "nav": "Administrators",
+  "intro": "Every administrator grant of the platform. A grant gives its role on the cores its scope reaches; a core's local policy may refuse it.",
+  "loading": "Loading...",
+  "never": "never",
+  "lastOwner": "This is the last lasting owner grant of the platform: grant the owner role at scope platform, without expiry, to another account first.",
+  "stepUpNeeded": "This act needs you to confirm your sign-in.",
+  "notHere": "Your roles do not allow this on this core.",
+  "tooMany": "Too many attempts: try again later.",
+  "list": {
+    "caption": "Grants",
+    "empty": "No grant.",
+    "orphan": "names nothing this platform knows: gives nothing",
+    "notOnThisCore": "account of another core"
+  },
+  "col": {
+    "account": "Account",
+    "role": "Role",
+    "scope": "Scope",
+    "via": "Given by",
+    "grantedAt": "Given",
+    "expires": "Expires",
+    "actions": "Actions"
+  },
+  "revoke": {
+    "short": "Revoke",
+    "button": "Revoke {{role}} of {{name}}",
+    "title": "Revoke {{role}} of {{name}}?",
+    "message": "{{name}} loses the role {{role}} at scope {{scope}} on every core, from its next request.",
+    "confirm": "Revoke",
+    "done": "{{name}} no longer holds {{role}} at scope {{scope}}."
+  },
+  "invite": {
+    "title": "Invite an administrator",
+    "intro": "Make a one-time administrator code for a role. The person signs in to the portal with their own account and enters the code there.",
+    "submit": "Make the code",
+    "done": "Code for {{role}} at scope {{scope}}, valid until {{at}}:",
+    "once": "Copy it now and give it to that person only: it is not shown again."
+  },
+  "grant": {
+    "title": "Grant a role to an account",
+    "intro": "The account must exist. A grant of the same role and scope replaces the previous one.",
+    "submit": "Grant",
+    "confirmTitle": "Grant {{role}} to {{name}}?",
+    "confirmMessage": "{{name}} gets the role {{role}} at scope {{scope}}, until {{at}}.",
+    "done": "{{name}} holds {{role}} at scope {{scope}}.",
+    "unknown": "No account {{name}}, or your roles do not allow reading it here.",
+    "homeNotListed": "This account's home core is not one of the cores you can reach."
+  },
+  "field": {
+    "role": "Role the code gives",
+    "scope": "Scope",
+    "scopeHint": "platform, region:<id>, zone:<id>, hosting:<id> or core:<id>",
+    "scopeInvalid": "Not a scope: platform, region:<id>, zone:<id>, hosting:<id> or core:<id>.",
+    "ttl": "Valid for (minutes)",
+    "ttlHint": "1 to 1440; empty: the platform's default.",
+    "ttlInvalid": "A whole number of minutes from 1 to 1440.",
+    "username": "Username",
+    "grantRole": "Role",
+    "grantScope": "Scope of the grant",
+    "expires": "Expires",
+    "expiresHint": "Empty: no expiry. An owner grant with an expiry does not keep the platform owned.",
+    "expiresInvalid": "A time in the future."
+  }
 }
