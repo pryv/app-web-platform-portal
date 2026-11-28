@@ -6,7 +6,8 @@ import UsersPage from "./UsersPage";
 /**
  * Admin space: accounts per core (list with a username prefix and pages),
  * external id release, and one account's page
- * (`users/account?core=<id>&username=<name>`): information, second-factor
+ * (`users/account#core=<id>&username=<name>`, the selection in the URL
+ * fragment, never in the query string): information, second-factor
  * reset, auto-deletion reset, removal of its platform registration.
  */
 const users = defineModule({

@@ -35,13 +35,16 @@
     "doneMail": "Released on core {{core}}; its former holder was told by mail.",
     "doneAudit": "Released on core {{core}}; recorded in its former holder's trail (no mail on this platform).",
     "notHeld": "No account holds this id (answer of core {{core}}).",
+    "needsLocalGrant": "Not released: your grants do not allow it on core(s) {{cores}} (it needs a grant made on that core), and no other core you can reach released it.",
     "unreachable": "The id is held on a core you cannot reach from here."
   },
   "account": {
     "back": "All accounts",
     "title": "Account {{username}}",
+    "untitled": "Account",
     "intro": "On core {{core}}.",
-    "unknownCore": "This page needs a core you can reach and a username (open it from the list of accounts).",
+    "unknownCore": "No account is selected, or its core is not one you can reach: pick the account again from the list of accounts.",
+    "badName": "This is not an account name: pick the account again from the list of accounts.",
     "otherCoreHint": "This is not your current core: the core decides what your roles allow there.",
     "notHere": "Refused on this core: your roles do not allow this here (it needs a grant made on this core), or the account is not on this core.",
     "otherCore": "This account lives on another core: open it from that core's section of the list."

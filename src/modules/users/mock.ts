@@ -6,8 +6,8 @@ import type { AutoDeletionReset, UserInfo, UserRow } from "./api";
  * Mock routes of the users module (`npm run dev:mock`, tests), with the
  * server's shapes. Each core lists its own accounts. A release sent to a core
  * that does not hold the id, or an auto-deletion reset of an account of
- * another core, answers as the browser shows the server's `307` with
- * `redirect: "manual"`: no status, no body.
+ * another core, answers as the API client reports the server's `307` (it
+ * never follows a redirect): status 0, id `redirected`.
  */
 
 interface Account extends UserRow {
@@ -42,8 +42,8 @@ function homeOf(call: MockCall, username: string): string | null {
 }
 
 const unknown = (what: string) => new ApiError(404, "unknown-resource", `Unknown ${what}`);
-/** What the API client reports for a `307` read with `redirect: "manual"`. */
-const redirected = () => new ApiError(0, null, "HTTP 0");
+/** What the API client reports for a `307`. */
+const redirected = () => new ApiError(0, "redirected", "the core answered with a redirect");
 
 export default defineMock({
   seed: () =>
@@ -51,11 +51,11 @@ export default defineMock({
       accounts: {
         "core-a": [
           account("alice", "date"),
-          account("bob", "inactivity"),
+          account("bobby", "inactivity"),
           account("owner"),
           ...Array.from({ length: 55 }, (_, i) => account(`member-${String(i + 1).padStart(2, "0")}`)),
         ],
-        "core-b": [account("carol", "inactivity"), account("dave")],
+        "core-b": [account("carol", "inactivity"), account("david")],
       },
       extIds: { "school:blind-1": "core-b", "school:blind-2": "core-a" },
     }) satisfies State as unknown as Record<string, unknown>,

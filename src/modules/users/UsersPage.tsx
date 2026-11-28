@@ -15,7 +15,7 @@ import {
   usePortal,
   type CoreRef,
 } from "../../contract";
-import { PAGE_SIZE, isRedirect, type UserList, type UserRow } from "./api";
+import { PAGE_SIZE, accountPage, isRedirect, isUnknownExtId, type UserList, type UserRow } from "./api";
 
 /**
  * Accounts, one section per core (each core lists its own accounts:
@@ -69,10 +69,7 @@ export default function UsersPage() {
                   key: "username",
                   header: t("col.username"),
                   render: (u) => (
-                    <Link
-                      className="text-primary underline"
-                      to={`/users/account?${new URLSearchParams({ core: core.id, username: u.username }).toString()}`}
-                    >
+                    <Link className="text-primary underline" to={accountPage(core.id, u.username)}>
                       {u.username}
                     </Link>
                   ),
@@ -134,6 +131,8 @@ function ExtIdRelease() {
     setBusy(true);
     const order: CoreRef[] = [...(core != null ? [core] : []), ...cores.filter((c) => c.id !== core?.id && c.available)];
     const body = JSON.stringify({ namespace: namespace.trim(), blindedValue: blindedValue.trim(), reason: reason.trim() });
+    // Cores whose admin gate refused this administrator (a grant made on that core is needed there).
+    const gated: string[] = [];
     try {
       for (const target of order) {
         try {
@@ -147,15 +146,21 @@ function ExtIdRelease() {
           return;
         } catch (err) {
           if (isRedirect(err)) continue;
-          if (err instanceof ApiError && err.status === 404 && err.id === "unknown-resource") {
+          // The lookup is platform-wide: one core saying "unknown" is the answer.
+          if (isUnknownExtId(err)) {
             setNotice({ tone: "danger", text: t("extId.notHeld", { core: target.id }) });
-          } else {
-            setNotice({ tone: "danger", text: err instanceof Error ? err.message : String(err) });
+            return;
           }
+          // Any other 404 is the admin gate of that core: try the next one.
+          if (err instanceof ApiError && err.notHere) {
+            gated.push(target.id);
+            continue;
+          }
+          setNotice({ tone: "danger", text: err instanceof Error ? err.message : String(err) });
           return;
         }
       }
-      setNotice({ tone: "danger", text: t("extId.unreachable") });
+      setNotice({ tone: "danger", text: gated.length > 0 ? t("extId.needsLocalGrant", { cores: gated.join(", ") }) : t("extId.unreachable") });
     } finally {
       setBusy(false);
     }

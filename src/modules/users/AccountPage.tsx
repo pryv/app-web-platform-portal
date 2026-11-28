@@ -1,8 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useSearchParams } from "react-router-dom";
-import { ApiError, Button, FormField, Notice, Table, TextArea, useConfirm, usePortal, type CoreRef } from "../../contract";
-import { isRedirect, refusalReason, whenSeconds, type AutoDeletionReset, type UserInfo } from "./api";
+import { Link } from "react-router-dom";
+import { ApiError, Button, FormField, Notice, Table, TextArea, useConfirm, usePortal, useSelection, type CoreRef } from "../../contract";
+import { USERNAME_RE, isRedirect, refusalReason, whenSeconds, type AutoDeletionReset, type UserInfo } from "./api";
 
 type Translate = ReturnType<typeof useTranslation>["t"];
 
@@ -25,16 +25,19 @@ function Card(props: { title: string; children: ReactNode }) {
 }
 
 /**
- * One account, on its core (`users/account?core=<id>&username=<name>`): its
- * information (an audited read, on request), second-factor reset, auto-deletion
- * reset, removal of its platform registration. Every act goes to that core.
+ * One account, on its core (`users/account#core=<id>&username=<name>`, the
+ * selection in the URL fragment): its information (an audited read, on
+ * request), second-factor reset, auto-deletion reset, removal of its platform
+ * registration. Every act goes to that core.
  */
 export default function AccountPage() {
   const { t } = useTranslation("users");
   const { cores } = usePortal();
-  const [params] = useSearchParams();
-  const username = params.get("username") ?? "";
-  const target = cores.find((c) => c.id === params.get("core")) ?? null;
+  const selection = useSelection();
+  const raw = selection.get("username") ?? "";
+  // A name the core would refuse is not offered any act (the confirmations would show it).
+  const username = USERNAME_RE.test(raw) ? raw : "";
+  const target = cores.find((c) => c.id === selection.get("core")) ?? null;
   return (
     <section>
       <p className="mb-2">
@@ -42,11 +45,16 @@ export default function AccountPage() {
           {t("account.back")}
         </Link>
       </p>
-      <h1 className="mb-1 text-2xl font-medium">{t("account.title", { username })}</h1>
       {target == null || username === "" ? (
-        <Notice tone="danger">{t("account.unknownCore")}</Notice>
+        <>
+          <h1 className="mb-1 text-2xl font-medium">{t("account.untitled")}</h1>
+          <Notice tone="danger">{t(raw !== "" && username === "" ? "account.badName" : "account.unknownCore")}</Notice>
+        </>
       ) : (
-        <Account key={`${target.id}:${username}`} core={target} username={username} />
+        <>
+          <h1 className="mb-1 text-2xl font-medium">{t("account.title", { username })}</h1>
+          <Account key={`${target.id}:${username}`} core={target} username={username} />
+        </>
       )}
     </section>
   );
