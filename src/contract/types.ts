@@ -29,8 +29,10 @@ export interface ModuleRoute {
   /**
    * Path relative to the space root: lower-case segments (`[a-z0-9-]`)
    * separated by `/`, for example `users` or `users/details`. No path
-   * parameters: pass identifiers in the query string (`users/details?id=...`),
-   * so every route can be published as a static page (README, "Serving").
+   * parameters, so every route can be published as a static page (README,
+   * "Serving"): what the page is about goes in the URL fragment
+   * (`selectionPath("/users/details", { id })`, read with `useSelection()`),
+   * never in the query string, which reaches the servers and their logs.
    */
   path: string;
   element: ReactNode;

@@ -11,13 +11,16 @@ import PublishersPage from "./PublishersPage";
  * - `oauth-review`: the review queue (clients waiting for a reviewer,
  *   publishers whose request is pending); `?view=all`: every client, filtered
  *   by level, status, origin and region, in pages.
- * - `oauth-review/client?id=<clientId>`: one client, its current level, review
+ * - `oauth-review/client#id=<clientId>`: one client, its current level, review
  *   digest and trail; approve (with the digest shown), withdraw the review,
  *   suspend, resume.
- * - `oauth-review/publishers`: the publishers; `?id=<account id>`: one
+ * - `oauth-review/publishers`: the publishers; `#id=<account id>`: one
  *   publisher, its apps, its trail and a decision.
- * - `oauth-review/submission?id=<clientId>`: a developer's submission with its
+ * - `oauth-review/submission#id=<clientId>`: a developer's submission with its
  *   draft diff (comes with the developer space; placeholder).
+ *
+ * Ids ride in the URL fragment (`selectionPath`), never in the query string;
+ * filters and page numbers stay in the query string.
  *
  * Every act is confirmed in a built-in dialog and judged again by the core
  * (permission, region of the caller's grants, digest, lockdown).

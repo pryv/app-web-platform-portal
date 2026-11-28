@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useSearchParams } from "react-router-dom";
-import { ApiError, Button, Notice, Table, usePortal, type Column } from "../../contract";
+import { Link } from "react-router-dom";
+import { ApiError, Button, Notice, Table, usePortal, useSelection, type Column } from "../../contract";
 import { NS, useLoad, usePublishersReadable } from "./hooks";
 import { actStates, clientName, errorText, formatTime, holdsChanges, unapprovedChanges, type ActId } from "./logic";
 import { ActDialog, ErrorNotice, Fields, LevelBadge, Loading, type ActRequest } from "./parts";
@@ -14,8 +14,7 @@ const SUMMARY_FIELDS = new Set(["clientId", "kind", "origin", "owner", "name", "
 /** One client: what it is, who vouches for it now, its review digest and trail, and the review acts. */
 export default function ClientPage() {
   const { t } = useTranslation(NS);
-  const [params] = useSearchParams();
-  const id = params.get("id") ?? "";
+  const id = useSelection().get("id") ?? "";
   return (
     <section>
       <p className="mb-2">
@@ -40,7 +39,10 @@ function ClientView(props: { id: string }) {
   const { t } = useTranslation(NS);
   const { api, context, readOnly } = usePortal();
   const loaded = useLoad(() => api.admin<ClientAnswer>(clientRoute(props.id)), [props.id]);
-  const [request, setRequest] = useState<ActRequest | null>(null);
+  // A pending act belongs to the answer it was asked from: a core switch or a
+  // new read of the row drops it (its digest and closure are of that answer).
+  const [pending, setPending] = useState<{ from: unknown; request: ActRequest } | null>(null);
+  const request = pending != null && pending.from === loaded.data ? pending.request : null;
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const publishersReadable = usePublishersReadable();
   const mayReview = context?.permissions.includes("oauthClients:review") === true;
@@ -81,7 +83,7 @@ function ClientView(props: { id: string }) {
 
   const ask = (id: ActId) => {
     setOutcome(null);
-    setRequest(actRequest(t, id, answer, (reason) => act(id, reason)));
+    setPending({ from: loaded.data, request: actRequest(t, id, answer, (reason) => act(id, reason)) });
   };
 
   const held = unapprovedChanges(row);
@@ -136,7 +138,7 @@ function ClientView(props: { id: string }) {
       <Acts states={states} mayReview={mayReview} readOnly={readOnly} onAct={ask} />
       <Registration row={row} />
       <Trail log={row.statusLog ?? []} />
-      <ActDialog request={request} onClose={() => setRequest(null)} />
+      <ActDialog request={request} onClose={() => setPending(null)} />
     </>
   );
 }

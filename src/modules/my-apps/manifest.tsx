@@ -3,7 +3,7 @@ import en from "./locales/en.json";
 import MyAppsPage from "./MyAppsPage";
 
 /**
- * Developer space: The developer's apps (registry clients): list, create, edit a draft, submit, withdraw, rotate the secret. Details: `apps/app?id=<clientId>`. Only when `usePortal().developer?.registration` is `delegated`.
+ * Developer space: The developer's apps (registry clients): list, create, edit a draft, submit, withdraw, rotate the secret. Details: `apps/app#id=<clientId>` (the id in the URL fragment). Only when `usePortal().developer?.registration` is `delegated`.
  * Stub: the routes and requirements are final, the pages are placeholders.
  */
 const myApps = defineModule({

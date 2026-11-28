@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ApiError, ModuleContext, type CoreRef, type DeveloperPolicy, type ModuleApi, type PortalContext, type PortalModuleContext } from "../../contract";
@@ -14,6 +15,7 @@ import mock, { mockDigest, type OauthMockState } from "./mock";
 import type { ClientAnswer, ClientListItem, ClientRowView } from "./types";
 
 const CORE: CoreRef = { id: "core-a", url: "https://core-a.mock.test/", hosting: "eu-1", available: true };
+const CORE_B: CoreRef = { id: "core-b", url: "https://core-b.mock.test/", hosting: "eu-2", available: true };
 const ALL_PERMISSIONS = ["oauthClients:read", "oauthClients:review", "publishers:read", "publishers:review"];
 
 interface Harness {
@@ -38,6 +40,8 @@ function renderModule(
     developer?: DeveloperPolicy | null;
     refuse?: (method: string, path: string) => ApiError | null;
     state?: (s: OauthMockState) => void;
+    /** A "Switch core" button that changes the context's core without remounting the page. */
+    switchable?: boolean;
   } = {},
 ): Harness {
   const permissions = opts.permissions ?? ALL_PERMISSIONS;
@@ -102,15 +106,26 @@ function renderModule(
     developer: opts.developer === undefined ? null : opts.developer,
     api,
   };
-  render(
-    <MemoryRouter initialEntries={[path]}>
-      <ModuleContext.Provider value={value}>
+  function Pages() {
+    const [core, setCore] = useState(CORE);
+    return (
+      <ModuleContext.Provider value={{ ...value, core }}>
+        {opts.switchable === true && (
+          <button type="button" onClick={() => setCore(CORE_B)}>
+            Switch core
+          </button>
+        )}
         <Routes>
           {oauthReview.routes.map((r) => (
             <Route key={r.path} path={`/${r.path}`} element={r.element} />
           ))}
         </Routes>
       </ModuleContext.Provider>
+    );
+  }
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Pages />
     </MemoryRouter>,
   );
   return h;
@@ -172,7 +187,7 @@ describe("[OARV] oauth-review module", () => {
   });
 
   it("[OARV3] a client: level, digest and trail; approve sends the digest shown, then it leaves the queue", async () => {
-    const h = renderModule("/oauth-review/client?id=dev-sleep-tracker");
+    const h = renderModule("/oauth-review/client#id=dev-sleep-tracker");
     expect(await screen.findByRole("heading", { name: "Sleep tracker" })).toBeTruthy();
     const digest = mockDigest(h.state.clients["dev-sleep-tracker"]);
     expect(screen.getByText(digest)).toBeTruthy();
@@ -192,7 +207,7 @@ describe("[OARV] oauth-review module", () => {
   });
 
   it("[OARV4] the row changed since it was read: 409, nothing approved, read again with the new digest", async () => {
-    const h = renderModule("/oauth-review/client?id=dev-sleep-tracker");
+    const h = renderModule("/oauth-review/client#id=dev-sleep-tracker");
     await screen.findByRole("heading", { name: "Sleep tracker" });
     const seen = mockDigest(h.state.clients["dev-sleep-tracker"]);
     // Someone changes a reviewed field while the page is open.
@@ -210,7 +225,7 @@ describe("[OARV] oauth-review module", () => {
   });
 
   it("[OARV5] suspend and withdraw need a reason (checked as the core checks it); resume takes an optional one", async () => {
-    const h = renderModule("/oauth-review/client?id=dev-step-counter");
+    const h = renderModule("/oauth-review/client#id=dev-step-counter");
     await screen.findByRole("heading", { name: "Step counter" });
     // Reviewed: nothing to approve.
     expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(true);
@@ -242,14 +257,14 @@ describe("[OARV] oauth-review module", () => {
   });
 
   it("[OARV6] without the review permission no act is offered", async () => {
-    renderModule("/oauth-review/client?id=dev-sleep-tracker", { permissions: ["oauthClients:read"] });
+    renderModule("/oauth-review/client#id=dev-sleep-tracker", { permissions: ["oauthClients:read"] });
     await screen.findByRole("heading", { name: "Sleep tracker" });
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(screen.getByText(/not decide about them/)).toBeTruthy();
   });
 
   it("[OARV6b] read-only lockdown disables the acts", async () => {
-    renderModule("/oauth-review/client?id=dev-sleep-tracker", { readOnly: true });
+    renderModule("/oauth-review/client#id=dev-sleep-tracker", { readOnly: true });
     await screen.findByRole("heading", { name: "Sleep tracker" });
     expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Suspend" }) as HTMLButtonElement).disabled).toBe(true);
@@ -258,7 +273,7 @@ describe("[OARV] oauth-review module", () => {
 
   it("[OARV6c] a cancelled step-up and an out-of-reach row are told, and the client is read again", async () => {
     let refusal: ApiError | null = new ApiError(0, "step-up-cancelled", "cancelled");
-    const h = renderModule("/oauth-review/client?id=dev-sleep-tracker", { refuse: (m) => (m === "POST" ? refusal : null) });
+    const h = renderModule("/oauth-review/client#id=dev-sleep-tracker", { refuse: (m) => (m === "POST" ? refusal : null) });
     await screen.findByRole("heading", { name: "Sleep tracker" });
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     fireEvent.click(within(dialog()).getByRole("button", { name: "Approve" }));
@@ -271,7 +286,7 @@ describe("[OARV] oauth-review module", () => {
   });
 
   it("[OARV7] a client held for review: approving approves its changes; resume is refused until then", async () => {
-    const h = renderModule("/oauth-review/client?id=lab-results");
+    const h = renderModule("/oauth-review/client#id=lab-results");
     await screen.findByRole("heading", { name: "Lab results" });
     expect(screen.getByText(/Changes not approved yet: redirectUris/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Resume" }) as HTMLButtonElement).disabled).toBe(true);
@@ -285,7 +300,7 @@ describe("[OARV] oauth-review module", () => {
   });
 
   it("[OARV8] a publisher: its apps, its trail, a decision that sends only what changed", async () => {
-    const h = renderModule("/oauth-review/publishers?id=id-dev-alice");
+    const h = renderModule("/oauth-review/publishers#id=id-dev-alice");
     expect(await screen.findByText("Alice Health")).toBeTruthy();
     expect(await screen.findByRole("link", { name: "Sleep tracker" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Step counter" })).toBeTruthy();
@@ -328,7 +343,7 @@ describe("[OARV] oauth-review module", () => {
   });
 
   it("[OARV9b] publishers locked read-only: the decision form is disabled; the queue skips publishers without the permission", async () => {
-    renderModule("/oauth-review/publishers?id=id-dev-bob", { lockdown: { publishers: "readonly" } });
+    renderModule("/oauth-review/publishers#id=id-dev-bob", { lockdown: { publishers: "readonly" } });
     expect(await screen.findByText("Asked by email")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Record the decision" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByLabelText(/^Status/) as HTMLSelectElement).disabled).toBe(true);
@@ -349,7 +364,7 @@ describe("[OARV] oauth-review module", () => {
   });
 
   it("[OARV10b] the client page refuses an id the API client cannot address", async () => {
-    const h = renderModule(`/oauth-review/client?id=${encodeURIComponent("https://agent.example/client.json")}`);
+    const h = renderModule(`/oauth-review/client#id=${encodeURIComponent("https://agent.example/client.json")}`);
     expect(await screen.findByText(/cannot be opened from the portal yet/)).toBeTruthy();
     expect(h.calls).toEqual([]);
   });
@@ -437,5 +452,51 @@ describe("[OARS] oauth-review in the shell", () => {
     fireEvent.click(entry);
     expect(await screen.findByRole("link", { name: "Sleep tracker" })).toBeTruthy();
     expect(api.calls.some((c) => c.startsWith("admin core-a admin/oauth/clients?queue=true"))).toBe(true);
+  });
+
+  it("[OARS2] a pending review act is dropped when the core changes: the dialog does not come back with the old row", async () => {
+    const api = new MockPortalApi({ mfa: [] });
+    render(
+      <MemoryRouter initialEntries={["/oauth-review/client#id=dev-sleep-tracker"]}>
+        <ShellProvider api={api} apiRoot="https://reg.mock.test/" local={DEFAULT_LOCAL_SETTINGS} modules={MODULES}>
+          <App modules={MODULES} />
+        </ShellProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "owner" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("heading", { name: "Sleep tracker" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Core"), { target: { value: "core-b" } });
+    await waitFor(() => expect(api.calls).toContain("admin core-b admin/oauth/clients/dev-sleep-tracker"));
+    expect(await screen.findByRole("heading", { name: "Sleep tracker" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.calls.some((c) => c.includes("/approve"))).toBe(false);
+  });
+});
+
+describe("[OARU] oauth-review page addresses", () => {
+  it("[OARU2] a pending review act belongs to the row it was asked from: a new read of the row drops it", async () => {
+    const h = renderModule("/oauth-review/client#id=dev-sleep-tracker", { switchable: true });
+    await screen.findByRole("heading", { name: "Sleep tracker" });
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(dialog()).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Switch core" }));
+    await waitFor(() => expect(h.calls.filter((c) => c === "GET admin/oauth/clients/dev-sleep-tracker")).toHaveLength(2));
+    expect(await screen.findByRole("heading", { name: "Sleep tracker" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.bodies).toEqual([]);
+  });
+
+  it("[OARU1] client and publisher ids ride in the URL fragment, never in a page's query string", async () => {
+    renderModule("/oauth-review");
+    expect(await screen.findByRole("link", { name: "Sleep tracker" })).toBeTruthy();
+    await screen.findByRole("link", { name: "id-dev-bob" });
+    const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href") ?? "");
+    expect(hrefs).toContain("/oauth-review/client#id=dev-sleep-tracker");
+    expect(hrefs).toContain("/oauth-review/publishers#id=id-dev-bob");
+    for (const href of hrefs) expect(href, href).not.toMatch(/\?(.*&)?id=/);
   });
 });

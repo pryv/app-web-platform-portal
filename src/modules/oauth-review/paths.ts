@@ -1,8 +1,11 @@
+import { selectionPath } from "../../contract";
 import { pageQuery } from "./logic";
 
 /**
  * Addresses of the module's pages (router paths of the admin space) and of
- * the core's routes (relative to `<core>/system/`).
+ * the core's routes (relative to `<core>/system/`). A client id or an account
+ * id rides in the URL fragment of the portal's page (`selectionPath`), never
+ * in its query string; filters and page numbers stay in the query string.
  */
 
 export function clientsPage(params: Record<string, string | number | null | undefined> = {}): string {
@@ -10,7 +13,7 @@ export function clientsPage(params: Record<string, string | number | null | unde
 }
 
 export function clientPage(clientId: string): string {
-  return `/oauth-review/client${pageQuery({ id: clientId })}`;
+  return selectionPath("/oauth-review/client", { id: clientId });
 }
 
 export function publishersPage(params: Record<string, string | number | null | undefined> = {}): string {
@@ -18,7 +21,7 @@ export function publishersPage(params: Record<string, string | number | null | u
 }
 
 export function publisherPage(userId: string): string {
-  return publishersPage({ id: userId });
+  return selectionPath("/oauth-review/publishers", { id: userId });
 }
 
 /**

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ApiError, Button, FormField, Notice, Select, Table, TextInput, usePortal, type Column } from "../../contract";
+import { ApiError, Button, FormField, Notice, Select, Table, TextInput, usePortal, useSelection, type Column } from "../../contract";
 import { NS, useLoad, usePublishersReadable } from "./hooks";
 import { clientName, errorText, formatTime, pageNumber } from "./logic";
 import { allClients, publishersPageOf } from "./load";
@@ -21,13 +21,12 @@ function usePublisherReview(): { may: boolean; readOnly: boolean } {
   };
 }
 
-/** App publishers: the list (`oauth-review/publishers`), or one account (`?id=<account id>`) with its decisions. */
+/** App publishers: the list (`oauth-review/publishers`), or one account (`#id=<account id>`, in the URL fragment) with its decisions. */
 export default function PublishersPage() {
   const { t } = useTranslation(NS);
   const { context } = usePortal();
   const readable = usePublishersReadable();
-  const [params] = useSearchParams();
-  const id = params.get("id");
+  const id = useSelection().get("id");
   let body;
   if (!readable) {
     const hidden = context?.lockdown.publishers === "hidden" || context?.capabilities.includes("publishers") !== true;

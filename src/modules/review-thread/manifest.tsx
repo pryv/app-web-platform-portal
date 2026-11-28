@@ -3,7 +3,7 @@ import en from "./locales/en.json";
 import ReviewThreadPage from "./ReviewThreadPage";
 
 /**
- * Developer space: The review thread of an app's submission: messages with the reviewers, decisions. Page: `apps/review?id=<clientId>`.
+ * Developer space: The review thread of an app's submission: messages with the reviewers, decisions. Page: `apps/review#id=<clientId>` (the id in the URL fragment).
  * Stub: the routes and requirements are final, the pages are placeholders.
  */
 const reviewThread = defineModule({

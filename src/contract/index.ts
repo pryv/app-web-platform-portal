@@ -40,6 +40,7 @@ export {
 } from "./ui";
 export type { Column, ConfirmOptions } from "./ui";
 export { useConfirm } from "./useConfirm";
+export { selectionPath, useSelection } from "./selection";
 export { FanOut } from "./fanOut";
 export { useFanOut } from "./useFanOut";
 export type { FanOutResult } from "./useFanOut";
