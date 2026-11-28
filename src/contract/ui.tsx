@@ -121,32 +121,75 @@ export function Table<T>(props: { columns: Column<T>[]; rows: readonly T[]; rowK
   );
 }
 
+const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
+/** The open modals, the last one on top. */
+const OPEN_MODALS: HTMLElement[] = [];
+
 /**
  * A built-in modal dialog: overlay, title, Escape closes, focus moves into
- * it and back to where it was on close.
+ * it, stays in it (Tab and Shift+Tab cycle through its controls), and goes
+ * back to where it was on close.
  */
 export function Modal(props: { open: boolean; title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
   const titleId = useId();
   const box = useRef<HTMLDivElement>(null);
   const { open, onClose } = props;
+  // The latest `onClose`, so a new function at each render does not move the focus again.
+  const closeRef = useRef(onClose);
   useEffect(() => {
-    if (!open) return;
+    closeRef.current = onClose;
+  });
+  useEffect(() => {
+    const self = box.current;
+    if (!open || self == null) return;
+    OPEN_MODALS.push(self);
+    // Only the dialog on top (a step-up prompt over a confirmation) handles keys and focus.
+    const onTop = () => OPEN_MODALS[OPEN_MODALS.length - 1] === self;
     const before = document.activeElement as HTMLElement | null;
-    const first = box.current?.querySelector<HTMLElement>("input, select, textarea, button");
-    first?.focus();
+    const focusable = () => Array.from(self.querySelectorAll<HTMLElement>(FOCUSABLE));
+    const first = self.querySelector<HTMLElement>("input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])");
+    (first ?? self).focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (!onTop()) return;
+      if (e.key === "Escape") {
+        closeRef.current();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const items = focusable();
+      if (items.length === 0) {
+        e.preventDefault();
+        self.focus();
+        return;
+      }
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      let next: HTMLElement | null = null;
+      if (at === -1) next = e.shiftKey ? items[items.length - 1] : items[0];
+      else if (e.shiftKey && at === 0) next = items[items.length - 1];
+      else if (!e.shiftKey && at === items.length - 1) next = items[0];
+      if (next != null) {
+        e.preventDefault();
+        next.focus();
+      }
+    };
+    // Focus that lands behind the dialog (a click on the page, a script) comes back into it.
+    const onFocusIn = (e: FocusEvent) => {
+      if (onTop() && e.target instanceof Node && !self.contains(e.target)) (focusable()[0] ?? self).focus();
     };
     window.addEventListener("keydown", onKey);
+    document.addEventListener("focusin", onFocusIn);
     return () => {
       window.removeEventListener("keydown", onKey);
+      document.removeEventListener("focusin", onFocusIn);
+      const i = OPEN_MODALS.lastIndexOf(self);
+      if (i !== -1) OPEN_MODALS.splice(i, 1);
       before?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div ref={box} role="dialog" aria-modal="true" aria-labelledby={titleId} className="w-full max-w-md rounded border border-divider bg-card p-4 text-ink">
+      <div ref={box} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className="w-full max-w-md rounded border border-divider bg-card p-4 text-ink">
         <h2 id={titleId} className="mb-3 text-lg font-medium">
           {props.title}
         </h2>
