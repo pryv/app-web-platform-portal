@@ -1,0 +1,300 @@
+import { useState, type FormEvent, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useSearchParams } from "react-router-dom";
+import { ApiError, Button, FormField, Notice, Table, TextArea, useConfirm, usePortal, type CoreRef } from "../../contract";
+import { isRedirect, refusalReason, whenSeconds, type AutoDeletionReset, type UserInfo } from "./api";
+
+type Translate = ReturnType<typeof useTranslation>["t"];
+
+function refusal(err: unknown, t: Translate): string {
+  if (isRedirect(err)) return t("account.otherCore");
+  if (err instanceof ApiError) {
+    if (err.stepUpRequired) return t("stepUpNeeded");
+    if (err.notHere) return t("account.notHere");
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
+function Card(props: { title: string; children: ReactNode }) {
+  return (
+    <section className="mb-4 rounded border border-divider bg-card p-4" aria-label={props.title}>
+      <h2 className="mb-2 text-lg font-medium">{props.title}</h2>
+      {props.children}
+    </section>
+  );
+}
+
+/**
+ * One account, on its core (`users/account?core=<id>&username=<name>`): its
+ * information (an audited read, on request), second-factor reset, auto-deletion
+ * reset, removal of its platform registration. Every act goes to that core.
+ */
+export default function AccountPage() {
+  const { t } = useTranslation("users");
+  const { cores } = usePortal();
+  const [params] = useSearchParams();
+  const username = params.get("username") ?? "";
+  const target = cores.find((c) => c.id === params.get("core")) ?? null;
+  return (
+    <section>
+      <p className="mb-2">
+        <Link to="/users" className="text-primary underline">
+          {t("account.back")}
+        </Link>
+      </p>
+      <h1 className="mb-1 text-2xl font-medium">{t("account.title", { username })}</h1>
+      {target == null || username === "" ? (
+        <Notice tone="danger">{t("account.unknownCore")}</Notice>
+      ) : (
+        <Account key={`${target.id}:${username}`} core={target} username={username} />
+      )}
+    </section>
+  );
+}
+
+function Account(props: { core: CoreRef; username: string }) {
+  const { t } = useTranslation("users");
+  const { core: current, context, readOnly } = usePortal();
+  const { core, username } = props;
+  // The current core's context says what this administrator may do there; on another core the server decides.
+  const known = current?.id === core.id && context != null ? context : null;
+  const may = (permission: string, capability: string) =>
+    known == null ? true : known.permissions.includes(permission) && known.capabilities.includes(capability);
+  const lockedOn = (capability: string) => readOnly || known?.lockdown[capability] === "readonly";
+  return (
+    <>
+      <p className="mb-4 text-muted">{t("account.intro", { core: core.id })}</p>
+      {known == null && <Notice>{t("account.otherCoreHint")}</Notice>}
+      <Information core={core} username={username} />
+      {may("users:resetMfa", "users") && <ResetMfa core={core} username={username} locked={lockedOn("users")} />}
+      {may("autoDeletion:clear", "autoDeletion") && <ClearAutoDeletion core={core} username={username} locked={lockedOn("autoDeletion")} />}
+      {may("users:delete", "users") && <RemoveRegistration core={core} username={username} locked={lockedOn("users")} />}
+    </>
+  );
+}
+
+function Information(props: { core: CoreRef; username: string }) {
+  const { t } = useTranslation("users");
+  const { api } = usePortal();
+  const [state, setState] = useState<{ info?: UserInfo; error?: string; busy?: boolean } | null>(null);
+  const read = () => {
+    setState({ busy: true });
+    api
+      .adminOn<{ userInfo: UserInfo }>(props.core, `user-info/${encodeURIComponent(props.username)}`)
+      .then((body) => setState({ info: body.userInfo }))
+      .catch((err: unknown) => setState({ error: refusal(err, t) }));
+  };
+  const info = state?.info;
+  const storage = info?.storageUsed;
+  return (
+    <Card title={t("info.title")}>
+      <p className="mb-2 text-muted">{t("info.recorded")}</p>
+      {state?.error != null && <Notice tone="danger">{state.error}</Notice>}
+      {info == null ? (
+        <Button variant="secondary" onClick={read} disabled={state?.busy === true}>
+          {t("info.read")}
+        </Button>
+      ) : (
+        <>
+          <dl className="mb-3 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
+            <dt className="font-medium">{t("info.lastAccess")}</dt>
+            <dd>{whenSeconds(info.lastAccess, t("info.never"))}</dd>
+            <dt className="font-medium">{t("info.callsTotal")}</dt>
+            <dd>{info.callsTotal}</dd>
+            {storage != null && typeof storage === "object" ? (
+              Object.entries(storage).map(([k, v]) => (
+                <div key={k} className="contents">
+                  <dt className="font-medium">{t("info.storage", { what: k })}</dt>
+                  <dd>{String(v)}</dd>
+                </div>
+              ))
+            ) : (
+              <>
+                <dt className="font-medium">{t("info.storage", { what: "" })}</dt>
+                <dd>{String(storage ?? "-")}</dd>
+              </>
+            )}
+          </dl>
+          <Table<[string, number]>
+            caption={t("info.perAccess")}
+            rows={Object.entries(info.callsPerAccess)}
+            rowKey={([name]) => name}
+            columns={[
+              { key: "access", header: t("info.access"), render: ([name]) => name || "-" },
+              { key: "calls", header: t("info.calls"), render: ([, n]) => String(n) },
+            ]}
+          />
+        </>
+      )}
+    </Card>
+  );
+}
+
+function ResetMfa(props: { core: CoreRef; username: string; locked: boolean }) {
+  const { t } = useTranslation("users");
+  const { api } = usePortal();
+  const [dialog, confirm] = useConfirm();
+  const [notice, setNotice] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
+  async function reset() {
+    const ok = await confirm({
+      title: t("mfa.confirmTitle", { username: props.username }),
+      message: t("mfa.confirmMessage", { username: props.username }),
+      confirmLabel: t("mfa.submit"),
+      tone: "danger",
+    });
+    if (!ok) return;
+    setNotice(null);
+    try {
+      await api.adminOn(props.core, `users/${encodeURIComponent(props.username)}/mfa`, { method: "DELETE" });
+      setNotice({ tone: "success", text: t("mfa.done", { username: props.username }) });
+    } catch (err) {
+      setNotice({ tone: "danger", text: refusal(err, t) });
+    }
+  }
+  return (
+    <Card title={t("mfa.title")}>
+      {dialog}
+      <p className="mb-2 text-muted">{t("mfa.intro")}</p>
+      {notice != null && <Notice tone={notice.tone}>{notice.text}</Notice>}
+      <Button variant="danger" onClick={() => void reset()} disabled={props.locked}>
+        {t("mfa.submit")}
+      </Button>
+    </Card>
+  );
+}
+
+function ClearAutoDeletion(props: { core: CoreRef; username: string; locked: boolean }) {
+  const { t } = useTranslation("users");
+  const { api } = usePortal();
+  const [dialog, confirm] = useConfirm();
+  const [reason, setReason] = useState("");
+  const [removeSetting, setRemoveSetting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<AutoDeletionReset | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const ok = await confirm({
+      title: t(removeSetting ? "autoDeletion.confirmRemoveTitle" : "autoDeletion.confirmTitle", { username: props.username }),
+      message: t(removeSetting ? "autoDeletion.confirmRemoveMessage" : "autoDeletion.confirmMessage"),
+      confirmLabel: t("autoDeletion.submit"),
+      tone: removeSetting ? "danger" : "primary",
+    });
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try {
+      const body: Record<string, unknown> = { username: props.username, reason: reason.trim() };
+      if (removeSetting) body.removeSetting = true;
+      setResult(
+        await api.adminOn<AutoDeletionReset>(props.core, "admin/auto-deletion/clear", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+          redirect: "manual",
+        }),
+      );
+    } catch (err) {
+      const why = refusalReason(err);
+      if (why === "date-schedule" || why === "erasure-in-progress") setError(t(`autoDeletion.${why}`));
+      else if (err instanceof ApiError && err.status === 409) setError(t("autoDeletion.claimed"));
+      else setError(refusal(err, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title={t("autoDeletion.title")}>
+      {dialog}
+      <form onSubmit={submit}>
+        <p className="mb-2 text-muted">{t("autoDeletion.intro")}</p>
+        {error != null && <Notice tone="danger">{error}</Notice>}
+        {result != null && (
+          <Notice tone="success">
+            <p>{t(result.cleared ? "autoDeletion.cleared" : "autoDeletion.unchanged")}</p>
+            <p className="text-sm">
+              {t("autoDeletion.was", { mode: result.was.mode, action: result.was.action, at: whenSeconds(result.was.deleteAt, "-") })}
+            </p>
+            <p className="text-sm">
+              {t("autoDeletion.now", { mode: result.autoDeletion.mode, action: result.autoDeletion.action, at: whenSeconds(result.autoDeletion.deleteAt, "-") })}
+            </p>
+            <p className="text-sm">{t(`autoDeletion.notified.${result.notified}`)}</p>
+          </Notice>
+        )}
+        <FormField label={t("autoDeletion.reason")} hint={t("autoDeletion.reasonHint")}>
+          <TextArea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} rows={2} disabled={props.locked} />
+        </FormField>
+        <label className="mb-3 flex items-start gap-2">
+          <input type="checkbox" checked={removeSetting} onChange={(e) => setRemoveSetting(e.target.checked)} disabled={props.locked} />
+          <span>{t("autoDeletion.removeSetting")}</span>
+        </label>
+        <Button type="submit" disabled={busy || props.locked || reason.trim() === ""}>
+          {t("autoDeletion.submit")}
+        </Button>
+      </form>
+    </Card>
+  );
+}
+
+/**
+ * `DELETE /system/users/:username?onlyReg=true`: removes the account's
+ * platform-side fields (unique and indexed fields). The account and its data
+ * stay on its core: a full erasure is not offered through an admin session.
+ */
+function RemoveRegistration(props: { core: CoreRef; username: string; locked: boolean }) {
+  const { t } = useTranslation("users");
+  const { api } = usePortal();
+  const [dialog, confirm] = useConfirm();
+  const [previewed, setPreviewed] = useState(false);
+  const [notice, setNotice] = useState<{ tone: "success" | "danger" | "info"; text: string } | null>(null);
+  const path = (dryRun: boolean) =>
+    `users/${encodeURIComponent(props.username)}?${new URLSearchParams({ onlyReg: "true", ...(dryRun ? { dryRun: "true" } : {}) }).toString()}`;
+
+  async function preview() {
+    setNotice(null);
+    try {
+      await api.adminOn(props.core, path(true), { method: "DELETE" });
+      setPreviewed(true);
+      setNotice({ tone: "info", text: t("registration.previewed", { username: props.username }) });
+    } catch (err) {
+      setNotice({ tone: "danger", text: refusal(err, t) });
+    }
+  }
+
+  async function remove() {
+    const ok = await confirm({
+      title: t("registration.confirmTitle", { username: props.username }),
+      message: t("registration.confirmMessage"),
+      confirmLabel: t("registration.submit"),
+      tone: "danger",
+      typeToConfirm: props.username,
+    });
+    if (!ok) return;
+    try {
+      await api.adminOn(props.core, path(false), { method: "DELETE" });
+      setNotice({ tone: "success", text: t("registration.done", { username: props.username }) });
+      setPreviewed(false);
+    } catch (err) {
+      setNotice({ tone: "danger", text: refusal(err, t) });
+    }
+  }
+
+  return (
+    <Card title={t("registration.title")}>
+      {dialog}
+      <p className="mb-2 text-muted">{t("registration.intro")}</p>
+      {notice != null && <Notice tone={notice.tone}>{notice.text}</Notice>}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" onClick={() => void preview()} disabled={props.locked}>
+          {t("registration.preview")}
+        </Button>
+        <Button variant="danger" onClick={() => void remove()} disabled={props.locked || !previewed}>
+          {t("registration.submit")}
+        </Button>
+      </div>
+    </Card>
+  );
+}

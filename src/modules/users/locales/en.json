@@ -1,4 +1,103 @@
 {
   "title": "Accounts",
-  "nav": "Accounts"
+  "nav": "Accounts",
+  "intro": "The accounts of each core. Open an account to act on it on its core.",
+  "readOnly": "The operator manages this feature elsewhere: it is read-only here.",
+  "stepUpNeeded": "This act needs you to confirm your sign-in.",
+  "search": {
+    "label": "Username starts with",
+    "hint": "Empty: every account.",
+    "submit": "Search"
+  },
+  "col": {
+    "username": "Username",
+    "email": "Email",
+    "language": "Language"
+  },
+  "list": {
+    "empty": "No account.",
+    "count": "{{total}} matching accounts on this core.",
+    "range": "{{from}} to {{to}} of {{total}} on this core.",
+    "previous": "Previous page",
+    "next": "Next page"
+  },
+  "extId": {
+    "title": "Release an external id",
+    "intro": "When an external id was claimed by the wrong account: the account that held it is told (by mail when mail is configured) and gets an entry in its own trail. The answer never names that account.",
+    "namespace": "Namespace",
+    "blindedValue": "Blinded value",
+    "blindedHint": "The blinded form of the id, as the namespace's apps send it.",
+    "reason": "Reason",
+    "reasonHint": "Sent to the account that held the id (at most 500 characters).",
+    "submit": "Release the id",
+    "confirmTitle": "Release this external id?",
+    "confirmMessage": "The account holding this id in {{namespace}} loses it and is told why.",
+    "doneMail": "Released on core {{core}}; its former holder was told by mail.",
+    "doneAudit": "Released on core {{core}}; recorded in its former holder's trail (no mail on this platform).",
+    "notHeld": "No account holds this id (answer of core {{core}}).",
+    "unreachable": "The id is held on a core you cannot reach from here."
+  },
+  "account": {
+    "back": "All accounts",
+    "title": "Account {{username}}",
+    "intro": "On core {{core}}.",
+    "unknownCore": "This page needs a core you can reach and a username (open it from the list of accounts).",
+    "otherCoreHint": "This is not your current core: the core decides what your roles allow there.",
+    "notHere": "Refused on this core: your roles do not allow this here (it needs a grant made on this core), or the account is not on this core.",
+    "otherCore": "This account lives on another core: open it from that core's section of the list."
+  },
+  "info": {
+    "title": "Information",
+    "recorded": "Reading it is recorded in the platform trail, in the account's own trail and in yours.",
+    "read": "Read the account information",
+    "lastAccess": "Last use",
+    "never": "never",
+    "callsTotal": "API calls",
+    "storage": "Storage used {{what}}",
+    "perAccess": "Calls per access",
+    "access": "Access",
+    "calls": "Calls"
+  },
+  "mfa": {
+    "title": "Second factor",
+    "intro": "Removes the account's second factor (for a holder who lost it). The holder is told when one was set.",
+    "submit": "Reset the second factor",
+    "confirmTitle": "Reset the second factor of {{username}}?",
+    "confirmMessage": "{{username}} signs in with the password alone until they set up a second factor again.",
+    "done": "The second factor of {{username}} is removed."
+  },
+  "autoDeletion": {
+    "title": "Pending auto-deletion",
+    "intro": "Stops a pending deletion for a holder who cannot sign in yet: the schedule starts again from now, with its reminders. The holder is told, with your reason.",
+    "reason": "Reason",
+    "reasonHint": "Sent to the holder (at most 500 characters).",
+    "removeSetting": "Remove the holder's own setting (only on their own verified request): the platform's policy applies again.",
+    "submit": "Reset the schedule",
+    "confirmTitle": "Restart the auto-deletion schedule of {{username}}?",
+    "confirmMessage": "The schedule starts again from now.",
+    "confirmRemoveTitle": "Remove the auto-deletion setting of {{username}}?",
+    "confirmRemoveMessage": "The holder's own schedule is removed; only do this on their own verified request.",
+    "cleared": "Done.",
+    "unchanged": "Nothing to change: no pending schedule to restart.",
+    "was": "Before: {{mode}}, {{action}}, due {{at}}.",
+    "now": "Now: {{mode}}, {{action}}, due {{at}}.",
+    "notified": {
+      "mail": "The holder was told by mail.",
+      "audit-only": "Recorded in the account's trail (no mail on this platform).",
+      "none": "Not mailed and not recorded in the account's trail."
+    },
+    "date-schedule": "The holder chose a date: there is no clock to restart. Removing their setting is only for their own verified request.",
+    "erasure-in-progress": "The erasure of this account has started; it cannot be stopped.",
+    "claimed": "A beneficiary already controls this account: the transfer was completed."
+  },
+  "registration": {
+    "title": "Platform registration",
+    "intro": "Removes the account's platform-side fields (its unique fields such as the email, and its indexed fields). The account and its data stay on its core; a full erasure is done with the platform's admin key (DELETE /users/<username> on its core).",
+    "preview": "Preview the removal",
+    "previewed": "Preview: the platform fields of {{username}} can be removed. Nothing was changed.",
+    "submit": "Remove the platform registration",
+    "confirmTitle": "Remove the platform registration of {{username}}?",
+    "confirmMessage": "Its unique and indexed fields are removed from the platform. This cannot be undone from the portal.",
+    "done": "The platform registration of {{username}} is removed."
+  }
 }

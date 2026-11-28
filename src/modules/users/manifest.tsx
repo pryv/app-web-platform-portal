@@ -1,10 +1,13 @@
 import { defineModule } from "../../contract";
+import AccountPage from "./AccountPage";
 import en from "./locales/en.json";
 import UsersPage from "./UsersPage";
 
 /**
- * Admin space: Accounts per core: list, information, second-factor reset, deletion, external id release, auto-deletion clear. Details page: `users/account?core=<id>&username=<name>`.
- * Stub: the routes and requirements are final, the pages are placeholders.
+ * Admin space: accounts per core (list with a username prefix and pages),
+ * external id release, and one account's page
+ * (`users/account?core=<id>&username=<name>`): information, second-factor
+ * reset, auto-deletion reset, removal of its platform registration.
  */
 const users = defineModule({
   id: "users",
@@ -14,7 +17,7 @@ const users = defineModule({
   ],
   routes: [
     { path: "users", element: <UsersPage /> },
-    { path: "users/account", element: <UsersPage /> },
+    { path: "users/account", element: <AccountPage /> },
   ],
   requires: { capabilities: ["users"], permissions: ["users:read"] },
   fanOut: true,
