@@ -1,10 +1,13 @@
 import { defineModule } from "../../contract";
 import en from "./locales/en.json";
-import SetupPage from "./SetupPage";
+import { ChecksStep, FinishStep, FirstAdminStep } from "./SetupPage";
 
 /**
- * Admin space: The setup wizard while setup is pending: checks, first administrator (signed-in account), finish. Uses `usePortal().setup` and `api.setup()` / `api.setupFirstAdmin()`. The shell mock answers `setup/checks`, `setup/first-admin` and `setup/finish` itself.
- * Stub: the routes and requirements are final, the pages are placeholders.
+ * Admin space: the setup steps while setup is pending, on the setup session
+ * the shell opened from the setup code: Checks (advisory), First
+ * administrator (the signed-in account becomes `owner` at scope `platform`),
+ * Finish (then the "after setup" checklist, on the administrator's session).
+ * No other route takes the setup session.
  */
 const setup = defineModule({
   id: "setup",
@@ -15,9 +18,9 @@ const setup = defineModule({
     { label: "setup:nav.finish", path: "setup/finish", order: 3 },
   ],
   routes: [
-    { path: "setup/checks", element: <SetupPage /> },
-    { path: "setup/first-admin", element: <SetupPage />, signIn: true },
-    { path: "setup/finish", element: <SetupPage /> },
+    { path: "setup/checks", element: <ChecksStep /> },
+    { path: "setup/first-admin", element: <FirstAdminStep />, signIn: true },
+    { path: "setup/finish", element: <FinishStep /> },
   ],
   requires: { setup: "pending" },
   wizardStep: { order: 1, optional: false },

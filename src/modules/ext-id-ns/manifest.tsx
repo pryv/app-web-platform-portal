@@ -3,8 +3,8 @@ import en from "./locales/en.json";
 import ExtIdNsPage from "./ExtIdNsPage";
 
 /**
- * Admin space: Namespaces of external ids: list, read, write, delete.
- * Stub: the routes and requirements are final, the pages are placeholders.
+ * Admin space: namespaces of external ids: list, create, change label and
+ * default mode, delete (forced with a typed confirmation while ids are linked).
  */
 const extIdNs = defineModule({
   id: "ext-id-ns",

@@ -3,8 +3,8 @@ import en from "./locales/en.json";
 import MailPage from "./MailPage";
 
 /**
- * Admin space: Mail templates (list, read, write, delete) and a test mail.
- * Stub: the routes and requirements are final, the pages are placeholders.
+ * Admin space: mail templates held in the platform store (list, read,
+ * write, delete) and a test mail.
  */
 const mail = defineModule({
   id: "mail",

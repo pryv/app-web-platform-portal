@@ -1,4 +1,31 @@
 {
   "title": "Certificates",
-  "nav": "Certificates"
+  "nav": "Certificates",
+  "intro": "Certificates of the platform's names, stored in the platform store (validity only: keys never leave the cores). Read through core {{core}}.",
+  "loading": "Loading...",
+  "none": "No certificate stored yet: the core issues one once its names resolve to it.",
+  "readOnly": "Read-only",
+  "soon": "{{days}} (renew soon)",
+  "col": {
+    "hostname": "Name",
+    "issued": "Issued",
+    "expires": "Expires",
+    "days": "Days left",
+    "actions": "Actions"
+  },
+  "action": {
+    "renew": "Renew now",
+    "renewHost": "Renew {{hostname}} now"
+  },
+  "confirm": {
+    "title": "Renew the certificate of {{hostname}} now?",
+    "body": "The core that renews certificates asks the certificate authority for a new one now (it counts against the authority's rate limits); cores pick it up from the platform store.",
+    "renew": "Renew"
+  },
+  "done": "{{hostname}} renewed: valid until {{at}}.",
+  "error": {
+    "load": "The certificates could not be read: {{message}}",
+    "notHere": "Your roles do not let you renew certificates on this core.",
+    "refused": "The renewal failed: {{message}}"
+  }
 }

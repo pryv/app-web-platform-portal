@@ -1,4 +1,63 @@
 {
   "title": "External id namespaces",
-  "nav": "External id namespaces"
+  "nav": "External id namespaces",
+  "intro": "Kinds of external ids an account can be linked to (a national id, a patient number...). Platform-wide: every core reads the same namespaces.",
+  "loading": "Loading...",
+  "none": "No namespace yet.",
+  "readOnly": "Read-only",
+  "col": {
+    "namespace": "Namespace",
+    "label": "Label",
+    "mode": "Default mode",
+    "created": "Created",
+    "actions": "Actions"
+  },
+  "mode": {
+    "hint": "hint (the id helps find the account)",
+    "forced": "forced (the id must match the account)"
+  },
+  "action": {
+    "new": "Add a namespace",
+    "edit": "Edit",
+    "editNs": "Edit {{namespace}}",
+    "delete": "Delete",
+    "deleteNs": "Delete {{namespace}}",
+    "save": "Save",
+    "cancel": "Cancel"
+  },
+  "formNew": "New namespace",
+  "formEdit": "Namespace {{namespace}}",
+  "field": {
+    "namespace": "Name",
+    "namespaceHint": "2 to 63 lowercase letters, digits and '-', starting with a letter or a digit. It cannot be renamed.",
+    "label": "Label",
+    "labelHint": "Shown to people, 1 to 80 characters (default: the name).",
+    "mode": "Default mode",
+    "modeHint": "Used when an app does not say which mode it asks for."
+  },
+  "confirm": {
+    "createTitle": "Create the namespace {{namespace}}?",
+    "createBody": "The core makes its salt (never shown, never changed). Default mode: {{mode}}.",
+    "create": "Create",
+    "updateTitle": "Change the namespace {{namespace}}?",
+    "updateBody": "Its label and default mode ({{mode}}) change on every core; the linked ids stay.",
+    "update": "Change",
+    "deleteTitle": "Delete the namespace {{namespace}}?",
+    "deleteBody": "Apps can no longer link ids of this namespace.",
+    "delete": "Delete",
+    "forceTitle": "Accounts still hold ids of {{namespace}}",
+    "forceBody": "Deleting it anyway loses its salt: the ids linked to accounts can never be matched again, even if a namespace of the same name is created later.",
+    "force": "Delete anyway"
+  },
+  "done": {
+    "created": "{{namespace}} created.",
+    "updated": "{{namespace}} changed.",
+    "deleted": "{{namespace}} deleted."
+  },
+  "error": {
+    "load": "The namespaces could not be read: {{message}}",
+    "name": "The name is 2 to 63 lowercase letters, digits and '-', starting with a letter or a digit.",
+    "notHere": "Your roles do not let you do this on this core.",
+    "other": "The core refused: {{message}}"
+  }
 }

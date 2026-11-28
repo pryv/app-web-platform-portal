@@ -1,6 +1,68 @@
 {
   "title": "Mail",
   "nav": "Mail",
+  "intro": "Mail templates stored in the platform store replace the core's built-in templates of the same type, language and part. Read through core {{core}}.",
+  "propagation": "A change applies at once on the core that writes it; the other cores read it at their next restart.",
+  "loading": "Loading...",
+  "stored": "Stored templates",
+  "none": "No stored template: every mail uses the built-in templates.",
+  "noWrite": "Your roles let you read the mail templates on this core, not change them (mail:write).",
+  "col": {
+    "type": "Mail",
+    "lang": "Language",
+    "part": "Part",
+    "length": "Characters",
+    "actions": "Actions"
+  },
+  "action": {
+    "edit": "Edit",
+    "view": "View",
+    "openId": "Open {{id}}",
+    "delete": "Delete",
+    "deleteId": "Delete {{id}}",
+    "new": "Add a template",
+    "save": "Save",
+    "close": "Close"
+  },
+  "formTitle": "New template",
+  "formEditTitle": "Template {{id}}",
+  "field": {
+    "type": "Mail",
+    "lang": "Language",
+    "langHint": "A language code, for example en or fr.",
+    "part": "Part",
+    "pug": "Template (Pug)",
+    "pugHint": "Tags, text and escaped values such as #{USERNAME}: code, includes and unescaped output are refused by the core."
+  },
+  "confirm": {
+    "saveTitle": "Store the template {{id}}?",
+    "saveBody": "Every mail of this type, language and part uses it from now on, on this core at once and on the others at their next restart.",
+    "save": "Store it",
+    "deleteTitle": "Delete the template {{id}}?",
+    "deleteBody": "The core goes back to its built-in template for this mail (a mail without one is no longer sent in this language).",
+    "delete": "Delete"
+  },
+  "done": {
+    "saved": "{{id}} stored.",
+    "deleted": "{{id}} deleted: the built-in template applies again."
+  },
+  "test": {
+    "title": "Send a test mail",
+    "recipient": "Recipient address",
+    "send": "Send",
+    "confirmTitle": "Send a test mail to {{recipient}}?",
+    "confirmBody": "The core sends the {{type}} mail in {{lang}} now, with test values.",
+    "sent": "The test mail was sent to {{recipient}}.",
+    "notSent": "The core did not send the test mail."
+  },
+  "error": {
+    "problems": "The core refused the template: {{problems}}",
+    "unavailable": "The core cannot do it now: {{message}}",
+    "notHere": "Your roles do not let you do this on this core, or this template does not exist.",
+    "unreadable": "This core answered the template in a form this portal cannot read.",
+    "segments": "Mail, language and part are lowercase letters, digits and '-'.",
+    "other": "The core refused: {{message}}"
+  },
   "afterSetup": {
     "mail": {
       "label": "Mail",

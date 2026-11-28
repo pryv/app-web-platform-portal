@@ -1,0 +1,133 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it } from "vitest";
+import { ApiError } from "../../contract";
+import { defineMock } from "../../contract/mock";
+import { MODULES } from "../../modules";
+import App from "../../shell/App";
+import { MOCK_SETUP_CODE, MockPortalApi } from "../../shell/api/mock";
+import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
+import { ShellProvider } from "../../shell/ShellProvider";
+import { fakeSetupSession, renderModulePage } from "../config/testHarness";
+import { ChecksStep, FinishStep, FirstAdminStep } from "./SetupPage";
+
+const CHECKS = [
+  { id: "config", status: "ok", title: "Administration configuration", detail: "portal, setup and administrator session keys are valid." },
+  { id: "dns", status: "blocking", title: "DNS delegation", detail: "The embedded DNS server is on but neither dns.publicIp nor core.ip is set." },
+  { id: "mfa", status: "info", title: "Second factor", detail: "MFA is off for administrators." },
+];
+
+function setupMock(opts: { owner?: boolean } = {}) {
+  return defineMock({
+    setup: [
+      { method: "GET", path: "setup/checks", handle: () => ({ checks: CHECKS }) },
+      {
+        method: "POST",
+        path: "setup/finish",
+        handle: () => {
+          if (opts.owner !== true) throw new ApiError(400, "invalid-operation", "Setup needs a first administrator before it can finish.");
+          return { setup: { state: "ready", readyAt: 1 } };
+        },
+      },
+    ],
+  });
+}
+
+describe("[PBST] setup steps", () => {
+  it("[PBST1] without the setup session a step sends to the setup code", async () => {
+    renderModulePage(<ChecksStep />, { mock: setupMock(), setup: fakeSetupSession(false) });
+    expect(await screen.findByText("The setup steps need the setup code first.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Enter the setup code" }).getAttribute("href")).toBe("/setup");
+  });
+
+  it("[PBST2] checks: every check with its status; blocking ones are counted but never stop the next steps", async () => {
+    const h = renderModulePage(<ChecksStep />, { mock: setupMock(), setup: fakeSetupSession() });
+    const list = await screen.findByRole("list", { name: "Checks" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+    expect(within(list).getByText("DNS delegation")).toBeTruthy();
+    expect(within(list).getByText("Blocking")).toBeTruthy();
+    expect(screen.getByText(/1 blocking item\(s\)/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Next: the first administrator" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Run the checks again" }));
+    await waitFor(() => expect(h.calls.filter((c) => c === "setup GET setup/checks")).toHaveLength(2));
+  });
+
+  it("[PBST3] first administrator: confirmed, then the signed-in account holds owner at scope platform", async () => {
+    const h = renderModulePage(<FirstAdminStep />, {
+      mock: setupMock(),
+      setup: fakeSetupSession(),
+      username: "alice",
+      firstAdmin: () => ({ role: { userId: "id-alice", grants: [{ role: "owner", scope: "platform" }] } }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Make alice the first administrator" }));
+    const dialog = await screen.findByRole("dialog", { name: "Make alice the first administrator?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Make it the owner" }));
+    expect(await screen.findByText("alice is the first administrator.")).toBeTruthy();
+    expect(screen.getByText("owner at scope platform")).toBeTruthy();
+    expect(h.calls).toEqual(["setupFirstAdmin"]);
+  });
+
+  it("[PBST4] first administrator: a sign-in without the required second factor says what to do", async () => {
+    renderModulePage(<FirstAdminStep />, {
+      mock: setupMock(),
+      setup: fakeSetupSession(),
+      username: "alice",
+      firstAdmin: () => {
+        throw new ApiError(403, "forbidden", "second factor", { mfaRequired: true });
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Make alice the first administrator" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Make it the owner" }));
+    expect(await screen.findByText(/enable it on this account, sign out, sign in again/)).toBeTruthy();
+  });
+
+  it("[PBST5] finish: refused without an owner (link to the step), then ready and the checklist", async () => {
+    const session = fakeSetupSession();
+    renderModulePage(<FinishStep />, { mock: setupMock(), setup: session });
+    fireEvent.click(await screen.findByRole("button", { name: "Finish the setup" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Finish the setup?" })).getByRole("button", { name: "Finish" }));
+    expect(await screen.findByText(/needs its first administrator before it can finish/)).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: "First administrator" }).length).toBeGreaterThan(0);
+    expect(session.refreshed).toBe(0);
+  });
+
+  it("[PBST6] finish: the platform is read again and the page goes to the after-setup checklist", async () => {
+    const session = fakeSetupSession();
+    renderModulePage(<FinishStep />, { mock: setupMock({ owner: true }), setup: session });
+    fireEvent.click(await screen.findByRole("button", { name: "Finish the setup" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Finish" }));
+    expect(await screen.findByTestId("navigated")).toBeTruthy();
+    expect(session.refreshed).toBe(1);
+  });
+
+  it("[PBST7] in the shell: setup code, checks, first administrator, finish, then the checklist", async () => {
+    const api = new MockPortalApi({ setup: "pending", mfa: [] });
+    render(
+      <MemoryRouter initialEntries={["/setup"]}>
+        <ShellProvider api={api} apiRoot="https://reg.mock.test/" local={DEFAULT_LOCAL_SETTINGS} modules={MODULES}>
+          <App modules={MODULES} />
+        </ShellProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.change(await screen.findByLabelText(/Setup code/), { target: { value: MOCK_SETUP_CODE } });
+    fireEvent.click(screen.getByRole("button", { name: "Start the setup" }));
+    await screen.findByText("The setup code was accepted: follow the steps below.");
+    fireEvent.click(within(screen.getByRole("main")).getByRole("link", { name: "Checks" }));
+    expect(await screen.findByRole("list", { name: "Checks" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "Next: the first administrator" }));
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "developer" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Make developer the first administrator" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Make it the owner" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Next: finish the setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Finish the setup" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Finish" }));
+    await waitFor(() => expect(api.scenario.setup).toBe("ready"));
+    expect(api.scenario.grants.developer.map((g) => g.role)).toEqual(["owner"]);
+    // The checklist opens with the new owner's own admin session.
+    fireEvent.click(await screen.findByRole("button", { name: "Continue to the administration as developer" }));
+    expect(await screen.findByRole("heading", { name: "After setup: what to review next" })).toBeTruthy();
+    expect(api.calls).toContain("openAdminSession");
+  });
+});

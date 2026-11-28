@@ -1,6 +1,150 @@
 {
   "title": "Platform configuration",
   "nav": "Platform configuration",
+  "intro": "Values held in the platform store replace the configuration files of every core. Read through core {{core}}.",
+  "loading": "Loading...",
+  "sections": "Sections",
+  "section": {
+    "all": "All",
+    "identity": "Identity of the platform",
+    "registration": "Registration policy",
+    "account-policy": "Account policy",
+    "apps": "App registration",
+    "portal": "Portal",
+    "other": "Other keys"
+  },
+  "sectionHint": {
+    "identity": "Name, home page, support and terms addresses, and the catalogues every app and core loads.",
+    "registration": "Who may create an account: decided by each core's configuration files, shown here.",
+    "account-policy": "Password rules, session length and second factor: decided by each core's configuration files (the platform store does not hold the sign-in policy). Shown here; changed in the files.",
+    "apps": "Whether accounts may register OAuth apps, and what an app of each level may do.",
+    "portal": "Spaces and modules this portal shows on the platform.",
+    "other": "Other keys the platform store may hold."
+  },
+  "sectionEmpty": "This core cannot hold any key of this section in the platform store yet.",
+  "noWrite": "Your roles let you read the platform configuration on this core, not change it (config:write).",
+  "stale": "Another administrator changed the platform configuration since this page was read: the values below may be out of date. Reload them before changing anything.",
+  "col": {
+    "key": "Key",
+    "value": "Value on this core",
+    "source": "From",
+    "state": "State",
+    "actions": "Actions"
+  },
+  "label": {
+    "service.name": "Platform name",
+    "service.home": "Home page",
+    "service.support": "Support page",
+    "service.terms": "Terms of use",
+    "service.eventTypes": "Event types catalogue",
+    "service.assets.definitions": "Sign-in button and page assets",
+    "oauth.clientRegistration.mode": "App registration",
+    "oauth.clientRegistration.whoMayRegister": "Who may register apps",
+    "portal.spaces": "Portal spaces",
+    "portal.modules.disabled": "Modules switched off",
+    "portal.modules.order": "Modules listed first"
+  },
+  "source": {
+    "store": "Platform store",
+    "local": "This core's files"
+  },
+  "updatedBy": {
+    "session": "by {{userId}} through {{coreId}}, {{at}}",
+    "admin-key": "with the admin key through {{coreId}}, {{at}}",
+    "setup": "during setup through {{coreId}}, {{at}}",
+    "cli": "on the command line of {{coreId}}, {{at}}"
+  },
+  "state": {
+    "locked": "Locked on this core: managed outside the API",
+    "lockedIcon": "Locked",
+    "pinned": "Pinned to this core's files: a store value does not apply here",
+    "notApplied": "Not applied on this core: {{reason}}",
+    "stepUp": "A change needs a recent second factor",
+    "restart": "Applies after a restart",
+    "live": "Applies at once",
+    "localOverride": "This core's files say {{value}} (replaced by the platform store)"
+  },
+  "blocked": {
+    "readOnly": "Read-only",
+    "locked": "Locked",
+    "pinned": "Change it on a core that does not pin it",
+    "capability": "Needs {{permission}}"
+  },
+  "action": {
+    "edit": "Change",
+    "editKey": "Change {{key}}",
+    "unset": "Back to the files",
+    "unsetKey": "Back to the files: {{key}}",
+    "save": "Save",
+    "cancel": "Cancel",
+    "reload": "Reload"
+  },
+  "editTitle": "Change {{key}}",
+  "hint": {
+    "text": "Plain text.",
+    "url": "An address starting with https:// (http:// where the key allows it).",
+    "number": "A whole number.",
+    "boolean": "true or false.",
+    "enum": "One of the listed values.",
+    "list": "One name per line.",
+    "json": "A JSON value."
+  },
+  "invalid": {
+    "number": "Enter a number.",
+    "json": "This is not valid JSON."
+  },
+  "confirm": {
+    "setTitle": "Change {{key}}?",
+    "set": "Change it",
+    "unsetTitle": "Give {{key}} back to the configuration files?",
+    "unsetBody": "The platform store value is removed: each core reads its own configuration files again.",
+    "unset": "Remove the store value",
+    "before": "Now",
+    "after": "After",
+    "filesValue": "the value of each core's files",
+    "everyCore": "This applies to every core of the platform, except a core that pins the key to its files."
+  },
+  "appliesAt": {
+    "live": "It applies at once on this core, and on the others at their next check.",
+    "restart": "It applies on each core after its next restart."
+  },
+  "done": {
+    "set": "{{key}} changed.",
+    "unset": "{{key}} reads the configuration files again."
+  },
+  "behind": {
+    "title": "Cores not yet on revision {{rev}} of the platform configuration:",
+    "core": "{{core}}: revision {{rev}}",
+    "never": "{{core}}: has not read the platform store yet",
+    "hint": "The last process of each core to read the store says which revision it runs: a core listed here has not reloaded yet (it does at its next check), or needs a restart for keys read at boot."
+  },
+  "restart": "Values read at boot (they apply on each core after its restart): {{keys}}.",
+  "error": {
+    "load": "The platform configuration could not be read: {{message}}",
+    "invalid": "The core refused this value: {{errors}}",
+    "locked": "The operator locked this key on this core: it is managed outside the API.",
+    "pinned": "This core takes this key from its own files: change it through another core.",
+    "step-up": "This change needs a recent second factor: confirm your sign-in, then try again.",
+    "not-here": "Your roles do not let you change this on this core.",
+    "other": "The change failed: {{message}}"
+  },
+  "shown": {
+    "noPermission": "Reading this needs configEffective:read on this core.",
+    "notHere": "Your roles do not let you read this core's effective configuration.",
+    "error": "This core's configuration could not be read: {{message}}",
+    "redacted": "(hidden)",
+    "empty": "No value set.",
+    "registration": {
+      "open": "Registration is open: anyone may create an account.",
+      "closed": "Registration is closed: no account can be created.",
+      "invitation": "Registration needs an invitation token.",
+      "unknown": "Registration policy: set in the files (this core does not show it)."
+    },
+    "registrationFiles": "The policy is set in the configuration files (invitationTokens, hostings); restart to apply.",
+    "manageInvitations": "Manage invitation tokens",
+    "policyFiles": "Changed in the configuration files of each core, then restart it.",
+    "openCliOnly": "What stays on the command line"
+  },
   "afterSetup": {
     "identity": {
       "label": "Identity of the platform",

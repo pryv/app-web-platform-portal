@@ -3,8 +3,9 @@ import en from "./locales/en.json";
 import CliOnlyPage from "./CliOnlyPage";
 
 /**
- * Admin space: What stays on the command line (backup, migrate, reconcile, SSO links, adding a core), with the command to run.
- * Stub: the routes and requirements are final, the pages are placeholders.
+ * Admin space: what stays on the command line (adding a core, backups,
+ * migrations, reconcile passes, SSO links, setup and administrators without
+ * the API, configuration), with the exact commands. Calls no route.
  */
 const cliOnly = defineModule({
   id: "cli-only",
