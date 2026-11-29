@@ -1,38 +1,114 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - Unreleased
 
 ### Added
 
+- Administration modules (they were registered stubs in 0.1.0):
+  - `roles` (Administrators): every administrator grant of the platform, revocation of one grant, a role
+    granted at a scope to an existing account, and the invitation of a new administrator with a one-time
+    administrator code (confirmed first, as a danger for the owner role).
+  - `users` (Accounts), one section per core: accounts with a username prefix search and pages; an account's
+    page on its core (selection in the URL fragment, name checked): information (read on request, recorded),
+    second-factor reset, pending auto-deletion reset, removal of the platform registration; release of an
+    external id claimed by the wrong account, tried on each listed core, telling an admin-gate refusal ("needs a
+    grant made on that core") from "no account holds this id".
+  - `audit` (Administration trail), one section per core: filters (time, act, who, what, account name for
+    administrators who may read accounts), pages, continuation of a stopped search.
+  - `erasures`: the erasure ledger per core, with pages, and the lookup of one account by id or name.
+  - `config-effective` (Effective configuration): each core's digests compared, a core's keys on request, JSON
+    download.
+  - `setup`: the setup steps on the setup session (checks, first administrator, finish), then the after-setup
+    checklist.
+  - `config` (Platform configuration): editor of the keys the platform store holds (source, lock, pin, not
+    applied here, step-up, when a change applies, cores still on an older revision, keys read at boot), every
+    write confirmed and sent with the revision read; registration and account policy shown read-only.
+  - `mail` (templates and a test mail), `certs` (validity and a forced renewal), `ext-id-ns` (external id
+    namespaces), `cli-only` (what stays on the command line, with the exact commands, adding a core included).
+  - `oauth-review`: review queue (clients waiting for a reviewer, pending publishers), every client with filters
+    (level, status, origin, region) and pages, one client with its current level, review digest, held changes
+    and trail, and the acts approve (with the digest shown; a changed client is refused and read again), withdraw
+    the review, suspend, resume; publishers with their apps, trail and decisions. Every act is confirmed in a
+    built-in dialog with its reason. The after-setup checklist's "Apps" entry opens the queue.
+  - `invitations`: the platform's invitation tokens by id with their consumed state (a usable token seeded from
+    the configuration on a core without a key to list it is shown without an id and is not deletable; the
+    account that used a token only for a platform-wide reader); create 1 to 100 tokens (optional description),
+    shown once with a copy action and a "not shown again" notice, a warning when the answer could not be read
+    in full and before leaving the tab; delete by id; the core's refusal to delete the last token is explained.
+  - `observability`: the telemetry settings (enabled, endpoint, reporting interval, app name, log level) with
+    where each value comes from, the OTLP headers as set or not set only; changes confirmed value by value,
+    applied at each core's restart, a recent second factor asked by the core; a value this core's files
+    override is said to apply to the other cores; the two header refusals explained, the stored headers
+    removed with an endpoint change only behind a confirmation that restates the change; this core's
+    event-types and audit status.
+  - `dns`: the runtime DNS records of the platform's zone; add, replace and delete with a confirmation and a
+    recent second factor; ACME challenge records listed without an act, and the core's refusals (a name an
+    account holds, a reserved name: an ACME challenge record or a name the platform answers itself) explained.
+- Still registered stubs (routes, requirements, nav, mock routes; placeholder pages): the developer modules
+  `my-apps`, `app-team`, `publisher`, `review-thread`, and the submission page of `oauth-review`.
 - Step-up prompt: an admin call refused with 403 `{ stepUp: true }` first tries the step-up with the current
   sign-in, else asks for the password (and the second-factor code) in a built-in dialog, signs in again,
-  confirms the step-up on the home core and repeats the call once; cancelling gives the refusal back.
+  confirms the step-up on the home core and repeats the call once; cancelling rejects the call with
+  `ApiError` id `step-up-cancelled` (the core's refusal in `data.cause`).
 - Shell pages `claim` (redeem an administrator code, `POST /system/admin/roles/claim`, then open the admin
   session), `my-roles` (grants, what they give on the current core and why not, local policy, step-up state,
-  from `GET /system/admin/session`) and `after-setup` (checklist built from the modules' `afterSetup` entries).
+  from `GET /system/admin/session`) and `after-setup` (checklist built from the modules' `afterSetup` entries;
+  an entry whose module is switched off or not available on this core is greyed with the reason; opening or
+  skipping an entry ticks it, kept in this browser per platform, the only use of `localStorage`).
 - Setup session in the shell: the `setup` page takes the setup code (`POST /system/setup/session`); setup steps
   call `api.setup()` and `api.setupFirstAdmin()`, use `usePortal().setup`, and mark the routes that need a
   signed-in account with `signIn: true`; they need no admin session and declare no permission.
 - UI kit in the contract: `Button`, `FormField`, `TextInput`, `Select`, `TextArea`, `Notice`, `Table`, `Modal`,
   `ConfirmDialog`, `useConfirm()` (with `typeToConfirm`), `CoreSection`, `ModulePlaceholder`; a test refuses
-  `window.confirm`, `alert` and `prompt` in application code.
+  `window.confirm`, `alert` and `prompt` in application code. The modal keeps the focus inside (Tab cycles,
+  Escape closes, the focus returns); with a dialog over another, only the top one handles keys.
 - Fan-out helper `useFanOut()` and `FanOut`: one call and one section per listed core; a core answering 404
   says the administrator's roles do not reach it.
 - `ApiError` exported by the contract, with `notHere` (404 from the admin gate); `serverNames` (roles and
   their permissions, permissions, capabilities, step-up and platform-only permissions).
+- `selectionPath(path, selection)` and `useSelection()` in the contract: what a page is about goes in the URL
+  fragment of the portal's own page.
 - Module mocks: `src/modules/<id>/mock.ts` with `defineMock()`, found by the mock API on its own, checked by a
   test against the core's route table (method, path, permission; `planned` for routes the core does not serve
   yet), never in a regular build. The mock covers claim codes, the setup session, step-up freshness, local
-  policy and denied permissions.
+  policy and denied permissions. A mock route may declare `stepUp` when the core's method asks for a recent
+  second factor (a test ties it to the core's methods), and `check()`, the method's own checks, run before the
+  step-up as the core does.
 - `scripts/server-snapshot.mjs`: snapshot of the core's administration contract (route table, permission,
   capability and role names, step-up and platform-only permissions) in `src/shell/server-snapshot.json`;
   `src/shell/serverNames.ts` reads it, and tests check the modules, the shell's calls and the mocks against it.
-- Registered stubs (routes, requirements, nav, mock routes; placeholder pages) for the administration modules
-  `roles`, `users`, `audit`, `erasures`, `config-effective`, `setup`, `config`, `mail`, `certs`, `ext-id-ns`,
-  `cli-only`, `invitations`, `observability`, `dns`, `oauth-review`, and the developer modules `my-apps`,
-  `app-team`, `publisher`, `review-thread`.
+- Modules may require a platform's own capability names (`x-<name>`, `portal.customCapabilities`).
 - Core portal settings may carry `developer: { registration, whoMayRegister }`; modules read it as
   `usePortal().developer`.
+
+### Changed
+
+- The portal context follows a core's lockdown: `lockdown` comes from `lockdown.capabilities` (the top-level
+  entries were read before, so a real core's lockdown was ignored), and `PortalContext` gains `lockdownKeys`
+  (`lockdown.platformConfig.readonly`), `denied` (from `subject.denied`) and `localPolicy`. Additive: contract 1.
+- Gates: a capability locked `hidden` says so although the core leaves it out of `capabilities`; a permission
+  this core's local policy refuses says so.
+- The Pages layout (`scripts/pages-layout.mjs`) refuses a build whose `404.html` is not the static page; a
+  test serves the laid-out tree with Pages semantics and checks that an unknown path, also under a version
+  directory, answers 404 with the root `404.html`.
+- HTTP client: a 2xx `text/plain` answer that is not a JSON object is given as its text (an empty one as an
+  empty text), and an error answer whose `error` is a string keeps it as the message.
+- `api.account()` and `api.setup()` return a rejected promise for a call refused before any request, as
+  `api.admin()` does, instead of throwing.
+
+### Security
+
+- A page's selection (account name, core, client id, publisher id) is in the URL fragment of the portal's own
+  address, never in its query string, so it is not sent with page requests (hosted-site proxy, static host,
+  access logs) nor in a Referer.
+- The API client never follows a redirect unless the call sets `redirect` itself, so a credential header never
+  travels where an answer points; a redirect answer is `ApiError` status 0 with the id `redirected`.
+- A step-up after a new sign-in ends the personal token it replaces, and a new token whose step-up failed is
+  ended too.
+
+## 0.1.0 - 2026-11-27
+
+### Added
 
 - Portal shell: layout, navigation, two spaces (`admin` at the site root, `developer` under `developer/`),
   core switcher, sign-in on the account's home core with second factor, admin session (bearer token in memory
@@ -62,14 +138,6 @@
 
 ### Changed
 
-- The portal context follows a core's lockdown: `lockdown` comes from `lockdown.capabilities` (the top-level
-  entries were read before, so a real core's lockdown was ignored), and `PortalContext` gains `lockdownKeys`
-  (`lockdown.platformConfig.readonly`), `denied` (from `subject.denied`) and `localPolicy`. Additive: contract 1.
-- Gates: a capability locked `hidden` says so although the core leaves it out of `capabilities`; a permission
-  this core's local policy refuses says so.
-- The Pages layout (`scripts/pages-layout.mjs`) refuses a build whose `404.html` is not the static page; a
-  test serves the laid-out tree with Pages semantics and checks that an unknown path, also under a version
-  directory, answers 404 with the root `404.html`.
 - The HTTP client follows the core's administration routes: admin session answer
   `{ adminSession: { token, expiresAt (ms), userId, homeCore, mfaAt, stepUpFresh, permissions } }` (no `grants`),
   setup status `{ setup: { state, ... } }`, portal context `{ portalContext: { core, setup, subject, capabilities,
