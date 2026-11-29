@@ -78,8 +78,8 @@ export default function ObservabilityPage() {
   const key = `${core?.id}:${round}`;
   const [result, setResult] = useState<{ key: string; view?: ObservabilityView; error?: string } | null>(null);
   const [message, setMessage] = useState<{ tone: "success" | "danger"; text: ReactNode } | null>(null);
-  /** A change the core refused because stored headers would follow a new endpoint. */
-  const [bound, setBound] = useState<Change | null>(null);
+  /** A change the core refused because stored headers would follow a new endpoint, with the answer it was made from. */
+  const [bound, setBound] = useState<{ key: string; change: Change } | null>(null);
   const [busy, setBusy] = useState(false);
   const [dialog, confirm] = useConfirm();
 
@@ -94,6 +94,19 @@ export default function ObservabilityPage() {
   }, [api, key, t]);
   const current = result?.key === key ? result : null;
   const view = current?.view ?? null;
+  // A refused change belongs to the answer it was made from and to the form as it was.
+  const pendingBound = bound != null && bound.key === key ? bound.change : null;
+
+  /** Each field of a change, before and after. */
+  function changeLines(change: Change, before: ObservabilityView) {
+    return (
+      <ul className="mb-2 list-disc pl-5">
+        {FIELDS.filter((f) => f in change).map((f) => (
+          <li key={f}>{t("confirm.line", { field: t(`field.${f}`), before: shown(t, f, before), after: shownChange(t, f, change[f]) })}</li>
+        ))}
+      </ul>
+    );
+  }
 
   /** Sends a confirmed change; true when the core took it. */
   async function send(change: Change): Promise<boolean> {
@@ -101,12 +114,22 @@ export default function ObservabilityPage() {
     setMessage(null);
     setBound(null);
     try {
-      await setObservability(api, change);
-      setMessage({ tone: "success", text: t("done.saved") });
+      const after = await setObservability(api, change);
+      // A stored value this core's files override is stored for the platform, not used here.
+      const hidden = FIELDS.filter((f) => f in change && change[f] !== null && after.origins[f] === "local");
+      setMessage({
+        tone: "success",
+        text: (
+          <>
+            {t("done.saved")}
+            {hidden.length > 0 && <> {t("done.hiddenHere", { fields: hidden.map((f) => t(`field.${f}`)).join(", "), count: hidden.length })}</>}
+          </>
+        ),
+      });
       setRound((r) => r + 1);
       return true;
     } catch (err) {
-      if (refusalOf(err).kind === "headers-bound") setBound(change);
+      if (refusalOf(err).kind === "headers-bound") setBound({ key, change });
       setMessage({ tone: "danger", text: refusalText(err, t) });
       return false;
     } finally {
@@ -116,19 +139,12 @@ export default function ObservabilityPage() {
 
   async function submit(change: Change): Promise<boolean> {
     if (view == null) return false;
-    const fields = FIELDS.filter((f) => f in change);
     const ok = await confirm({
       title: t("confirm.saveTitle"),
       message: (
         <>
-          <ul className="mb-2 list-disc pl-5">
-            {fields.map((f) => (
-              <li key={f}>
-                {t("confirm.line", { field: t(`field.${f}`), before: shown(t, f, view), after: shownChange(t, f, change[f]) })}
-              </li>
-            ))}
-          </ul>
-          {fields.includes("endpoint") && <p className="mb-2">{t("confirm.endpoint")}</p>}
+          {changeLines(change, view)}
+          {"endpoint" in change && <p className="mb-2">{t("confirm.endpoint")}</p>}
           <p>{t("confirm.restart")}</p>
         </>
       ),
@@ -139,15 +155,21 @@ export default function ObservabilityPage() {
   }
 
   async function clearAndSend() {
-    if (bound == null) return;
+    if (pendingBound == null || view == null) return;
     const ok = await confirm({
       title: t("confirm.clearTitle"),
-      message: t("confirm.clearBody"),
+      message: (
+        <>
+          <p className="mb-2">{t("confirm.clearBody")}</p>
+          {changeLines(pendingBound, view)}
+          <p>{t("confirm.restart")}</p>
+        </>
+      ),
       confirmLabel: t("confirm.clear"),
       tone: "danger",
     });
     if (!ok) return;
-    await send({ ...bound, clearHeaders: true });
+    await send({ ...pendingBound, clearHeaders: true });
   }
 
   async function removeStored(field: Field) {
@@ -197,7 +219,7 @@ export default function ObservabilityPage() {
       {readOnly && <Notice tone="warning">{t("readOnly")}</Notice>}
       {!readOnly && !mayWrite && <Notice>{t("noWrite")}</Notice>}
       {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
-      {bound != null && mayWrite && (
+      {pendingBound != null && mayWrite && (
         <div className="mb-3">
           <Button variant="danger" disabled={busy} onClick={clearAndSend}>
             {t("action.clearAndSave")}
@@ -214,18 +236,21 @@ export default function ObservabilityPage() {
           <p className="text-sm text-muted">{t("originHint")}</p>
         </div>
       )}
-      {view != null && mayWrite && <EditForm key={key} view={view} busy={busy} onSubmit={submit} />}
+      {view != null && mayWrite && <EditForm key={key} view={view} busy={busy} onSubmit={submit} onEdit={() => setBound(null)} />}
       <Status />
     </section>
   );
 }
 
-function EditForm(props: { view: ObservabilityView; busy: boolean; onSubmit: (change: Change) => Promise<boolean> }) {
+function EditForm(props: { view: ObservabilityView; busy: boolean; onSubmit: (change: Change) => Promise<boolean>; onEdit: () => void }) {
   const { t } = useTranslation("observability");
   const [form, setForm] = useState<FormValues>(() => formOf(props.view));
   const [problem, setProblem] = useState<{ field: Field; key: string } | null>(null);
   const [nothing, setNothing] = useState(false);
-  const set = (patch: Partial<FormValues>) => setForm({ ...form, ...patch });
+  const set = (patch: Partial<FormValues>) => {
+    setForm({ ...form, ...patch });
+    props.onEdit();
+  };
   const errorOf = (field: Field) => (problem?.field === field ? t(problem.key) : null);
 
   async function submit(ev: FormEvent) {

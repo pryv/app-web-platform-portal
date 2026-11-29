@@ -4,13 +4,15 @@
   "intro": "With invitation tokens stored, registration asks for one: each token registers one account. Tokens are known here by their id; a token itself is shown only once, when it is created.",
   "platformWide": "Tokens are shared by every core of the platform. Read through core {{core}}.",
   "readOnly": "The operator locked invitation tokens on this core: they can be read here, not changed.",
-  "noWrite": "Your roles let you read the invitation tokens on this core, not create or delete them (invitations:write).",
+  "noWrite": "Your roles let you read the invitation tokens on this core, not create or delete them (invitations:write, given at scope platform only).",
   "loading": "Loading...",
   "stored_one": "{{count}} stored token, {{unused}} not used",
   "stored_other": "{{count}} stored tokens, {{unused}} not used",
   "none": "No stored token: registration follows invitationTokens of the configuration files.",
+  "unlistedHint": "A token without an id was seeded from invitationTokens of the configuration and is still usable. This core has no key to list it under a deletable id (accountErasure.ledger.hmacKey or auth.adminAccessKey in its configuration), so it cannot be deleted from this page.",
   "col": {
     "id": "Id",
+    "noId": "No id",
     "description": "Description",
     "createdAt": "Created",
     "state": "State",
@@ -18,7 +20,12 @@
   },
   "state": {
     "unused": "Not used",
-    "used": "Used on {{when}} by {{by}}"
+    "used": "Used on {{when}} by {{by}}",
+    "usedOn": "Used on {{when}}",
+    "usedBy": "Used by {{by}}",
+    "usedOnly": "Used",
+    "deletedAccount": "an account since deleted",
+    "unlisted": "Seeded from the configuration: not deletable here"
   },
   "action": {
     "delete": "Delete",
@@ -37,7 +44,9 @@
   "created": {
     "title_one": "{{count}} new token",
     "title_other": "{{count}} new tokens",
-    "once": "Copy them now: they are not shown again. The core keeps only their id; once this panel is closed or the page left, nobody can read them back.",
+    "once": "Copy them now: they are not shown again. The core keeps only their id; once this panel is closed or the page left, nobody can read them back. What you copied stays in this device's clipboard after the panel is closed.",
+    "short_one": "You asked for {{count}} token; the core's answer held {{answered}}, and this portal could read {{read}}. A token it could not read may exist and register an account: find it in the list by its creation time and delete it.",
+    "short_other": "You asked for {{count}} tokens; the core's answer held {{answered}}, and this portal could read {{read}}. Tokens it could not read may exist and register accounts: find them in the list by their creation time and delete them.",
     "tokens": "Tokens, one per line",
     "copy": "Copy",
     "copied": "Copied to the clipboard.",
@@ -59,7 +68,7 @@
     "deleted": "Token {{id}} deleted."
   },
   "error": {
-    "lastToken": "This is the last stored token, and the configuration does not set invitationTokens: without a token registration would be open to anyone, so the core keeps it. Create another token first, or close registration in the configuration files (invitationTokens: []) and restart the cores.",
+    "lastToken": "This is the last stored token: without it registration would fall back to invitationTokens of the configuration files (open to anyone when it is not set, its static tokens reusable when it lists some), so the core keeps it. Create another token first, or close registration in the configuration files (invitationTokens: []) and restart the cores.",
     "stepUpCancelled": "Cancelled: the act needs a recent second factor.",
     "locked": "The operator locked invitation tokens on this core: they cannot be changed here.",
     "notHere": "Your roles do not let you do this on this core, or this token no longer exists.",

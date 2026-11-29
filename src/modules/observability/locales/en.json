@@ -61,18 +61,20 @@
   "confirm": {
     "saveTitle": "Change the telemetry settings?",
     "line": "{{field}}: {{before}} -> {{after}}",
-    "endpoint": "The endpoint decides where every core sends its telemetry. The act needs a recent second factor.",
-    "restart": "Each core loads the change at its next restart.",
+    "endpoint": "The endpoint decides where every core sends its telemetry.",
+    "restart": "Each core loads the change at its next restart. The act needs a recent second factor.",
     "save": "Save",
     "clearTitle": "Remove the stored OTLP headers?",
-    "clearBody": "The stored headers hold the credential of the current telemetry backend: they would be sent to the new endpoint, so the core removes them in the same act. Set the new backend's headers afterwards on a core's shell (bin/observability.js set-header).",
+    "clearBody": "The stored headers hold the credential of the current telemetry backend: they would be sent to the new endpoint, so the core removes them in the same act, and this portal cannot put them back. Set the new backend's headers afterwards on a core's shell (bin/observability.js set-header). The change sent with it:",
     "clear": "Remove them and change the endpoint",
     "removeTitle": "Remove the stored value of {{field}}?",
-    "removeBody": "The cores go back to the value of their own files, or to the default, at their next restart.",
+    "removeBody": "The cores go back to the value of their own files, or to the default, at their next restart. The act needs a recent second factor.",
     "remove": "Remove"
   },
   "done": {
-    "saved": "Saved. Each core loads the change at its next restart."
+    "saved": "Saved. Each core loads the change at its next restart.",
+    "hiddenHere_one": "This core's files set {{fields}}: they keep their value on this core; the stored value applies to the cores whose files do not set it.",
+    "hiddenHere_other": "This core's files set {{fields}}: they keep their values on this core; the stored values apply to the cores whose files do not set them."
   },
   "status": {
     "title": "Status of core {{core}}",

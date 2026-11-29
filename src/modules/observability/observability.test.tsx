@@ -6,6 +6,8 @@ import App from "../../shell/App";
 import { MockPortalApi } from "../../shell/api/mock";
 import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
 import { ShellProvider } from "../../shell/ShellProvider";
+import { ApiError } from "../../contract";
+import { defineMock } from "../../contract/mock";
 import { renderModulePage } from "../config/testHarness";
 import { changeOf, endpointProblem, parseView } from "./api";
 import observabilityMock, { seedObservability, type ObservabilityMockState } from "./mock";
@@ -24,7 +26,8 @@ describe("[PCOB] observability", () => {
   it("[PCOB1] shows each setting with where it comes from, the headers as set only, the restart notice and this core's status", async () => {
     renderModulePage(<ObservabilityPage />, { mock: observabilityMock, permissions: ALL });
     await screen.findByRole("table");
-    expect(within(row("Endpoint (OTLP)")).getByText("https://otel.mock.test:4318")).toBeTruthy();
+    // As the core answers it: through the URL parser.
+    expect(within(row("Endpoint (OTLP)")).getByText("https://otel.mock.test:4318/")).toBeTruthy();
     expect(within(row("Endpoint (OTLP)")).getByText("Platform store")).toBeTruthy();
     expect(within(row("Log level")).getByText("This core's files")).toBeTruthy();
     expect(within(row("OTLP headers")).getByText("Set")).toBeTruthy();
@@ -45,6 +48,8 @@ describe("[PCOB] observability", () => {
     expect(within(dialog).getByText("App name: Mock Platform -> Lab platform")).toBeTruthy();
     expect(within(dialog).getByText("Reporting interval: Default (300 seconds) -> 600 seconds")).toBeTruthy();
     expect(within(dialog).queryByText(/decides where every core sends/)).toBeNull();
+    // Every change needs a recent second factor, not only an endpoint change.
+    expect(within(dialog).getByText(/The act needs a recent second factor/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Saved. Each core loads the change at its next restart.")).toBeTruthy();
     expect(stateOf(h).stored).toEqual({ ...seedObservability().stored, appName: "Lab platform", flushIntervalSeconds: 600 });
@@ -63,6 +68,8 @@ describe("[PCOB] observability", () => {
     expect(stateOf(h).stored.endpoint).toBe("https://otel.mock.test:4318");
     fireEvent.click(screen.getByRole("button", { name: "Remove the stored headers and change the endpoint" }));
     const clear = await screen.findByRole("dialog", { name: "Remove the stored OTLP headers?" });
+    // The confirmation restates the change it sends.
+    expect(within(clear).getByText("Endpoint (OTLP): https://otel.mock.test:4318/ -> https://collector.example.org")).toBeTruthy();
     fireEvent.click(within(clear).getByRole("button", { name: "Remove them and change the endpoint" }));
     expect(await screen.findByText("Saved. Each core loads the change at its next restart.")).toBeTruthy();
     expect(stateOf(h).stored.endpoint).toBe("https://collector.example.org");
@@ -95,12 +102,115 @@ describe("[PCOB] observability", () => {
     expect(h.calls.filter((c) => c.startsWith("admin PUT"))).toHaveLength(1);
   });
 
-  it("[PCOB6] without observability:write, or locked read-only: no form and no removal", async () => {
+  it("[PCOB6] without observability:write: no form and no removal", async () => {
     renderModulePage(<ObservabilityPage />, { mock: observabilityMock, permissions: ["observability:read"] });
     expect(await screen.findByText(/not change them \(observability:write/)).toBeTruthy();
     await screen.findByRole("table");
     expect(screen.queryByRole("form")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
+  });
+
+  it("[PCOB9] locked read-only on this core, with observability:write held: no form and no removal", async () => {
+    renderModulePage(<ObservabilityPage />, { mock: observabilityMock, permissions: ALL, readOnly: true });
+    expect(await screen.findByText(/The operator locked observability on this core/)).toBeTruthy();
+    await screen.findByRole("table");
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
+  });
+
+  it("[PCOB10] the headers button goes with the refused change: an edit of the form drops it", async () => {
+    const h = renderModulePage(<ObservabilityPage />, { mock: observabilityMock, permissions: ALL });
+    const form = await screen.findByRole("form", { name: "Change the settings" });
+    fireEvent.change(within(form).getByLabelText(/Endpoint/), { target: { value: "https://a.example.org" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Change the telemetry settings?" })).getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("button", { name: "Remove the stored headers and change the endpoint" })).toBeTruthy();
+    fireEvent.change(within(form).getByLabelText(/Endpoint/), { target: { value: "https://b.example.org" } });
+    expect(screen.queryByRole("button", { name: "Remove the stored headers and change the endpoint" })).toBeNull();
+    expect(stateOf(h).stored.endpoint).toBe("https://otel.mock.test:4318");
+    expect(stateOf(h).headers).toBe("db");
+  });
+
+  it("[PCOB11] a stored value this core's files override is said to apply to the other cores", async () => {
+    const state = { ...seedObservability(), local: { logLevel: "warn", flushIntervalSeconds: 120 } } as unknown as Record<string, unknown>;
+    const h = renderModulePage(<ObservabilityPage />, { mock: observabilityMock, permissions: ALL, state });
+    const form = await screen.findByRole("form", { name: "Change the settings" });
+    fireEvent.change(within(form).getByLabelText(/Reporting interval/), { target: { value: "900" } });
+    fireEvent.change(within(form).getByLabelText(/App name/), { target: { value: "Lab platform" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Change the telemetry settings?" })).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/Saved\. .* This core's files set Reporting interval: they keep their value on this core/)).toBeTruthy();
+    expect(screen.queryByText(/files set .*App name/)).toBeNull();
+    expect(stateOf(h).stored.flushIntervalSeconds).toBe(900);
+  });
+
+  it("[PCOB12] a write the core refuses for its lockdown, or out of reach, is told; a bad body is refused before the step-up", async () => {
+    const refusals = [new ApiError(403, "admin-lockdown-capability", "locked"), new ApiError(404, "unknown-resource", "Not found")];
+    const mock = defineMock({
+      ...observabilityMock,
+      admin: (observabilityMock.admin ?? []).map((r) =>
+        r.method === "PUT"
+          ? {
+              ...r,
+              handle: () => {
+                throw refusals.shift();
+              },
+            }
+          : r,
+      ),
+    });
+    const h = renderModulePage(<ObservabilityPage />, { mock, permissions: ALL });
+    for (const text of [/The operator locked observability on this core: the settings cannot be changed here/, /Your roles do not let you do this on this core/]) {
+      fireEvent.click(await screen.findByRole("button", { name: "Remove the stored value of App name" }));
+      fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the stored value of App name?" })).getByRole("button", { name: "Remove" }));
+      expect(await screen.findByText(text)).toBeTruthy();
+    }
+    await expect(h.call("admin", "admin/observability", { method: "PUT", body: JSON.stringify({ headers: { a: "b" } }) })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("[PCOB13] in the portal: a cancelled step-up says so, and nothing is stored", async () => {
+    const api = new MockPortalApi({ mfa: [] });
+    render(
+      <MemoryRouter initialEntries={["/observability"]}>
+        <ShellProvider api={api} apiRoot="https://reg.mock.test/" local={DEFAULT_LOCAL_SETTINGS} modules={MODULES}>
+          <App modules={MODULES} />
+        </ShellProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "owner" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    const form = await screen.findByRole("form", { name: "Change the settings" });
+    api.expireStepUp();
+    fireEvent.change(within(form).getByLabelText(/App name/), { target: { value: "Lab platform" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Change the telemetry settings?" })).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Confirm your sign-in" })).getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText("Cancelled: the act needs a recent second factor.")).toBeTruthy();
+    expect(within(row("App name")).getByText("Mock Platform")).toBeTruthy();
+  });
+
+  it("[PCOB14] in the portal: a body the core refuses answers 400 before any step-up prompt", async () => {
+    const api = new MockPortalApi({ mfa: [] });
+    render(
+      <MemoryRouter initialEntries={["/observability"]}>
+        <ShellProvider api={api} apiRoot="https://reg.mock.test/" local={DEFAULT_LOCAL_SETTINGS} modules={MODULES}>
+          <App modules={MODULES} />
+        </ShellProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "owner" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    const form = await screen.findByRole("form", { name: "Change the settings" });
+    api.expireStepUp();
+    // An endpoint the form lets through and the core refuses (cleartext to a public host).
+    fireEvent.change(within(form).getByLabelText(/Endpoint/), { target: { value: "http://collector.example.org" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Change the telemetry settings?" })).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/The core refused the values: `endpoint`: cleartext http/)).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Confirm your sign-in" })).toBeNull();
+    expect(api.calls).not.toContain("stepUpAdminSession");
   });
 
   it("[PCOB7] the change form helpers: only changed fields, emptied values removed, endpoint checks", () => {

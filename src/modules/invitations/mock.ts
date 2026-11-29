@@ -3,15 +3,19 @@ import { defineMock, type MockCall } from "../../contract/mock";
 
 /**
  * Mock routes of the invitation tokens (`npm run dev:mock`, tests), with the
- * server's shapes: the list answers `{ invitations: [{ id, createdAt,
- * createdBy, description, consumedAt, consumedBy }] }` (ids only), a creation
- * takes `{ count?, description? }` and answers the new tokens once, a deletion
- * is by id and keeps the last token while `invitationTokens` is not set in the
- * configuration (registration would open).
+ * server's shapes. The list answers `{ invitations: [{ id, createdAt,
+ * createdBy, description, consumed, consumedAt, consumedBy? }] }`: ids only;
+ * a still usable row seeded from the configuration is listed under a keyed id,
+ * or with a null id when the core has no key; `consumedBy` only to a reader
+ * holding `invitations:read` at scope platform. A creation takes `{ count?,
+ * description? }` and answers the new tokens once. A deletion is by the listed
+ * id and keeps the last row unless the configuration sets `invitationTokens`
+ * to `[]` (registration would fall back to the configuration).
  */
 
 export interface InvitationMockRow {
   token: string;
+  /** The token's own id (its SHA-256 on a core). */
   id: string;
   createdAt: number;
   createdBy: string;
@@ -22,10 +26,16 @@ export interface InvitationMockRow {
 
 export interface InvitationsMockState {
   rows: InvitationMockRow[];
-  /** `invitationTokens` is set in the core's configuration. */
-  configTokensSet: boolean;
+  /** `invitationTokens` of the core's configuration: not set, a list of static tokens, or `[]`. */
+  configTokens: "unset" | "static" | "closed";
+  /** The core has a key to list seeded rows under (`accountErasure.ledger.hmacKey` or `auth.adminAccessKey`). */
+  ledgerKey: boolean;
+  /** The reader holds `invitations:read` at scope platform (the list then names who used a token). */
+  platformWide: boolean;
   counter: number;
 }
+
+export const CONFIG_SEED = "config-seed";
 
 /** A stand-in for the SHA-256 of a token: 64 hex characters, stable per token. */
 export function mockId(token: string): string {
@@ -38,6 +48,12 @@ export function mockId(token: string): string {
   return out;
 }
 
+/** The id a row is listed and deleted by, as the core decides it. */
+export function listedId(s: InvitationsMockState, r: InvitationMockRow): string | null {
+  if (r.createdBy !== CONFIG_SEED || r.consumedBy != null || r.consumedAt != null) return r.id;
+  return s.ledgerKey ? mockId(`invitation-id:${r.id}`) : null;
+}
+
 function row(token: string, extra: Partial<InvitationMockRow> = {}): InvitationMockRow {
   return { token, id: mockId(token), createdAt: 1_700_000_000_000, createdBy: "id-owner", description: "", consumedAt: null, consumedBy: null, ...extra };
 }
@@ -45,10 +61,13 @@ function row(token: string, extra: Partial<InvitationMockRow> = {}): InvitationM
 export function seedInvitations(): InvitationsMockState {
   return {
     rows: [
+      row("mock-config-token", { createdAt: 1_699_000_000_000, createdBy: CONFIG_SEED, description: "Seeded from invitationTokens config" }),
       row("mock-invite-welcome", { description: "Pilot clinic" }),
       row("mock-invite-used", { description: "Pilot clinic", createdAt: 1_700_000_100_000, consumedAt: 1_700_000_500_000, consumedBy: "alice" }),
     ],
-    configTokensSet: false,
+    configTokens: "static",
+    ledgerKey: true,
+    platformWide: true,
     counter: 0,
   };
 }
@@ -67,11 +86,22 @@ export default defineMock({
       method: "GET",
       path: "admin/invitations",
       permission: "invitations:read",
-      handle: (call) => ({
-        invitations: stateOf(call)
-          .rows.map(({ token: _token, ...rest }) => rest)
-          .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1)),
-      }),
+      handle: (call) => {
+        const s = stateOf(call);
+        return {
+          invitations: s.rows
+            .map((r) => ({
+              id: listedId(s, r),
+              createdAt: r.createdAt,
+              createdBy: r.createdBy,
+              description: r.description,
+              consumed: r.consumedBy != null || r.consumedAt != null,
+              consumedAt: r.consumedAt,
+              ...(s.platformWide ? { consumedBy: r.consumedBy } : {}),
+            }))
+            .sort((a, b) => a.createdAt - b.createdAt || ((a.id ?? "") < (b.id ?? "") ? -1 : 1)),
+        };
+      },
     },
     {
       method: "POST",
@@ -102,16 +132,18 @@ export default defineMock({
       handle(call) {
         const s = stateOf(call);
         const { id } = call.params;
-        if (!s.rows.some((r) => r.id === id)) throw new ApiError(404, "unknown-resource", "Unknown invitation token");
-        if (!s.configTokensSet && s.rows.length === 1) {
+        if (!/^[0-9a-f]{64}$/.test(id)) throw new ApiError(404, "unknown-resource", "Unknown invitation token");
+        const target = s.rows.find((r) => listedId(s, r) === id);
+        if (target == null) throw new ApiError(404, "unknown-resource", "Unknown invitation token");
+        if (s.configTokens !== "closed" && s.rows.length === 1) {
           throw new ApiError(
             409,
             "invitations-last-token",
-            "This is the last invitation token: without it registration would be open to anyone (`invitationTokens` is not set in the configuration).",
+            "This is the last invitation token: without it registration would fall back to `invitationTokens` of the configuration (open to anyone when it is not set, its static tokens reusable when it lists some). Create another token first, or set `invitationTokens` to [] to close registration.",
             { id },
           );
         }
-        s.rows = s.rows.filter((r) => r.id !== id);
+        s.rows = s.rows.filter((r) => r !== target);
         return { id, deleted: true };
       },
     },

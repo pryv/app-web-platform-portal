@@ -1,7 +1,18 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, Button, FormField, Notice, Table, TextArea, TextInput, useConfirm, usePortal, type Column } from "../../contract";
-import { createInvitations, deleteInvitation, formProblem, listInvitations, MAX_COUNT, MAX_DESCRIPTION, shortId, type InvitationRow, type NewInvitation } from "./api";
+import {
+  CONSUMER_DELETED,
+  createInvitations,
+  deleteInvitation,
+  formProblem,
+  listInvitations,
+  MAX_COUNT,
+  MAX_DESCRIPTION,
+  shortId,
+  type Creation,
+  type InvitationRow,
+} from "./api";
 
 /**
  * Invitation tokens: with tokens stored, registration asks for one (each token
@@ -16,7 +27,7 @@ function refusal(err: unknown, t: T): string {
   if (err instanceof ApiError) {
     if (err.id === "invitations-last-token") return t("error.lastToken");
     if (err.id === "step-up-cancelled") return t("error.stepUpCancelled");
-    if (err.status === 403 && err.id === "admin-lockdown-capability") return t("error.locked");
+    if (err.status === 403 && err.id != null && err.id.startsWith("admin-lockdown")) return t("error.locked");
     if (err.status === 404) return t("error.notHere");
     if (err.status === 400) return t("error.invalid", { message: err.message });
     return t("error.other", { message: err.message });
@@ -26,6 +37,14 @@ function refusal(err: unknown, t: T): string {
 
 const time = (ms: number | null) => (ms == null ? "-" : new Date(ms).toLocaleString());
 
+/** The state of a row: used (when, by whom when the core says), or not used. */
+function stateText(r: InvitationRow, t: T): string {
+  if (!r.consumed) return t("state.unused");
+  const by = r.consumedBy == null ? null : r.consumedBy === CONSUMER_DELETED ? t("state.deletedAccount") : r.consumedBy;
+  if (r.consumedAt != null) return by != null ? t("state.used", { when: time(r.consumedAt), by }) : t("state.usedOn", { when: time(r.consumedAt) });
+  return by != null ? t("state.usedBy", { by }) : t("state.usedOnly");
+}
+
 export default function InvitationsPage() {
   const { t } = useTranslation("invitations");
   const { api, core, context, readOnly } = usePortal();
@@ -33,7 +52,7 @@ export default function InvitationsPage() {
   const [round, setRound] = useState(0);
   const key = `${core?.id}:${round}`;
   const [result, setResult] = useState<{ key: string; rows?: InvitationRow[]; error?: string } | null>(null);
-  const [created, setCreated] = useState<NewInvitation[] | null>(null);
+  const [created, setCreated] = useState<Creation | null>(null);
   const [message, setMessage] = useState<{ tone: "success" | "danger"; text: ReactNode } | null>(null);
   const [busy, setBusy] = useState(false);
   const [dialog, confirm] = useConfirm();
@@ -49,10 +68,19 @@ export default function InvitationsPage() {
   }, [api, key, t]);
   const current = result?.key === key ? result : null;
 
-  async function remove(row: InvitationRow) {
+  // New tokens not put away: the browser asks before the tab is closed or reloaded.
+  const holding = created != null;
+  useEffect(() => {
+    if (!holding) return;
+    const warn = (ev: BeforeUnloadEvent) => ev.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [holding]);
+
+  async function remove(row: InvitationRow, id: string) {
     const ok = await confirm({
-      title: t("confirm.deleteTitle", { id: shortId(row.id) }),
-      message: row.consumedAt != null ? t("confirm.deleteUsedBody") : t("confirm.deleteBody"),
+      title: t("confirm.deleteTitle", { id: shortId(id) }),
+      message: row.consumed ? t("confirm.deleteUsedBody") : t("confirm.deleteBody"),
       confirmLabel: t("confirm.delete"),
       tone: "danger",
     });
@@ -60,8 +88,8 @@ export default function InvitationsPage() {
     setBusy(true);
     setMessage(null);
     try {
-      await deleteInvitation(api, row.id);
-      setMessage({ tone: "success", text: t("done.deleted", { id: shortId(row.id) }) });
+      await deleteInvitation(api, id);
+      setMessage({ tone: "success", text: t("done.deleted", { id: shortId(id) }) });
       setRound((r) => r + 1);
     } catch (err) {
       setMessage({ tone: "danger", text: refusal(err, t) });
@@ -71,31 +99,32 @@ export default function InvitationsPage() {
   }
 
   const columns: Column<InvitationRow>[] = [
-    { key: "id", header: t("col.id"), render: (r) => <code title={r.id}>{shortId(r.id)}</code> },
+    { key: "id", header: t("col.id"), render: (r) => (r.id == null ? <span className="text-muted">{t("col.noId")}</span> : <code title={r.id}>{shortId(r.id)}</code>) },
     { key: "description", header: t("col.description"), render: (r) => r.description || "-" },
     { key: "createdAt", header: t("col.createdAt"), render: (r) => time(r.createdAt) },
-    {
-      key: "state",
-      header: t("col.state"),
-      render: (r) => (r.consumedAt != null ? t("state.used", { when: time(r.consumedAt), by: r.consumedBy ?? "-" }) : t("state.unused")),
-    },
+    { key: "state", header: t("col.state"), render: (r) => stateText(r, t) },
     ...(mayWrite
       ? [
           {
             key: "actions",
             header: t("col.actions"),
-            render: (r: InvitationRow) => (
-              <Button variant="secondary" disabled={busy} onClick={() => remove(r)} aria-label={t("action.deleteId", { id: shortId(r.id) })}>
-                {t("action.delete")}
-              </Button>
-            ),
+            render: (r: InvitationRow) => {
+              const id = r.id;
+              if (id == null) return <span className="text-sm text-muted">{t("state.unlisted")}</span>;
+              return (
+                <Button variant="secondary" disabled={busy} onClick={() => remove(r, id)} aria-label={t("action.deleteId", { id: shortId(id) })}>
+                  {t("action.delete")}
+                </Button>
+              );
+            },
           },
         ]
       : []),
   ];
 
   const rows = current?.rows ?? [];
-  const unused = rows.filter((r) => r.consumedAt == null).length;
+  const unused = rows.filter((r) => !r.consumed).length;
+  const unlisted = rows.some((r) => r.id == null);
 
   return (
     <section>
@@ -105,22 +134,23 @@ export default function InvitationsPage() {
       <p className="mb-3 text-sm text-muted">{t("platformWide", { core: core?.id ?? "" })}</p>
       {readOnly && <Notice tone="warning">{t("readOnly")}</Notice>}
       {!readOnly && !mayWrite && <Notice>{t("noWrite")}</Notice>}
-      {created != null && <NewTokens tokens={created} onClose={() => setCreated(null)} />}
+      {created != null && <NewTokens creation={created} onClose={() => setCreated(null)} />}
       {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
       {current == null && <p role="status">{t("loading")}</p>}
       {current?.error != null && <Notice tone="danger">{current.error}</Notice>}
       {current?.rows != null && (
         <div className="mb-4">
           <h2 className="mb-2 text-lg font-medium">{t("stored", { count: rows.length, unused })}</h2>
-          <Table columns={columns} rows={rows} rowKey={(r) => r.id} empty={t("none")} />
+          <Table columns={columns} rows={rows} rowKey={(r) => r.key} empty={t("none")} />
+          {unlisted && <p className="mt-2 text-sm text-muted">{t("unlistedHint")}</p>}
         </div>
       )}
       {mayWrite && (
         <CreateForm
           disabled={busy || created != null}
-          onCreated={(tokens) => {
+          onCreated={(creation) => {
             setMessage(null);
-            setCreated(tokens);
+            setCreated(creation);
             setRound((r) => r + 1);
           }}
           onError={(err) => setMessage({ tone: "danger", text: refusal(err, t) })}
@@ -133,7 +163,7 @@ export default function InvitationsPage() {
 
 function CreateForm(props: {
   disabled: boolean;
-  onCreated: (tokens: NewInvitation[]) => void;
+  onCreated: (creation: Creation) => void;
   onError: (err: unknown) => void;
   confirm: (o: { title: ReactNode; message?: ReactNode; confirmLabel?: string }) => Promise<boolean>;
 }) {
@@ -158,10 +188,10 @@ function CreateForm(props: {
     if (!ok) return;
     setBusy(true);
     try {
-      const tokens = await createInvitations(api, n, description);
+      const creation = await createInvitations(api, n, description);
       setDescription("");
       setCount("1");
-      props.onCreated(tokens);
+      props.onCreated(creation);
     } catch (err) {
       props.onError(err);
     } finally {
@@ -190,17 +220,19 @@ function CreateForm(props: {
 }
 
 /** The tokens of a creation: shown once, with a copy action; gone when closed or when the page is left. */
-function NewTokens(props: { tokens: NewInvitation[]; onClose: () => void }) {
+function NewTokens(props: { creation: Creation; onClose: () => void }) {
   const { t } = useTranslation("invitations");
   const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
-  const text = props.tokens.map((x) => x.token).join("\n");
+  const { tokens, asked, answered } = props.creation;
+  const text = tokens.map((x) => x.token).join("\n");
   const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
   return (
-    <div role="region" aria-label={t("created.title", { count: props.tokens.length })} className="mb-4 rounded border border-danger bg-card p-4">
-      <h2 className="mb-2 text-lg font-medium">{t("created.title", { count: props.tokens.length })}</h2>
+    <div role="region" aria-label={t("created.title", { count: tokens.length })} className="mb-4 rounded border border-danger bg-card p-4">
+      <h2 className="mb-2 text-lg font-medium">{t("created.title", { count: tokens.length })}</h2>
+      {tokens.length !== asked && <Notice tone="danger">{t("created.short", { count: asked, answered, read: tokens.length })}</Notice>}
       <Notice tone="warning">{t("created.once")}</Notice>
       <FormField label={t("created.tokens")}>
-        <TextArea readOnly rows={Math.min(10, Math.max(2, props.tokens.length))} value={text} className="font-mono" onFocus={(e) => e.currentTarget.select()} />
+        <TextArea readOnly rows={Math.min(10, Math.max(2, tokens.length))} value={text} className="font-mono" onFocus={(e) => e.currentTarget.select()} />
       </FormField>
       {copy === "copied" && <p role="status" className="mb-2 text-sm">{t("created.copied")}</p>}
       {copy === "failed" && <p role="status" className="mb-2 text-sm">{t("created.copyFailed")}</p>}

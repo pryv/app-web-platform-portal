@@ -5,6 +5,7 @@ import {
   deleteRecord,
   emptyForm,
   formOf,
+  isAcmeName,
   listRecords,
   RECORD_TYPES,
   recordOf,
@@ -19,17 +20,21 @@ import {
  * Runtime DNS records of the platform's zone: list, add or replace, delete.
  * Held in the platform store, served by the DNS server of every core (the
  * writing core at once, the others at their next refresh). A write needs a
- * recent second factor: a record can take any free name of the platform's
- * domain, an `_acme-challenge` TXT included.
+ * recent second factor. The core keeps two kinds of name out of reach of an
+ * administrator session: the ACME challenge records (the platform's
+ * certificate renewal writes them; listed here without an act) and new
+ * records under a name the platform answers itself.
  */
 
 type T = (key: string, options?: Record<string, unknown>) => string;
 
 function refusalText(err: unknown, t: T, subdomain = ""): string {
-  const r = refusalOf(err);
+  const r = refusalOf(err, subdomain);
   switch (r.kind) {
     case "held":
       return t("error.held", { name: subdomain });
+    case "reserved":
+      return t(r.acme ? "error.reservedAcme" : "error.reservedPlatform", { name: subdomain });
     case "step-up-cancelled":
       return t("error.stepUpCancelled");
     case "locked":
@@ -88,7 +93,7 @@ export default function DnsPage() {
       message: (
         <>
           <RecordValues record={record} />
-          <p className="mt-2">{t(record.subdomain.split(".").some((l) => l.startsWith("_acme-challenge")) ? "confirm.acme" : "confirm.body")}</p>
+          <p className="mt-2">{t("confirm.body")}</p>
           {replaces && isNew && <p className="mt-2">{t("confirm.replacesExisting")}</p>}
         </>
       ),
@@ -144,16 +149,19 @@ export default function DnsPage() {
           {
             key: "actions",
             header: t("col.actions"),
-            render: (r: DnsRecord) => (
-              <span className="flex flex-wrap gap-2">
-                <Button variant="secondary" disabled={busy} onClick={() => setForm({ values: formOf(r), isNew: false })} aria-label={t("action.editId", { name: r.subdomain })}>
-                  {t("action.edit")}
-                </Button>
-                <Button variant="secondary" disabled={busy} onClick={() => remove(r)} aria-label={t("action.deleteId", { name: r.subdomain })}>
-                  {t("action.delete")}
-                </Button>
-              </span>
-            ),
+            render: (r: DnsRecord) =>
+              isAcmeName(r.subdomain) ? (
+                <span className="text-sm text-muted">{t("acmeRow")}</span>
+              ) : (
+                <span className="flex flex-wrap gap-2">
+                  <Button variant="secondary" disabled={busy} onClick={() => setForm({ values: formOf(r), isNew: false })} aria-label={t("action.editId", { name: r.subdomain })}>
+                    {t("action.edit")}
+                  </Button>
+                  <Button variant="secondary" disabled={busy} onClick={() => remove(r)} aria-label={t("action.deleteId", { name: r.subdomain })}>
+                    {t("action.delete")}
+                  </Button>
+                </span>
+              ),
           },
         ]
       : []),
@@ -164,7 +172,8 @@ export default function DnsPage() {
       {dialog}
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
       <p className="mb-1 text-muted">{t("intro", { core: core?.id ?? "" })}</p>
-      <p className="mb-3 text-sm text-muted">{t("propagation")}</p>
+      <p className="mb-1 text-sm text-muted">{t("propagation")}</p>
+      <p className="mb-3 text-sm text-muted">{t("reserved")}</p>
       {readOnly && <Notice tone="warning">{t("readOnly")}</Notice>}
       {!readOnly && !mayWrite && <Notice>{t("noWrite")}</Notice>}
       {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
@@ -212,7 +221,7 @@ function RecordForm(props: { initial: FormValues; isNew: boolean; busy: boolean;
   return (
     <form aria-label={title} onSubmit={submit} className="mb-4 rounded border border-divider bg-card p-4">
       <h2 className="mb-2 text-lg font-medium">{title}</h2>
-      <FormField label={t("form.name")} hint={t("form.nameHint")} error={problem === "form.nameInvalid" ? t(problem) : null}>
+      <FormField label={t("form.name")} hint={t("form.nameHint")} error={problem === "form.nameInvalid" || problem === "form.nameAcme" ? t(problem) : null}>
         <TextInput value={values.subdomain} readOnly={!props.isNew} onChange={(e) => set({ subdomain: e.target.value })} autoComplete="off" spellCheck={false} />
       </FormField>
       <FormField label={t("type.a")} hint={t("form.listHint")} error={problem === "form.aInvalid" ? t(problem) : null}>
@@ -221,8 +230,8 @@ function RecordForm(props: { initial: FormValues; isNew: boolean; busy: boolean;
       <FormField label={t("type.aaaa")} hint={t("form.listHint")} error={problem === "form.aaaaInvalid" ? t(problem) : null}>
         <TextArea rows={2} value={values.aaaa} onChange={(e) => set({ aaaa: e.target.value })} className="font-mono" spellCheck={false} />
       </FormField>
-      <FormField label={t("type.cname")} hint={t("form.cnameHint")} error={problem === "form.cnameInvalid" ? t(problem) : null}>
-        <TextInput value={values.cname} onChange={(e) => set({ cname: e.target.value })} className="font-mono" autoComplete="off" spellCheck={false} />
+      <FormField label={t("type.cname")} hint={t("form.cnameHint")} error={problem === "form.cnameInvalid" || problem === "form.cnameOne" ? t(problem) : null}>
+        <TextArea rows={1} value={values.cname} onChange={(e) => set({ cname: e.target.value })} className="font-mono" spellCheck={false} />
       </FormField>
       <FormField label={t("type.txt")} hint={t("form.txtHint")}>
         <TextArea rows={2} value={values.txt} onChange={(e) => set({ txt: e.target.value })} className="font-mono" spellCheck={false} />

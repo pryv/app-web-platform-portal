@@ -68,13 +68,29 @@ function resolve(s: ObservabilityMockState, field: Field): { value: unknown; ori
   return { value: DEFAULTS[field], origin: "default" };
 }
 
+/** The endpoint as the core answers it: through the URL parser, a user part and a query masked. */
+function shownEndpoint(endpoint: string): string | null {
+  if (endpoint === "") return null;
+  try {
+    const url = new URL(endpoint);
+    if (url.username !== "" || url.password !== "") {
+      url.username = "***";
+      url.password = "";
+    }
+    if (url.search !== "") url.search = "?***";
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return "***";
+  }
+}
+
 function view(s: ObservabilityMockState) {
   const r = Object.fromEntries(FIELDS.map((f) => [f, resolve(s, f)])) as Record<Field, { value: unknown; origin: string }>;
-  const endpoint = r.endpoint.value as string;
   return {
     observability: {
       enabled: r.enabled.value,
-      endpoint: endpoint === "" ? null : endpoint,
+      endpoint: shownEndpoint(r.endpoint.value as string),
       flushIntervalSeconds: r.flushIntervalSeconds.value,
       appName: r.appName.value,
       logLevel: r.logLevel.value,
@@ -115,24 +131,29 @@ export default defineMock({
       method: "PUT",
       path: "admin/observability",
       permission: "observability:write",
-      // The core's method asks for it (the endpoint decides where telemetry goes).
+      // The core's method asks for it (the endpoint decides where telemetry goes), after its checks of the body.
       stepUp: true,
-      handle(call) {
-        const s = stateOf(call);
+      check(call) {
         const body = (call.body ?? {}) as Record<string, unknown>;
         if ("headers" in body || "otlp" in body) throw invalid("The OTLP headers carry the backend's credential: they are set with `bin/observability.js set-header` on a core's shell, never through the API.");
         const extra = Object.keys(body).filter((k) => !(FIELDS as readonly string[]).includes(k) && k !== "clearHeaders");
         if (extra.length > 0) throw invalid(`Unknown parameter(s): ${extra.join(", ")}.`, { parameters: extra });
+        if (body.clearHeaders != null && typeof body.clearHeaders !== "boolean") throw invalid("`clearHeaders` must be true or false.");
         const fields = FIELDS.filter((f) => f in body);
         if (fields.length === 0 && body.clearHeaders !== true) throw invalid("Give at least one field.");
         for (const f of fields) {
           const p = problem(f, body[f]);
           if (p != null) throw invalid(p, { field: f });
         }
-        const before = resolve(s, "endpoint");
+      },
+      handle(call) {
+        const s = stateOf(call);
+        const body = (call.body ?? {}) as Record<string, unknown>;
+        const fields = FIELDS.filter((f) => f in body);
+        // The core compares with the stored row (what every core loads), whatever this core's files say.
         const newEndpoint = fields.includes("endpoint") && body.endpoint !== null ? (body.endpoint as string) : null;
-        const changes = newEndpoint != null && !(before.origin === "db" && before.value === newEndpoint);
-        if (changes && s.headers === "local" && before.origin !== "local") {
+        const changes = newEndpoint != null && s.stored.endpoint !== newEndpoint;
+        if (changes && s.headers === "local" && !("endpoint" in s.local)) {
           throw new ApiError(409, "observability-headers-local", "This core's configuration files set the OTLP headers: they would be sent to the new endpoint.");
         }
         if (changes && s.headers === "db" && body.clearHeaders !== true) {
