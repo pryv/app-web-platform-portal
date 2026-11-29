@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "pryv/open-pryv.io",
-    "commit": "74ab1ab3f26b73f30d53bdd1ffcc65bc643fb1f3"
+    "commit": "4fb4356d698cd253b61c13dd9e6d81f6b39360d3"
   },
   "routes": [
     {
@@ -156,6 +156,7 @@
       "permission": "extId:read",
       "breakGlass": true,
       "accepts": [
+        "peer",
         "key"
       ]
     },
@@ -293,6 +294,7 @@
       "permission": "delegation:write",
       "breakGlass": true,
       "accepts": [
+        "peer",
         "key"
       ]
     },
@@ -304,6 +306,7 @@
       "permission": "delegation:write",
       "breakGlass": true,
       "accepts": [
+        "peer",
         "key"
       ]
     },
@@ -792,6 +795,7 @@
     "dns:write",
     "mail:write",
     "observability:write",
+    "invitations:write",
     "extId:write",
     "cores:write",
     "bootstrap:issue",
