@@ -68,6 +68,7 @@ export function renderModulePage(page: ReactNode, opts: HarnessOptions): Harness
         state,
       };
       try {
+        route.check?.(call);
         return Promise.resolve(route.handle(call));
       } catch (err) {
         return Promise.reject(err);

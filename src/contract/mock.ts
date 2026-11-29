@@ -55,6 +55,12 @@ export interface MockRoute {
    * permission is a step-up permission take it from there.
    */
   stepUp?: boolean;
+  /**
+   * The checks the server's method runs before it asks for the step-up (the
+   * shape of the body, the parameters): throw an `ApiError` to refuse. Run
+   * after the permission check and before the step-up check, as the core does.
+   */
+  check?(call: MockCall): void;
   /** Answer the body, or throw an `ApiError` to refuse. */
   handle(call: MockCall): unknown;
 }

@@ -9,7 +9,7 @@ type Translate = ReturnType<typeof useTranslation>["t"];
 function refusal(err: unknown, t: Translate): string {
   if (isRedirect(err)) return t("account.otherCore");
   if (err instanceof ApiError) {
-    if (err.stepUpRequired) return t("stepUpNeeded");
+    if (err.stepUpRequired || err.id === "step-up-cancelled") return t("stepUpNeeded");
     if (err.notHere) return t("account.notHere");
   }
   return err instanceof Error ? err.message : String(err);

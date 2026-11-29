@@ -22,7 +22,7 @@ type Translate = ReturnType<typeof useTranslation>["t"];
 function refusal(err: unknown, t: Translate): string {
   if (isLastOwner(err)) return t("lastOwner");
   if (err instanceof ApiError) {
-    if (err.stepUpRequired) return t("stepUpNeeded");
+    if (err.stepUpRequired || err.id === "step-up-cancelled") return t("stepUpNeeded");
     if (err.notHere) return t("notHere");
     if (err.status === 429) return t("tooMany");
   }

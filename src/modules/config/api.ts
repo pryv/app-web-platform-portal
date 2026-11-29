@@ -65,7 +65,7 @@ export function writeFailure(err: unknown): WriteFailure {
   if (!(err instanceof ApiError)) return { kind: "other", message: err instanceof Error ? err.message : String(err) };
   if (err.status === 409) return { kind: "stale" };
   if (err.status === 404) return { kind: "not-here" };
-  if (err.stepUpRequired) return { kind: "step-up" };
+  if (err.stepUpRequired || err.id === "step-up-cancelled") return { kind: "step-up" };
   if (err.status === 403 && err.id != null && err.id.startsWith("admin-lockdown")) return { kind: "locked" };
   if (err.status === 403 && err.id === "platform-config-pinned") return { kind: "pinned" };
   if (err.status === 403) return { kind: "permission", message: err.message };

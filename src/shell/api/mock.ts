@@ -374,13 +374,7 @@ export class MockPortalApi implements PortalApi {
         if (route.method !== req.method) continue;
         const params = matchPattern(route.path, req.path);
         if (params == null) continue;
-        if (kind === "admin") {
-          if (route.permission != null && !who.permissions.includes(route.permission)) throw notFound();
-          const stepUp = route.stepUp === true || (route.permission != null && STEP_UP_PERMISSIONS.includes(route.permission));
-          if (stepUp && !who.stepUpFresh) {
-            throw new ApiError(403, "forbidden", "This act needs a recent second factor", { stepUp: true });
-          }
-        }
+        if (kind === "admin" && route.permission != null && !who.permissions.includes(route.permission)) throw notFound();
         const call: MockCall = {
           method: req.method,
           path: req.path,
@@ -393,6 +387,14 @@ export class MockPortalApi implements PortalApi {
           permissions: who.permissions,
           state: this.moduleState.get(id) ?? {},
         };
+        // The core's order: permission (the gate), the method's own checks, then the step-up.
+        route.check?.(call);
+        if (kind === "admin") {
+          const stepUp = route.stepUp === true || (route.permission != null && STEP_UP_PERMISSIONS.includes(route.permission));
+          if (stepUp && !who.stepUpFresh) {
+            throw new ApiError(403, "forbidden", "This act needs a recent second factor", { stepUp: true });
+          }
+        }
         return await route.handle(call);
       }
     }

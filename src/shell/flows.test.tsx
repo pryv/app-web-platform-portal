@@ -52,7 +52,7 @@ function callProbe(path: string, init?: RequestInit): PortalModule {
           onClick={() =>
             api.admin<{ ok: boolean }>(path, init).then(
               (r) => setOut(`done ${String(r.ok)}`),
-              (e: unknown) => setOut(`refused ${e instanceof ApiError ? `${e.status} ${e.stepUpRequired}` : String(e)}`),
+              (e: unknown) => setOut(`refused ${e instanceof ApiError ? `${e.status} ${e.id} ${e.stepUpRequired}` : String(e)}`),
             )
           }
         >
@@ -189,7 +189,7 @@ describe("[FLOW] shell flows against the mock API", () => {
     expect(api.calls.filter((c) => c === "admin core-a admin/x-probe/delete")).toHaveLength(3);
   });
 
-  it("[FLOW2] step-up: a recent sign-in steps up without a prompt; cancelling gives the refusal back", async () => {
+  it("[FLOW2] step-up: a recent sign-in steps up without a prompt; cancelling rejects with step-up-cancelled", async () => {
     const api = renderShell({ path: "/probe", modules: [callProbe("admin/x-probe/delete", { method: "POST" })], mocks: [probeMock], scenario: { mfa: [] } });
     await signIn("owner");
     await screen.findByRole("button", { name: "Run" });
@@ -201,7 +201,9 @@ describe("[FLOW] shell flows against the mock API", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run" }));
     const dialog = await screen.findByRole("dialog", { name: "Confirm your sign-in" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.getByTestId("probe-out").textContent).toBe("refused 403 true"));
+    await waitFor(() => expect(screen.getByTestId("probe-out").textContent).toBe("refused 0 step-up-cancelled false"));
+    // One call, not repeated after the cancel.
+    expect(api.calls.filter((c) => c === "admin core-a admin/x-probe/delete")).toHaveLength(3);
   });
 
   it("[FLOW3] an account without a role redeems an administrator code and gets its admin session", async () => {

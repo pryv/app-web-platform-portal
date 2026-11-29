@@ -402,7 +402,8 @@ export function ShellProvider(props: {
         }
       },
       cancel: () => {
-        prompt.reject(prompt.cause ?? new ApiError(0, "step-up-cancelled", "step-up cancelled"));
+        // The modules tell a cancel from the core's refusal by this id; the refusal stays in `data.cause`.
+        prompt.reject(new ApiError(0, "step-up-cancelled", "step-up cancelled", { cause: prompt.cause }));
         closePrompt();
       },
     };
