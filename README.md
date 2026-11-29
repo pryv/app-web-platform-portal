@@ -7,16 +7,24 @@ theming.
 
 Stack: React, TypeScript, Vite, Tailwind, React Router (history routing). License: BSD-3-Clause.
 
-> **Status: administration modules written, a few pages pending.** The shell and the administration modules
+> **Status: administration space written, developer space pending.** The shell and the administration modules
 > are written: setup steps and the after-setup checklist, overview, administrators (roles and administrator
 > codes), accounts, platform trail, erasure ledger, effective configuration, platform configuration, mail
-> templates, certificates, external-id namespaces, what stays on the command line, and the OAuth review (clients,
-> review queue, publishers). Still registered stubs (routes, requirements and mock routes final, pages not
-> written yet: they say so): invitation tokens, observability and DNS records in the administration space, the
-> developer's submission page of the OAuth review, and every module of the developer space (my apps, publisher,
-> app team, review thread). It follows the administration routes of the core's current development line (see
-> [Server contract](#server-contract)); some are not in a released core yet. The in-memory mock
-> (`npm run dev:mock`) answers with the same shapes.
+> templates, certificates, external-id namespaces, what stays on the command line, the OAuth review (clients,
+> review queue, publishers), invitation tokens, observability and DNS records. Still registered stubs (routes,
+> requirements and mock routes final, pages not written yet: they say so): the developer's submission page of the
+> OAuth review, and every module of the developer space (my apps, publisher, app team, review thread). It follows
+> the administration routes of the core's current development line (see [Server contract](#server-contract));
+> some are not in a released core yet. The in-memory mock (`npm run dev:mock`) answers with the same shapes.
+>
+> What the operations pages leave to a core's shell: the OTLP headers of observability (the telemetry
+> backend's credential: shown as set or not set only, set with `bin/observability.js set-header`; a stored
+> endpoint change that would carry stored headers to a new backend removes them in the same act, after a
+> confirmation); and, for DNS records, the ACME challenge records (`_acme-challenge`, written by the
+> certificate renewal: listed without an act) and new records under a name the platform answers itself (a
+> core, a service, a hosted site, a static entry, the OAuth issuer), both changed with `bin/dns-records.js` or
+> the admin key. An invitation token seeded from `invitationTokens` on a core without a key to list it is shown
+> without an id and cannot be deleted from the portal.
 
 - [For operators](#for-operators)
 - [Serving](#serving)
