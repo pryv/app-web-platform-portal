@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { ApiError } from "../../contract";
 import { MODULES } from "../../modules";
 import App from "../../shell/App";
@@ -8,7 +8,7 @@ import { MockPortalApi } from "../../shell/api/mock";
 import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
 import { ShellProvider } from "../../shell/ShellProvider";
 import { CORE_A, CORE_B, renderDevPages } from "../my-apps/testHarness";
-import { HOME_CORE_UNREACHED, onHomeCore } from "./homeCore";
+import { forgetHomeCores, HOME_CORE_UNASKED, HOME_CORE_UNREACHED, onHomeCore } from "./homeCore";
 import oauthReview from "./manifest";
 import mock, { type OauthMockState } from "./mock";
 
@@ -30,6 +30,9 @@ function open(id: string, opts: { permissions?: string[]; cores?: typeof CORE_A[
     state: s as unknown as Record<string, unknown>,
   });
 }
+
+// The home cores are remembered for the life of the page: each test starts without.
+afterEach(() => forgetHomeCores());
 
 function rowOf(table: HTMLElement, field: string): HTMLElement {
   return within(table).getByText(field).closest("tr") as HTMLElement;
@@ -175,15 +178,75 @@ describe("[OARB] oauth-review submissions", () => {
     expect(api.calls).toContain("admin core-b admin/oauth/clients/dev-water-log/submission");
   });
 
-  it("[OARB9] the home-core search: the current core first, a refusal other than not-home-core stops it", async () => {
+  it("[OARB9] the home-core search: the current core first, a refusal about the client (404, 403, 409, 400) stops it", async () => {
     const asked: string[] = [];
     const run = (c: typeof CORE_A) => {
       asked.push(c.id);
       return c.id === "core-b" ? Promise.resolve("ok") : Promise.reject(new ApiError(421, "not-home-core", "x"));
     };
-    expect(await onHomeCore(CORE_A, [CORE_B, CORE_A], run)).toEqual({ core: CORE_B, value: "ok" });
+    expect(await onHomeCore("c1", CORE_A, [CORE_B, CORE_A], run)).toEqual({ core: CORE_B, value: "ok" });
     expect(asked).toEqual(["core-a", "core-b"]);
-    await expect(onHomeCore(CORE_A, [CORE_A], run)).rejects.toMatchObject({ id: HOME_CORE_UNREACHED });
-    await expect(onHomeCore(CORE_A, [CORE_A, CORE_B], () => Promise.reject(new ApiError(404, "unknown-resource", "x")))).rejects.toMatchObject({ status: 404 });
+    await expect(onHomeCore("c2", CORE_A, [CORE_A], run)).rejects.toMatchObject({ id: HOME_CORE_UNREACHED });
+    for (const status of [404, 403, 409, 400]) {
+      const seen: string[] = [];
+      const refuse = (c: typeof CORE_A) => {
+        seen.push(c.id);
+        return Promise.reject(new ApiError(status, "refused", "x"));
+      };
+      await expect(onHomeCore("c3", CORE_A, [CORE_A, CORE_B], refuse)).rejects.toMatchObject({ status });
+      expect(seen).toEqual(["core-a"]);
+    }
+    // A signed-out session (status 0, not a network failure) ends it too.
+    await expect(onHomeCore("c4", CORE_A, [CORE_A, CORE_B], () => Promise.reject(new ApiError(0, "signed-out", "x")))).rejects.toMatchObject({ id: "signed-out" });
+  });
+
+  it("[OARB11] a core that cannot be reached (network, 5xx) does not end the search; listed-unavailable cores are asked last; the unreached are named", async () => {
+    const CORE_C = { id: "core-c", url: "https://core-c.mock.test/", hosting: "eu-3", available: true };
+    const CORE_D = { id: "core-d", url: "https://core-d.mock.test/", hosting: "eu-4", available: false };
+    const asked: string[] = [];
+    const answers: Record<string, () => Promise<string>> = {
+      "core-a": () => Promise.reject(new ApiError(421, "not-home-core", "x")),
+      "core-b": () => Promise.reject(new ApiError(0, "unreachable", "network error")),
+      "core-c": () => Promise.reject(new ApiError(503, null, "down")),
+      "core-d": () => Promise.resolve("home"),
+    };
+    const run = (c: { id: string }) => {
+      asked.push(c.id);
+      return answers[c.id]();
+    };
+    expect(await onHomeCore("c5", CORE_A, [CORE_D, CORE_B, CORE_A, CORE_C], run)).toMatchObject({ core: CORE_D, value: "home" });
+    expect(asked).toEqual(["core-a", "core-b", "core-c", "core-d"]);
+    answers["core-d"] = () => Promise.reject(new ApiError(421, "not-home-core", "x"));
+    forgetHomeCores();
+    await expect(onHomeCore("c5", CORE_A, [CORE_B, CORE_C, CORE_D], run)).rejects.toMatchObject({ id: HOME_CORE_UNASKED, data: { cores: ["core-b", "core-c"] } });
+    // Through the page: the second core is down, the third holds the account.
+    forgetHomeCores();
+    renderDevPages({
+      mock,
+      space: "admin",
+      routes: ROUTES,
+      path: "/oauth-review/submission#id=dev-water-log",
+      permissions: ALL,
+      cores: [CORE_A, CORE_C, CORE_B],
+      state: (() => {
+        const s = mock.seed?.() as OauthMockState;
+        return s as unknown as Record<string, unknown>;
+      })(),
+      refuse: (_kind, _method, _path, core) => (core?.id === "core-c" ? new ApiError(0, "unreachable", "network error") : null),
+    });
+    expect(await screen.findByText("Read on core-b, the core of the account that owns this app: the acts below go to it.")).toBeTruthy();
+  });
+
+  it("[OARB12] the core that answered is remembered for the client in memory: the next view asks it first, the others not again", async () => {
+    const h1 = open("dev-water-log");
+    await screen.findByText(/Read on core-b/);
+    expect(h1.calls.filter((c) => c.endsWith("/submission"))).toEqual(["admin core-a GET admin/oauth/clients/dev-water-log/submission", "admin core-b GET admin/oauth/clients/dev-water-log/submission"]);
+    cleanup();
+    const h2 = open("dev-water-log");
+    await screen.findByText(/Read on core-b/);
+    expect(h2.calls.filter((c) => c.endsWith("/submission"))).toEqual(["admin core-b GET admin/oauth/clients/dev-water-log/submission"]);
+    for (const store of [sessionStorage, localStorage]) {
+      for (let i = 0; i < store.length; i++) expect(`${store.key(i)} ${store.getItem(store.key(i) ?? "")}`).not.toContain("core-b");
+    }
   });
 });

@@ -261,6 +261,7 @@
     "read": {
       "none": "No submission waits for this client, or it lists regions your roles do not cover.",
       "homeUnreached": "None of the cores you reach holds the account that owns this app: its submission is read and approved there only. Ask an administrator of that core.",
+      "homeUnasked": "No core answered for this app, and these could not be reached: {{cores}}. The owner's account may be on one of them: try again later.",
       "gone": "The submitted draft is no longer on the app's stream (deleted, moved or retyped): it cannot be approved. Reject it, or wait for a new submission.",
       "invalid": "The submitted draft no longer passes the registration rules: it cannot be approved. Reject it. ({{message}})"
     },

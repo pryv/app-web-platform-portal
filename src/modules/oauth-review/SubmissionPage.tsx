@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { ApiError, Button, Notice, Table, usePortal, useSelection, type Column, type CoreRef } from "../../contract";
-import { HOME_CORE_UNREACHED, onHomeCore } from "./homeCore";
+import { HOME_CORE_UNASKED, HOME_CORE_UNREACHED, onHomeCore } from "./homeCore";
 import { NS, useLoad } from "./hooks";
 import { clientName, errorText, formatTime } from "./logic";
 import { ActDialog, ErrorNotice, Fields, LevelBadge, Loading, type ActRequest } from "./parts";
@@ -41,7 +41,7 @@ export default function SubmissionPage() {
       ) : !addressable(id) ? (
         <Notice tone="warning">{t("client.notAddressable")}</Notice>
       ) : (
-        <SubmissionView id={id} />
+        <SubmissionView key={id} id={id} />
       )}
     </section>
   );
@@ -60,7 +60,7 @@ function approveBlock(s: SubmissionAnswer["submission"]): string | null {
 function SubmissionView(props: { id: string }) {
   const { t } = useTranslation(NS);
   const { api, core, cores, context, readOnly } = usePortal();
-  const loaded = useLoad(() => onHomeCore(core, cores, (c) => api.adminOn<SubmissionAnswer>(c, submissionRoute(props.id))), [props.id]);
+  const loaded = useLoad(() => onHomeCore(props.id, core, cores, (c) => api.adminOn<SubmissionAnswer>(c, submissionRoute(props.id))), [props.id]);
   const [pending, setPending] = useState<{ from: unknown; request: ActRequest } | null>(null);
   const request = pending != null && pending.from === loaded.data ? pending.request : null;
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -255,6 +255,10 @@ function ReadRefusal(props: { id: string; error: unknown; mayReview: boolean; on
   const err = props.error;
   if (err instanceof ApiError) {
     if (err.id === HOME_CORE_UNREACHED) return <Notice tone="warning">{t("submission.read.homeUnreached")}</Notice>;
+    if (err.id === HOME_CORE_UNASKED) {
+      const ids = (err.data as { cores?: unknown } | null)?.cores;
+      return <Notice tone="warning">{t("submission.read.homeUnasked", { cores: Array.isArray(ids) ? ids.join(", ") : "" })}</Notice>;
+    }
     if (err.notHere) return <Notice tone="warning">{t("submission.read.none")}</Notice>;
     if (err.id === "submission-gone" || err.id === "invalid-submission") {
       return (
