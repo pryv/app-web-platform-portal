@@ -365,7 +365,8 @@ export class MockPortalApi implements PortalApi {
     if (!this.signIns.has(account.token)) throw new ApiError(403, "invalid-access-token", "mock: unknown token");
     const req = request(path, init);
     if (req.method === "GET" && req.path === "access-info") {
-      return { name: PORTAL_APP_NAME, type: "personal", user: { username: account.username } } as T;
+      // `id`: the access the module mocks record their writes under (`createdBy`, `modifiedBy`).
+      return { id: "mock-portal-access", name: PORTAL_APP_NAME, type: "personal", user: { username: account.username } } as T;
     }
     return (await this.moduleRoute("account", req, { username: account.username, core: null, permissions: [], stepUpFresh: false })) as T;
   }
