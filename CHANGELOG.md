@@ -1,5 +1,50 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Developer space modules (they were registered stubs in 0.2.0). They work on the signed-in account (its personal
+  token), and say "not available on this platform" without calling anything unless the core's portal settings
+  say `developer.registration: delegated` (a core answering 451 `unavailable-method` is told the same way):
+  - `my-apps`: the account's applications (level, status, review state, limits); creation of a registry client
+    (name, redirect URIs: https or plain http on a loopback host only, scope, audiences, client authentication,
+    refresh tokens, application type, links, contacts), checked as the core checks them before the call; a
+    client secret answered by the core is shown once, in the page's state only (never in storage, the address or
+    a log line; a warning before leaving the tab), and gone when closed or when the page is left. An
+    application's page: what users see at consent (level, publisher name), the review request (withdraw), the
+    credentials (secret replaced with an overlap of none, one hour, one day or seven days, shown once), the
+    latest draft of the app's stream (`oauth-app/draft`, edited, saved as an event, its changes against the live
+    app, submitted as read: event id and `modified` time, so a draft changed since is refused), the testers
+    (the whole list replaced, the team's tester proposals added only by the owner), the trail, deletion typed to
+    confirm. Refusals of the core told by id: suspended or not validated publisher, terms not accepted,
+    registration refused (the core's problems), draft changed or gone, unknown testers, limits with the wait.
+  - `publisher`: the publisher row (validation, name, regions, developer terms accepted), the platform's policy
+    and limits, the request for a validation with the name asked for and the current terms version (accepted
+    first), the acceptance of new terms by a validated publisher, the decisions, and the decision notices the
+    core wrote in the account.
+  - `review-thread`: an application's review state (from the developer API) and its thread: the reviewers'
+    decisions and the team's messages (`oauth-app/message`, written as plain events of the app's stream).
+  - `app-team`: the app's team stream (created when absent), the members whose group membership reaches it
+    (level, who approved, since), ending a membership (a confirmed `consent/revoke-cmc`), and how a member joins.
+  - Decision notices (`oauth-app/decision`, `oauth-publisher/decision`) are shown only when the core wrote them
+    (`createdBy` and `modifiedBy` both `system`): events of these types written or edited by an access (a team
+    member) are left out and counted.
+- `oauth-review`: a developer's submission (`oauth-review/submission#id=<clientId>`), read on the owner's home
+  core: the page asks the cores it reaches, the current one first, when a core answers 421 `not-home-core`, and
+  sends the acts to the core that answered. The reviewed fields it changes (live, then submitted), whether it is
+  already live, the client approving it would leave; approval with the submitted digest, offered only while the
+  draft still gives it, is the version submitted and lists only audiences still offered; rejection with a
+  reason (an applied submission rejected stays live: the page says to suspend the client); a submission whose
+  draft is gone or refused is rejected with the digest the client row holds. The queue marks clients waiting
+  with a submission and the client page links to it.
+- Mock API: the developer space's account routes (developer API, events, streams, accesses) and the
+  submission routes; the default mock platform delegates app registration.
+
+### Changed
+
+- Server snapshot taken from open-pryv.io `cb079b1f` (the submission routes).
+
 ## 0.2.0 - 2026-11-30
 
 ### Added
