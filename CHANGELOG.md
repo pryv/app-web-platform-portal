@@ -80,6 +80,14 @@
 
 - Server snapshot taken from open-pryv.io `cb079b1f` (the submission routes).
 
+### Fixed
+
+- Sign-in works on a core without DNS: the service info is read at `reg/service/info` when `service/info` answers
+  404 (a dnsLess core serves it there only); before, every sign-in failed with "Unknown user "service"".
+- App team: "Approved by" shows the owner or the delegate as the core records them (`approvedBy` null for the
+  owner, the delegation marker for a delegate), and a membership's teams no longer count the core's collector
+  stream below the app stream.
+
 ## 0.2.0 - 2026-11-30
 
 ### Added
