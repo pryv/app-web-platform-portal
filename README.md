@@ -345,7 +345,7 @@ also carry the API's `meta`; the shell maps them in `src/shell/api/wire.ts`.
 
 | Call | Auth | Answer |
 |---|---|---|
-| `GET <root>service/info` | none | `{ api, ... }`: the `api` template finds an account's endpoint |
+| `GET <root>service/info`, on a 404 `GET <root>reg/service/info` | none | `{ api, ... }`: the `api` template finds an account's endpoint (a core without DNS serves it at `reg/service/info` only) |
 | `GET <root>system/setup/status` | none | `{ setup: { state: "pending" \| "ready", codePending, codeExpiresAt, mfaRequired, setupPageUrl, portalUrl } }` (the two URLs are not read: the shell links `<root>system/setup/`) |
 | `GET <root>system/portal/settings` | none | `{ contract, spaces: ["admin", "developer"], modules: { disabled: [], order: [] }, developer?: { registration: "curated" \| "delegated", whoMayRegister } }`; 404 on a core without it (both spaces, every module). Without `developer`, app registration counts as `curated` |
 | `POST <apiEndpoint>auth/login` | none, body `{ username, password, appId: "pryv-platform-portal" }` | `{ token }`, or `{ mfaToken }` when the account has a second factor |

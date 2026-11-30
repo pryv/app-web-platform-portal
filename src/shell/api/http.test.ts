@@ -298,6 +298,26 @@ describe("[HTTP] portal API over HTTP", () => {
     expect(away.calls).toHaveLength(2);
   });
 
+  it("[HTTP18] a core without DNS answers the service info at reg/service/info only: the sign-in finds the account there", async () => {
+    const root = "https://core.example.com/";
+    const { impl, calls } = fakeFetch({
+      // `service/info` is not answered (404 unknown-resource: an account named "service").
+      [`GET ${root}reg/service/info`]: { body: { api: "https://core.example.com/{username}/" } },
+      [`POST https://core.example.com/alice/auth/login`]: { body: { token: "personal-1", ...META } },
+    });
+    const result = await new HttpPortalApi(root, impl).login("alice", "pw");
+    expect(result).toMatchObject({ kind: "signed-in", account: { apiEndpoint: "https://core.example.com/alice/" } });
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      `GET ${root}service/info`,
+      `GET ${root}reg/service/info`,
+      "POST https://core.example.com/alice/auth/login",
+    ]);
+    // Another refusal of `service/info` is not retried elsewhere.
+    const down = fakeFetch({ [`GET ${root}service/info`]: { status: 503, body: { error: { id: "api-unavailable", message: "x" } } } });
+    await expect(new HttpPortalApi(root, down.impl).login("alice", "pw")).rejects.toMatchObject({ status: 503 });
+    expect(down.calls).toHaveLength(1);
+  });
+
   it("[HTTP10] without cores:read (404 on the list) a live session works on its home core only", async () => {
     const { impl } = fakeFetch({ [`GET ${HOME}system/admin/session`]: { body: { adminSession: { userId: "u1" }, ...META } } });
     expect(await new HttpPortalApi(ROOT, impl).listCores(ACCOUNT, session())).toEqual([

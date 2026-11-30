@@ -217,7 +217,12 @@ export class HttpPortalApi implements PortalApi {
 
   private loadServiceInfo(): Promise<{ api: string }> {
     if (this.serviceInfo == null) {
-      this.serviceInfo = this.json<{ api: string }>(this.apiRoot + "service/info");
+      // A core without DNS (dnsLess) serves the service info at `reg/service/info`
+      // only: there `service/info` names an account called "service" (404).
+      this.serviceInfo = this.json<{ api: string }>(this.apiRoot + "service/info").catch((err: unknown) => {
+        if (err instanceof ApiError && err.status === 404) return this.json<{ api: string }>(this.apiRoot + "reg/service/info");
+        throw err;
+      });
       this.serviceInfo.catch(() => {
         this.serviceInfo = null;
       });
