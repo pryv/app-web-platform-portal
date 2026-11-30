@@ -5,11 +5,11 @@ import { ApiError, Button, Notice, Table, usePortal, useSelection, type Column }
 import { NS, useLoad, usePublishersReadable } from "./hooks";
 import { actStates, clientName, errorText, formatTime, holdsChanges, unapprovedChanges, type ActId } from "./logic";
 import { ActDialog, ErrorNotice, Fields, LevelBadge, Loading, type ActRequest } from "./parts";
-import { addressable, clientRoute, clientsPage, publisherPage } from "./paths";
+import { addressable, clientRoute, clientsPage, publisherPage, submissionPage } from "./paths";
 import type { ClientAnswer, ClientLogEntry, ClientRowView } from "./types";
 
 /** Fields shown in the summary (the others are listed under "Registration"). */
-const SUMMARY_FIELDS = new Set(["clientId", "kind", "origin", "owner", "name", "clientName", "status", "regions", "statusLog", "validation", "updatedAt"]);
+const SUMMARY_FIELDS = new Set(["clientId", "kind", "origin", "owner", "name", "clientName", "status", "regions", "statusLog", "validation", "pending", "updatedAt"]);
 
 /** One client: what it is, who vouches for it now, its review digest and trail, and the review acts. */
 export default function ClientPage() {
@@ -96,6 +96,14 @@ function ClientView(props: { id: string }) {
       </p>
       {outcome != null && <Notice tone={outcome.tone}>{outcome.text}</Notice>}
       {answer.inQueue && <Notice tone="warning">{t("client.inQueue")}</Notice>}
+      {row.pending != null && (
+        <Notice tone="warning">
+          {t("client.submission", { when: formatTime(row.pending.submittedAt) })}{" "}
+          <Link to={submissionPage(row.clientId)} className="text-primary underline">
+            {t("client.openSubmission")}
+          </Link>
+        </Notice>
+      )}
       <Fields
         rows={[
           [t("col.origin"), t(`origin.${row.origin ?? "operator"}`, { defaultValue: row.origin })],

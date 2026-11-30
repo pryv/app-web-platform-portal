@@ -5,7 +5,7 @@ import { clientName, pageNumber, type LocalFilters } from "./logic";
 import { clientsPageOf, publishersPageOf, type ServerFilters } from "./load";
 import { NS, useLoad, usePublishersReadable } from "./hooks";
 import { ErrorNotice, LevelBadge, Loading, Pager, Tabs } from "./parts";
-import { addressable, clientPage, clientsPage, publisherPage, publishersPage } from "./paths";
+import { addressable, clientPage, clientsPage, publisherPage, publishersPage, submissionPage } from "./paths";
 import { CLIENT_ORIGINS, CLIENT_STATUSES, LEVELS, type ClientListItem, type Publisher } from "./types";
 
 /**
@@ -70,7 +70,18 @@ function useClientColumns(): Column<ClientListItem>[] {
     {
       key: "review",
       header: t("col.review"),
-      render: (c) => (c.inQueue ? <strong>{t("review.waiting")}</strong> : c.reviewStands ? t("review.stands") : "-"),
+      render: (c) =>
+        c.pending != null && addressable(c.clientId) ? (
+          <Link to={submissionPage(c.clientId)} className="font-medium text-primary underline">
+            {t("review.submission")}
+          </Link>
+        ) : c.inQueue ? (
+          <strong>{t("review.waiting")}</strong>
+        ) : c.reviewStands ? (
+          t("review.stands")
+        ) : (
+          "-"
+        ),
     },
   ];
 }

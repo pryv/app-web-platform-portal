@@ -45,7 +45,47 @@ export interface ClientListItem extends ReviewState {
   name: unknown;
   status: ClientStatus;
   regions?: string[];
+  /** A developer's submission waiting for a reviewer (its content is in the owner's account). */
+  pending?: { digest: string; submittedAt: number; by: string };
   updatedAt?: number;
+}
+
+/** A developer's submission as the client row holds it: no content, the draft event's id and version. */
+export interface PendingSubmission {
+  digest: string;
+  submittedAt: number;
+  /** The account id, or `delegate:<relationship id>`. */
+  by: string;
+  eventId: string;
+  eventModified?: number;
+}
+
+/**
+ * `GET /system/admin/oauth/clients/:clientId/submission` (on the owner's home
+ * core): the draft read again on the live row.
+ */
+export interface SubmissionView {
+  pending: PendingSubmission;
+  /** The review digest of the draft as read now. */
+  digest: string;
+  /** The draft read still gives the submitted digest. */
+  matches: boolean;
+  /** The draft event is no longer the version submitted. */
+  changedSinceSubmit: boolean;
+  /** The row already holds the submitted content (applied at submit). */
+  applied: boolean;
+  /** The reviewed fields the submission changes. */
+  fields: string[];
+  /** Audiences of the draft the platform no longer offers to developers' clients. */
+  audiencesOutsideBound: string[];
+  /** Each changed field, as the client is answered. */
+  diff: Record<string, { from: unknown; to: unknown }>;
+  /** The row approving it would write. */
+  candidate: ClientRowView;
+}
+
+export interface SubmissionAnswer extends ClientAnswer {
+  submission: SubmissionView;
 }
 
 /** One entry of a client's status trail (the last 50). */
@@ -74,6 +114,8 @@ export interface ClientRowView {
   regions?: string[];
   statusLog?: ClientLogEntry[];
   validation?: { app?: { at?: number; by?: string; digest?: string; v?: number } };
+  /** A developer's submission waiting for a reviewer. */
+  pending?: PendingSubmission;
   updatedAt?: number;
   [field: string]: unknown;
 }

@@ -16,12 +16,49 @@ const LIMIT_MAX = 1000;
 const ORIGINS = ["operator", "metadata-document", "developer"];
 const STATUSES = ["active", "suspended", "review"];
 const PUBLISHER_STATUSES = ["none", "pending", "validated", "suspended"];
-/** Fields left out of the review digest (the review state itself). */
-const NOT_VETTED = new Set(["status", "statusLog", "validation", "updatedAt"]);
+/** Fields left out of the review digest (the review state itself, the submission waiting, the testers). */
+const NOT_VETTED = new Set(["status", "statusLog", "validation", "pending", "testers", "updatedAt"]);
+/** The fields a developer's draft sets (the core's registration fields). */
+const DEVELOPER_FIELDS = [
+  "name",
+  "description",
+  "logoUri",
+  "clientUri",
+  "policyUri",
+  "tosUri",
+  "contacts",
+  "softwareId",
+  "redirectUris",
+  "scope",
+  "allowedAudiences",
+  "grantTypes",
+  "applicationType",
+  "subjectType",
+  "tokenEndpointAuthMethod",
+  "jwks",
+  "jwksUri",
+  "tokenEndpointAuthSigningAlgs",
+];
+
+/** A draft event of a developer's account, as its home core reads it. */
+export interface MockDraft {
+  eventId: string;
+  /** The event's `modified` (seconds). */
+  modified: number;
+  content: Record<string, unknown>;
+  /** Deleted, trashed, moved or retyped. */
+  gone?: boolean;
+}
 
 export interface OauthMockState {
   clients: Record<string, ClientRowView>;
   publishers: Record<string, Omit<Publisher, "userId">>;
+  /** Draft events of the developers' accounts, by event id. */
+  drafts: Record<string, MockDraft>;
+  /** The home core of each developer account (absent: the first core). */
+  homeCores: Record<string, string>;
+  /** `oauth.clientRegistration.audiences` of the platform. */
+  audiences: string[];
   [key: string]: unknown;
 }
 
@@ -39,6 +76,19 @@ export function mockDigest(row: ClientRowView): string {
     h = Math.imul(h, 0x01000193) >>> 0;
   }
   return `mock-${h.toString(16).padStart(8, "0")}`;
+}
+
+/** The developer's fields of a row (what a draft holds). */
+function developerFields(row: ClientRowView): Record<string, unknown> {
+  return Object.fromEntries(DEVELOPER_FIELDS.filter((k) => row[k] != null).map((k) => [k, row[k]]));
+}
+
+/** The row a draft gives: every developer field from the draft, the rest from the row (never the secret, owner, origin, kind, regions). */
+function applyDraft(row: ClientRowView, content: Record<string, unknown>): ClientRowView {
+  const next: ClientRowView = { ...row };
+  for (const k of DEVELOPER_FIELDS) delete next[k];
+  for (const k of DEVELOPER_FIELDS) if (content[k] != null) next[k] = content[k];
+  return next;
 }
 
 function seed(): OauthMockState {
@@ -114,7 +164,50 @@ function seed(): OauthMockState {
       updatedAt: T0 + 5000,
     },
   ];
+  // A reviewed app waiting with a submission (not applied: users keep the reviewed version).
+  const heart: ClientRowView = {
+    clientId: "dev-heart-log",
+    kind: "registry",
+    origin: "developer",
+    owner: { userId: "id-dev-alice" },
+    name: "Heart log",
+    redirectUris: ["https://heart.example/callback"],
+    scope: ["read:heart"],
+    allowedAudiences: ["https://api.mock.test/"],
+    grantTypes: ["authorization_code", "refresh_token"],
+    tokenEndpointAuthMethod: "none",
+    status: "active",
+    updatedAt: T0 + 6000,
+  };
+  heart.validation = { app: { v: 1, at: T0 + 6000, by: "id-owner", digest: mockDigest(heart) } };
+  heart.statusLog = [{ at: T0 + 6000, by: "id-owner", from: "active", to: "active", reason: "validate" }];
+  const heartDraft = { ...developerFields(heart), redirectUris: ["https://heart.example/callback", "https://heart.example/v2/callback"], scope: ["read:heart", "read:steps"] };
+  heart.pending = { digest: mockDigest(applyDraft(heart, heartDraft)), submittedAt: T0 + 7000, by: "id-dev-alice", eventId: "evt-heart-draft", eventModified: T0 / 1000 + 7 };
+  // An app without a standing review: its submission applied at submit; its owner's account is on the second core.
+  const water: ClientRowView = {
+    clientId: "dev-water-log",
+    kind: "registry",
+    origin: "developer",
+    owner: { userId: "id-dev-bob" },
+    name: "Water log",
+    redirectUris: ["https://water.example/callback"],
+    scope: ["read:water"],
+    allowedAudiences: ["https://api.mock.test/"],
+    grantTypes: ["authorization_code", "refresh_token"],
+    tokenEndpointAuthMethod: "none",
+    status: "active",
+    updatedAt: T0 + 8000,
+    statusLog: [{ at: T0 + 8000, by: "id-dev-bob", from: "active", to: "active", reason: "developer-submit", fields: ["scope"] }],
+  };
+  water.pending = { digest: mockDigest(water), submittedAt: T0 + 8000, by: "delegate:rel-1", eventId: "evt-water-draft", eventModified: T0 / 1000 + 8 };
+  clients.push(heart, water);
   return {
+    drafts: {
+      "evt-heart-draft": { eventId: "evt-heart-draft", modified: T0 / 1000 + 7, content: heartDraft },
+      "evt-water-draft": { eventId: "evt-water-draft", modified: T0 / 1000 + 8, content: developerFields(water) },
+    },
+    homeCores: { "id-dev-bob": "core-b" },
+    audiences: ["https://api.mock.test/"],
     clients: Object.fromEntries(clients.map((c) => [c.clientId, c])),
     publishers: {
       "id-dev-alice": {
@@ -171,7 +264,7 @@ function reviewOf(state: OauthMockState, row: ClientRowView) {
     validation: validationOf(state, row),
     digest: mockDigest(row),
     reviewStands: stands,
-    inQueue: (row.origin === "developer" && !stands) || (row.status ?? "active") === "review",
+    inQueue: (row.origin === "developer" && (!stands || row.pending != null)) || (row.status ?? "active") === "review",
   };
 }
 
@@ -229,6 +322,42 @@ function act(known: string[], required: boolean, decide: (row: ClientRowView, ca
   };
 }
 
+/** The 421 of a submission act on a core that does not hold the owner's account. */
+function homeCoreOnly(call: MockCall, row: ClientRowView): void {
+  const home = stateOf(call).homeCores[row.owner?.userId ?? ""] ?? call.cores[0]?.id;
+  if (call.core?.id !== home) {
+    throw new ApiError(421, "not-home-core", "The account that owns this application is not on this core: its home core serves this request.", { clientId: row.clientId });
+  }
+}
+
+/** The submission of a developer's client read again on the live row (the core's `readSubmission`). */
+function readSubmission(state: OauthMockState, row: ClientRowView) {
+  const pending = row.pending;
+  if (pending == null) throw new ApiError(409, "no-submission", `The client "${row.clientId}" has no submission waiting for a reviewer.`, { clientId: row.clientId });
+  const draft = state.drafts[pending.eventId];
+  if (draft == null || draft.gone === true) {
+    throw new ApiError(409, "submission-gone", `The client "${row.clientId}" its submitted draft is no longer a draft of the application's stream.`, { clientId: row.clientId });
+  }
+  const problems = Array.isArray(draft.content.redirectUris) && draft.content.redirectUris.length > 0 ? [] : ["redirectUris: 1 to 20 URIs are required"];
+  if (problems.length > 0) {
+    throw new ApiError(400, "invalid-submission", `The client "${row.clientId}" its submitted draft is refused by the registration rules (${problems.join("; ")}).`, { clientId: row.clientId, problems });
+  }
+  const candidate = applyDraft(row, draft.content);
+  const digest = mockDigest(candidate);
+  const fields = [...DEVELOPER_FIELDS, "regions"].filter((k) => JSON.stringify(row[k] ?? null) !== JSON.stringify(candidate[k] ?? null));
+  const audiences = Array.isArray(candidate.allowedAudiences) ? (candidate.allowedAudiences as unknown[]).map(String) : [];
+  return {
+    pending,
+    candidate,
+    digest,
+    matches: digest === pending.digest,
+    changedSinceSubmit: draft.modified !== pending.eventModified,
+    applied: mockDigest(row) === pending.digest,
+    fields,
+    audiencesOutsideBound: audiences.filter((a) => !state.audiences.includes(a)),
+  };
+}
+
 const notApplicable = (row: ClientRowView) =>
   new ApiError(400, "invalid-operation", `The client "${row.clientId}" ${row.origin === "metadata-document" ? "is a metadata-document client" : "was registered by the operator: it is appValidated by rule"}.`, {
     clientId: row.clientId,
@@ -262,6 +391,7 @@ export default defineMock({
             name: c.name ?? c.clientName ?? null,
             status: c.status ?? "active",
             ...(c.regions?.length ? { regions: c.regions } : {}),
+            ...(c.pending != null ? { pending: { digest: c.pending.digest, submittedAt: c.pending.submittedAt, by: c.pending.by } } : {}),
             updatedAt: c.updatedAt,
             ...reviewOf(state, c),
           }))
@@ -297,6 +427,8 @@ export default defineMock({
         if (row.origin === "developer") {
           const status = next.status ?? "active";
           next = withEntry({ ...next, validation: { app: { v: 1, at: Date.now(), by: actor(call), digest: mockDigest(row) } } }, { from: status, to: status, reason: "validate" }, call, note);
+          // A submission whose content is the row's is approved with it.
+          if (row.pending?.digest === mockDigest(row)) delete next.pending;
         }
         return next;
       }),
@@ -342,6 +474,90 @@ export default defineMock({
         if (from === "active") return null;
         return withEntry({ ...row, status: "active", updatedAt: Date.now() }, { from, to: "active", reason: "resume" }, call, note);
       }),
+    },
+    {
+      method: "GET",
+      path: "admin/oauth/clients/:clientId/submission",
+      permission: "oauthClients:read",
+      handle: (call) => {
+        const state = stateOf(call);
+        const row = clientOr404(call);
+        if (row.origin !== "developer" || row.pending == null) throw notFound("submission");
+        homeCoreOnly(call, row);
+        const s = readSubmission(state, row);
+        return {
+          ...answer(state, row),
+          submission: {
+            pending: s.pending,
+            digest: s.digest,
+            matches: s.matches,
+            changedSinceSubmit: s.changedSinceSubmit,
+            applied: s.applied,
+            fields: s.fields,
+            audiencesOutsideBound: s.audiencesOutsideBound,
+            diff: Object.fromEntries(s.fields.map((f) => [f, { from: row[f] ?? null, to: s.candidate[f] ?? null }])),
+            candidate: s.candidate,
+          },
+        };
+      },
+    },
+    {
+      method: "POST",
+      path: "admin/oauth/clients/:clientId/submission/approve",
+      permission: "oauthClients:review",
+      handle: act(["digest"], false, (row, call, note, body) => {
+        if (row.origin !== "developer") throw notApplicable(row);
+        if (row.pending == null) throw new ApiError(409, "no-submission", `The client "${row.clientId}" has no submission waiting for a reviewer.`, { clientId: row.clientId });
+        homeCoreOnly(call, row);
+        if (typeof body.digest !== "string" || body.digest === "") throw badParams("`digest` (the review digest shown for the client) is required.", { clientId: row.clientId });
+        if (body.digest !== row.pending.digest) throw new ApiError(409, "stale-resource", "Stale oauth client reference: refetch and retry with the current head id.", { clientId: row.clientId });
+        const s = readSubmission(stateOf(call), row);
+        if (!s.matches || s.changedSinceSubmit) {
+          throw new ApiError(409, "submission-changed", `The client "${row.clientId}" its submitted draft was changed after the submission.`, { clientId: row.clientId });
+        }
+        if (s.audiencesOutsideBound.length > 0) {
+          throw new ApiError(400, "invalid-submission", `The client "${row.clientId}" its submitted draft lists audiences the platform no longer offers.`, {
+            clientId: row.clientId,
+            audiences: s.audiencesOutsideBound,
+          });
+        }
+        let next: ClientRowView = { ...s.candidate };
+        delete next.pending;
+        if (holdsChanges(row)) {
+          const from = row.status ?? "active";
+          const to = from === "suspended" ? "suspended" : "active";
+          next = withEntry({ ...next, status: to }, { from, to, reason: "approve" }, call, note);
+        }
+        const status = next.status ?? "active";
+        return withEntry(
+          { ...next, validation: { app: { v: 1, at: Date.now(), by: actor(call), digest: mockDigest(next) } }, updatedAt: Date.now() },
+          { from: status, to: status, reason: "validate", ...(s.fields.length > 0 ? { fields: s.fields } : {}) },
+          call,
+          note,
+        );
+      }),
+    },
+    {
+      method: "POST",
+      path: "admin/oauth/clients/:clientId/submission/reject",
+      permission: "oauthClients:review",
+      handle: (call) => {
+        const body = bodyOf(call);
+        unknownParams(call, ["reason", "digest"], body);
+        const row = clientOr404(call);
+        const note = reasonOf(body, true);
+        if (row.origin !== "developer") throw notApplicable(row);
+        if (row.pending == null) throw new ApiError(409, "no-submission", `The client "${row.clientId}" has no submission waiting for a reviewer.`, { clientId: row.clientId });
+        if (typeof body.digest !== "string" || body.digest === "") throw badParams("`digest` (the review digest shown for the client) is required.", { clientId: row.clientId });
+        if (body.digest !== row.pending.digest) throw new ApiError(409, "stale-resource", "Stale oauth client reference: refetch and retry with the current head id.", { clientId: row.clientId });
+        const state = stateOf(call);
+        const applied = mockDigest(row) === row.pending.digest;
+        const next: ClientRowView = { ...row, updatedAt: Date.now() };
+        delete next.pending;
+        const status = row.status ?? "active";
+        state.clients[row.clientId] = withEntry(next, { from: status, to: status, reason: "reject" }, call, note);
+        return { ...answer(state, state.clients[row.clientId]), changed: true, applied };
+      },
     },
     {
       method: "GET",

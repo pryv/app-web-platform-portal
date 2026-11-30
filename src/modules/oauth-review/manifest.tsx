@@ -2,8 +2,8 @@ import { defineModule } from "../../contract";
 import ClientPage from "./ClientPage";
 import ClientsPage from "./ClientsPage";
 import en from "./locales/en.json";
-import OauthReviewPage from "./OauthReviewPage";
 import PublishersPage from "./PublishersPage";
+import SubmissionPage from "./SubmissionPage";
 
 /**
  * Admin space: OAuth clients, the review queue and app publishers.
@@ -16,8 +16,10 @@ import PublishersPage from "./PublishersPage";
  *   suspend, resume.
  * - `oauth-review/publishers`: the publishers; `#id=<account id>`: one
  *   publisher, its apps, its trail and a decision.
- * - `oauth-review/submission#id=<clientId>`: a developer's submission with its
- *   draft diff (comes with the developer space; placeholder).
+ * - `oauth-review/submission#id=<clientId>`: a developer's submission, read
+ *   on the owner's home core (the page asks the cores it reaches), with the
+ *   reviewed fields it changes; approve (the submitted digest) or reject
+ *   (a reason).
  *
  * Ids ride in the URL fragment (`selectionPath`), never in the query string;
  * filters and page numbers stay in the query string.
@@ -36,7 +38,7 @@ const oauthReview = defineModule({
     { path: "oauth-review", element: <ClientsPage /> },
     { path: "oauth-review/client", element: <ClientPage /> },
     { path: "oauth-review/publishers", element: <PublishersPage /> },
-    { path: "oauth-review/submission", element: <OauthReviewPage /> },
+    { path: "oauth-review/submission", element: <SubmissionPage /> },
   ],
   requires: { capabilities: ["oauthClients"], permissions: ["oauthClients:read"] },
   afterSetup: [

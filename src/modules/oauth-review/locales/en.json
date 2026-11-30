@@ -68,7 +68,8 @@
   },
   "review": {
     "waiting": "Waiting",
-    "stands": "Reviewed"
+    "stands": "Reviewed",
+    "submission": "Submission waiting"
   },
   "queue": {
     "clients": "Apps waiting for a reviewer",
@@ -103,6 +104,8 @@
     "notAddressable": "This client's id (a metadata-document client's URL) cannot be opened from the portal yet. Read it with bin/oauth-client.js show on a core.",
     "notFound": "No such client, or it lists regions your roles do not cover.",
     "inQueue": "This client waits for a reviewer.",
+    "submission": "Its developer submitted a change on {{when}}.",
+    "openSubmission": "Review the submission",
     "validation": "Who vouches for it now",
     "publisher": "Publisher",
     "publisherUnnamed": "(no name)",
@@ -195,7 +198,9 @@
       "approve": "Changes approved",
       "suspend": "Suspended",
       "resume": "Resumed",
-      "review": "Held for review"
+      "review": "Held for review",
+      "reject": "Submission rejected",
+      "developer-submit": "Developer's change applied"
     }
   },
   "errors": {
@@ -206,7 +211,67 @@
     "unreachable": "The core did not answer: {{message}}"
   },
   "submission": {
-    "title": "App submission"
+    "title": "App submission",
+    "back": "Back to the client",
+    "openClient": "Open the client",
+    "servedBy": "Read on {{core}}, the core of the account that owns this app: the acts below go to it.",
+    "submittedAt": "Submitted",
+    "by": "Submitted by",
+    "digest": "Submitted digest",
+    "applied": "Already live",
+    "appliedYes": "yes: the app had no standing review, the content applied at submit",
+    "appliedNo": "no: users keep the reviewed version until it is approved",
+    "audiences": "It lists audiences the platform no longer offers to developers' apps: {{audiences}}. It cannot be approved: reject it.",
+    "candidate": "The client as approving it would leave it",
+    "why": {
+      "changed": "The draft was changed after it was submitted: it cannot be approved. The developer submits again (or reject it).",
+      "digest": "The draft no longer gives the submitted digest: it cannot be approved. The developer submits again (or reject it).",
+      "audiences": "It lists audiences the platform no longer offers."
+    },
+    "diff": {
+      "title": "What it changes",
+      "field": "Field",
+      "live": "Live",
+      "submitted": "Submitted",
+      "empty": "No reviewed field changes.",
+      "emptyApplied": "No difference with the live client: its content was applied at submit."
+    },
+    "approve": {
+      "button": "Approve the submission",
+      "hint": "The client takes the submitted content and becomes App Validated.",
+      "title": "Approve the submission of {{name}}?",
+      "message": "The client takes the submitted content, as shown on this page, and becomes App Validated on every core.",
+      "messageApplied": "The submitted content is already live: the client becomes App Validated on every core.",
+      "confirm": "Approve"
+    },
+    "reject": {
+      "button": "Reject the submission",
+      "hint": "The request is closed with your reason; the client itself is not changed.",
+      "title": "Reject the submission of {{name}}?",
+      "message": "The submission is closed with your reason: users keep the live version.",
+      "messageApplied": "The submission is closed with your reason. Its content was applied at submit and stays live: suspend the client to stop it.",
+      "messageUnread": "The submission is closed with your reason. If its content was applied at submit, it stays live: suspend the client to stop it.",
+      "confirm": "Reject"
+    },
+    "done": {
+      "approve": "Submission approved: the client is App Validated.",
+      "reject": "Submission rejected.",
+      "rejectApplied": "Submission rejected. Its content was applied at submit and stays live: suspend the client to stop it."
+    },
+    "read": {
+      "none": "No submission waits for this client, or it lists regions your roles do not cover.",
+      "homeUnreached": "None of the cores you reach holds the account that owns this app: its submission is read and approved there only. Ask an administrator of that core.",
+      "gone": "The submitted draft is no longer on the app's stream (deleted, moved or retyped): it cannot be approved. Reject it, or wait for a new submission.",
+      "invalid": "The submitted draft no longer passes the registration rules: it cannot be approved. Reject it. ({{message}})"
+    },
+    "errors": {
+      "stale": "A newer submission replaced the one you read, or it was withdrawn: nothing was decided. It was read again.",
+      "changed": "The draft changed after it was submitted: nothing was approved.",
+      "gone": "The submitted draft is gone: nothing was approved.",
+      "none": "The submission was withdrawn or decided since you read it: nothing was changed.",
+      "invalid": "Refused by the registration rules: {{message}}",
+      "notHome": "This core no longer holds the owner's account: nothing was changed."
+    }
   },
   "publishers": {
     "title": "Publishers",

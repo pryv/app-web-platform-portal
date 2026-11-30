@@ -16,6 +16,10 @@ export function clientPage(clientId: string): string {
   return selectionPath("/oauth-review/client", { id: clientId });
 }
 
+export function submissionPage(clientId: string): string {
+  return selectionPath("/oauth-review/submission", { id: clientId });
+}
+
 export function publishersPage(params: Record<string, string | number | null | undefined> = {}): string {
   return `/oauth-review/publishers${pageQuery(params)}`;
 }
@@ -34,6 +38,11 @@ export function addressable(id: string): boolean {
 
 export function clientRoute(clientId: string, act?: string): string {
   return `admin/oauth/clients/${encodeURIComponent(clientId)}${act != null ? `/${act}` : ""}`;
+}
+
+/** A developer's submission (`act`: `approve` or `reject`); read and approved on the owner's home core only. */
+export function submissionRoute(clientId: string, act?: "approve" | "reject"): string {
+  return `${clientRoute(clientId, "submission")}${act != null ? `/${act}` : ""}`;
 }
 
 export function publisherRoute(userId: string): string {
