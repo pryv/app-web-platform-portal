@@ -73,7 +73,13 @@ export function defaultScenario(): MockScenario {
   const all = [...SERVER_PERMISSIONS];
   return {
     setup: "ready",
-    settings: { contract: 1, spaces: ["admin", "developer"], modules: { disabled: [], order: [] } },
+    // The developer space works on a platform that lets accounts register apps.
+    settings: {
+      contract: 1,
+      spaces: ["admin", "developer"],
+      modules: { disabled: [], order: [] },
+      developer: { registration: "delegated", whoMayRegister: "anyAccount" },
+    },
     cores: [
       { id: "core-a", url: "https://core-a.mock.test/", hosting: "eu-1", available: true },
       { id: "core-b", url: "https://core-b.mock.test/", hosting: "eu-2", available: true },
