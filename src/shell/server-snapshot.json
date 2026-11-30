@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "pryv/open-pryv.io",
-    "commit": "4fb4356d698cd253b61c13dd9e6d81f6b39360d3"
+    "commit": "cb079b1f1c27d297e315ecd701da5cbf8662f743"
   },
   "routes": [
     {
@@ -636,6 +636,33 @@
       "method": "POST",
       "path": "/system/admin/oauth/clients/:clientId/resume",
       "methodId": "system.oauthClients.resume",
+      "auth": "admin",
+      "permission": "oauthClients:review",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/oauth/clients/:clientId/submission",
+      "methodId": "system.oauthClients.getSubmission",
+      "auth": "admin",
+      "permission": "oauthClients:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/oauth/clients/:clientId/submission/approve",
+      "methodId": "system.oauthClients.approveSubmission",
+      "auth": "admin",
+      "permission": "oauthClients:review",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/oauth/clients/:clientId/submission/reject",
+      "methodId": "system.oauthClients.rejectSubmission",
       "auth": "admin",
       "permission": "oauthClients:review",
       "breakGlass": false,
