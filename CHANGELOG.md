@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-11-30
+
+The developer space (apps, team, publisher, review thread) and the review of developers' submissions, with
+everything from 0.2.0 (tagged, never published). Checked against a real core in delegated mode; the two-core
+home-core search (a submission read on another core) was not exercised.
 
 ### Added
 
