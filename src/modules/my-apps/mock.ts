@@ -218,14 +218,20 @@ function seed(): DevMockState {
         id: "acc-member-bob",
         type: "shared",
         name: "membership bob",
-        permissions: [{ streamId: stepsStream, level: "contribute" }],
+        // As the core writes a membership: the inbox and a collector stream below the app stream come with it.
+        permissions: [
+          { streamId: stepsStream, level: "contribute" },
+          { streamId: ":_cmc:inbox", level: "create-only" },
+          { streamId: `${stepsStream}:collectors:bob--mock-test`, level: "contribute" },
+        ],
         created: S0,
         clientData: {
           cmc: {
             role: "member",
-            counterparty: { username: "bob", host: "mock.test", displayName: "Bob" },
+            counterparty: { username: "bob", host: "mock.test" },
             scopeStreamId: SPACE_STREAM_ID,
-            membership: { approvedBy: { kind: "owner" } },
+            // Approved by the owner: the core writes null.
+            membership: { approvedBy: null, requestedScopes: [stepsStream] },
           },
         },
       },
@@ -235,7 +241,14 @@ function seed(): DevMockState {
         name: "membership erin",
         permissions: [{ streamId: sleepStream, level: "read" }],
         created: S0,
-        clientData: { cmc: { role: "member", counterparty: { username: "erin", host: "mock.test" }, scopeStreamId: SPACE_STREAM_ID } },
+        clientData: {
+          cmc: {
+            role: "member",
+            counterparty: { username: "erin", host: "mock.test" },
+            scopeStreamId: SPACE_STREAM_ID,
+            membership: { approvedBy: { delegate: { username: "dana", hostSlug: "mock-test" }, relId: "rel-dana" }, requestedScopes: [sleepStream] },
+          },
+        },
       },
     ],
     minted: [],

@@ -44,10 +44,16 @@ export function membersOf(accesses: unknown, streamId: string): TeamMember[] {
     const here = permissions.find((p) => p.streamId === streamId);
     if (here == null) return [];
     const cp = isObject(cmc.counterparty) ? cmc.counterparty : {};
-    const approved = isObject(cmc.membership) && isObject(cmc.membership.approvedBy) ? cmc.membership.approvedBy : null;
+    // The core writes `membership.approvedBy` at the approval: null when the
+    // owner approved, `{ delegate: { username, hostSlug? }, relId }` when a
+    // delegate did. Absent (no `membership` record): not known.
+    const membership = isObject(cmc.membership) ? cmc.membership : null;
     let approvedBy: TeamMember["approvedBy"] = null;
-    if (approved?.kind === "owner") approvedBy = { kind: "owner" };
-    else if (approved?.kind === "delegate") approvedBy = { kind: "delegate", username: str(isObject(approved.delegate) ? approved.delegate.username : approved.username) };
+    if (membership != null && "approvedBy" in membership) {
+      const approved = membership.approvedBy;
+      if (approved === null) approvedBy = { kind: "owner" };
+      else if (isObject(approved) && isObject(approved.delegate)) approvedBy = { kind: "delegate", username: str(approved.delegate.username) };
+    }
     return [
       {
         accessId: a.id,
@@ -56,7 +62,11 @@ export function membersOf(accesses: unknown, streamId: string): TeamMember[] {
         displayName: str(cp.displayName),
         level: str(here.level) ?? "read",
         // Developer-space app streams only (`:_cmc:apps:` also holds other applications' areas of the account).
-        teams: permissions.map((p) => p.streamId).filter((s): s is string => typeof s === "string" && s.startsWith(`${SPACE_STREAM_ID}:`)),
+        // An app stream is a direct child of the space (the stream id ends with the client id); the
+        // core's own streams below it (a member's `<app stream>:collectors:<member>`) are not teams.
+        teams: permissions
+          .map((p) => p.streamId)
+          .filter((s): s is string => typeof s === "string" && s.startsWith(`${SPACE_STREAM_ID}:`) && !s.slice(SPACE_STREAM_ID.length + 1).includes(":")),
         scopeStreamId: str(cmc.scopeStreamId),
         approvedBy,
         created: typeof a.created === "number" ? a.created : null,
