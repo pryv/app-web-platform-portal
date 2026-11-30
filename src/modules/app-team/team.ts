@@ -55,7 +55,8 @@ export function membersOf(accesses: unknown, streamId: string): TeamMember[] {
         host: str(cp.host),
         displayName: str(cp.displayName),
         level: str(here.level) ?? "read",
-        teams: permissions.map((p) => p.streamId).filter((s): s is string => typeof s === "string" && s.startsWith(":_cmc:apps:")),
+        // Developer-space app streams only (`:_cmc:apps:` also holds other applications' areas of the account).
+        teams: permissions.map((p) => p.streamId).filter((s): s is string => typeof s === "string" && s.startsWith(`${SPACE_STREAM_ID}:`)),
         scopeStreamId: str(cmc.scopeStreamId),
         approvedBy,
         created: typeof a.created === "number" ? a.created : null,

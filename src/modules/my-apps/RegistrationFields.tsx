@@ -16,6 +16,8 @@ export default function RegistrationFields(props: {
   shown: boolean;
   authMethods?: readonly string[];
   disabled?: boolean;
+  /** The audiences the platform offers (its `oauthPublisher.get` answer), or null when the core does not say: free text then. */
+  audienceChoices?: readonly string[] | null;
 }) {
   const { t } = useTranslation(NS);
   const { form, problems } = props;
@@ -40,9 +42,13 @@ export default function RegistrationFields(props: {
       <FormField label={t("form.scope")} hint={t("form.scopeHint")} error={error("scope")}>
         <TextInput value={form.scope} onChange={(e) => set("scope", e.target.value)} autoComplete="off" spellCheck={false} />
       </FormField>
-      <FormField label={t("form.audiences")} hint={t("form.audiencesHint")} error={error("audiences")}>
-        <TextArea rows={2} value={form.audiences} onChange={(e) => set("audiences", e.target.value)} spellCheck={false} />
-      </FormField>
+      {props.audienceChoices != null ? (
+        <AudienceChoices choices={props.audienceChoices} value={form.audiences} onChange={(v) => set("audiences", v)} error={error("audiences")} />
+      ) : (
+        <FormField label={t("form.audiences")} hint={t("form.audiencesHint")} error={error("audiences")}>
+          <TextArea rows={2} value={form.audiences} onChange={(e) => set("audiences", e.target.value)} spellCheck={false} />
+        </FormField>
+      )}
       <FormField label={t("form.authMethod")} hint={t("form.authMethodHint")}>
         <Select value={form.authMethod} onChange={(e) => set("authMethod", e.target.value)} disabled={methods.length < 2}>
           {methods.map((m) => (
@@ -83,6 +89,40 @@ export default function RegistrationFields(props: {
           </FormField>
         </div>
       </details>
+    </fieldset>
+  );
+}
+
+/**
+ * The audiences as choices from the platform's list. An audience the
+ * registration lists that the platform no longer offers stays shown, checked
+ * and marked, so the developer can remove it (the core would refuse it).
+ */
+function AudienceChoices(props: { choices: readonly string[]; value: string; onChange: (value: string) => void; error?: string }) {
+  const { t } = useTranslation(NS);
+  const selected = props.value
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter((s) => s !== "");
+  const extra = selected.filter((a) => !props.choices.includes(a));
+  const toggle = (a: string, on: boolean) => props.onChange((on ? [...selected, a] : selected.filter((x) => x !== a)).join("\n"));
+  return (
+    <fieldset className="mb-3">
+      <legend className="font-medium">{t("form.audiences")}</legend>
+      {props.choices.length === 0 && extra.length === 0 && <p className="text-sm text-muted">{t("form.audiencesNone")}</p>}
+      {[...props.choices, ...extra].map((a) => (
+        <label key={a} className="flex items-center gap-2">
+          <input type="checkbox" checked={selected.includes(a)} onChange={(e) => toggle(a, e.target.checked)} />
+          <code className="break-all">{a}</code>
+          {extra.includes(a) && <span className="text-sm text-danger">{t("form.audienceNotOffered")}</span>}
+        </label>
+      ))}
+      <span className="mt-1 block text-sm text-muted">{t("form.audiencesChoiceHint")}</span>
+      {props.error != null && (
+        <span role="alert" className="mt-1 block text-sm text-danger">
+          {props.error}
+        </span>
+      )}
     </fieldset>
   );
 }

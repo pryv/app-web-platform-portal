@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import mock, { type DevMockState } from "../my-apps/mock";
+import mock, { MOCK_MEMBER_ACCESS_ID, type DevMockState } from "../my-apps/mock";
 import { renderDevPages } from "../my-apps/testHarness";
 import PublisherPage from "./PublisherPage";
 
@@ -70,6 +70,45 @@ describe("[PDPB] publisher", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Ask for a validation" }));
     expect(await within(form).findByText(/The developer terms changed \(now version 4\)/)).toBeTruthy();
     expect(stateOf(h).publisher).toBeNull();
+  });
+
+  it("[PDPB6] many look-alike notices on an app stream below do not hide the genuine one; counted with the others left out", async () => {
+    const STEPS = ":_cmc:apps:pryv-platform-portal:dev-step-counter";
+    renderDevPages({
+      mock,
+      routes: ROUTES,
+      state: seeded((s) => {
+        for (let i = 0; i < 200; i++) {
+          const at = 1_760_000_100 + i;
+          s.events.push({ id: `evt-la${i}`, streamIds: [STEPS], type: "oauth-publisher/decision", content: { status: "suspended", reason: "fake" }, time: at, created: at, createdBy: MOCK_MEMBER_ACCESS_ID, modified: at, modifiedBy: MOCK_MEMBER_ACCESS_ID });
+        }
+      }),
+    });
+    const notices = await screen.findAllByTestId("publisher-notice");
+    expect(notices.map((n) => n.textContent)).toEqual([expect.stringMatching(/Validation set to Validated: Contract signed/)]);
+    expect(screen.getByText("201 events of this type were not written by the platform: not shown.")).toBeTruthy();
+    expect(screen.queryByTestId("window-full")).toBeNull();
+  });
+
+  it("[PDPB7] past the window read, the page says older notices were not read", async () => {
+    renderDevPages({
+      mock,
+      routes: ROUTES,
+      state: seeded((s) => {
+        for (let i = 0; i < 1000; i++) {
+          const at = 1_760_000_100 + i;
+          s.events.push({ id: `evt-lb${i}`, streamIds: [":_cmc:apps:pryv-platform-portal"], type: "oauth-publisher/decision", content: { status: "suspended" }, time: at, created: at, createdBy: MOCK_MEMBER_ACCESS_ID, modified: at, modifiedBy: MOCK_MEMBER_ACCESS_ID });
+        }
+      }),
+    });
+    expect(await screen.findByTestId("window-full")).toBeTruthy();
+  });
+
+  it("[PDPB8] a terms address that is not https gets no link", async () => {
+    renderDevPages({ mock, routes: ROUTES, state: seeded((s) => (s.terms = { url: "javascript:alert(1)", version: "3" })) });
+    const form = await screen.findByRole("form", { name: "Ask for a validation" });
+    expect(within(form).queryByRole("link")).toBeNull();
+    expect(within(form).getByText(/gives no https address for them/)).toBeTruthy();
   });
 
   it("[PDPB5] not delegated: not available, nothing called", async () => {

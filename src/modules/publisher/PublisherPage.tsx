@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, FormField, Notice, Table, TextInput, usePortal, type Column } from "../../contract";
-import { EVENT_TYPES, getPublisher, isGenuineNotice, requestPublisher, SPACE_STREAM_ID, streamEvents, type DevEvent, type PublisherAnswer } from "../my-apps/devApi";
+import { EVENT_TYPES, getPublisher, isGenuineNotice, requestPublisher, SPACE_STREAM_ID, streamEvents, type DevEvent, type EventWindow, type PublisherAnswer } from "../my-apps/devApi";
 import { devErrorText, formatTime, isUnavailable, NS as DEV, useLoad } from "../my-apps/logic";
-import { DeveloperGate, DevError, Loading } from "../my-apps/parts";
+import { DeveloperGate, DevError, Loading, WindowFull } from "../my-apps/parts";
 
 /**
  * The account as a publisher: its validation by the platform's reviewers,
@@ -29,7 +29,7 @@ function Publisher() {
   const { t } = useTranslation(NS);
   const { api } = usePortal();
   const loaded = useLoad(() => getPublisher(api), []);
-  const notices = useLoad(() => streamEvents(api, SPACE_STREAM_ID, [EVENT_TYPES.publisherDecision]), []);
+  const notices = useLoad(() => streamEvents(api, SPACE_STREAM_ID, EVENT_TYPES.publisherDecision), []);
   const [done, setDone] = useState<string | null>(null);
 
   if (loaded.loading) return <Loading />;
@@ -75,7 +75,7 @@ function Publisher() {
       />
 
       <Decisions decisions={p.decisions} />
-      <Notices loading={notices.loading} error={isUnavailable(notices.error) ? null : notices.error} events={notices.data ?? []} />
+      <Notices loading={notices.loading} error={isUnavailable(notices.error) ? null : notices.error} window={notices.data ?? null} />
     </section>
   );
 }
@@ -129,9 +129,13 @@ function RequestForm(props: { answer: PublisherAnswer; onDone: (text: string) =>
         <div className="mb-3">
           <p className="mb-1">
             {t("request.terms", { version: terms.version })}{" "}
-            <a href={terms.url} target="_blank" rel="noopener noreferrer" className="text-primary underline">
-              {t("request.readTerms")}
-            </a>
+            {terms.url != null ? (
+              <a href={terms.url} target="_blank" rel="noopener noreferrer" className="text-primary underline">
+                {t("request.readTerms")}
+              </a>
+            ) : (
+              <span className="text-muted">{t("request.noTermsLink")}</span>
+            )}
           </p>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} disabled={busy} />
@@ -162,11 +166,17 @@ function Decisions(props: { decisions: PublisherAnswer["publisher"]["decisions"]
   );
 }
 
-/** The decision notices of the account: genuine ones only. */
-function Notices(props: { loading: boolean; error: unknown; events: DevEvent[] }) {
+/**
+ * The decision notices of the account: genuine ones only. The core writes
+ * them on the developer space stream: events of this type on an app stream
+ * below it (where team members write) are look-alikes, counted with the
+ * others left out.
+ */
+function Notices(props: { loading: boolean; error: unknown; window: EventWindow | null }) {
   const { t } = useTranslation(NS);
-  const genuine = props.events.filter(isGenuineNotice);
-  const ignored = props.events.length - genuine.length;
+  const events: DevEvent[] = props.window?.events ?? [];
+  const genuine = events.filter(isGenuineNotice);
+  const ignored = events.length - genuine.length + (props.window?.others ?? 0);
   return (
     <>
       <h2 className="mb-2 mt-4 text-lg font-medium">{t("notices.title")}</h2>
@@ -185,6 +195,7 @@ function Notices(props: { loading: boolean; error: unknown; events: DevEvent[] }
           );
         })}
       </ul>
+      <WindowFull full={props.window?.full === true} />
       {ignored > 0 && <p className="mt-2 text-sm text-muted">{t("notices.ignored", { count: ignored })}</p>}
     </>
   );

@@ -14,6 +14,8 @@ export const APPLICATION_TYPES = ["", "web", "native"] as const;
 export const MAX_REDIRECT_URIS = 20;
 export const MAX_AUDIENCES = 20;
 export const MAX_CONTACTS = 10;
+export const MAX_CONTACT_LENGTH = 256;
+export const MAX_SCOPE_TOKENS = 100;
 const MAX_URI = 2048;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -131,6 +133,7 @@ export function registrationFromForm(form: RegistrationForm, base: Registration 
  */
 export function redirectUriProblem(uri: string): string | null {
   if (uri.length > MAX_URI) return "form.problem.uriTooLong";
+  if ([...uri].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)) return "form.problem.control";
   if (uri.includes("#")) return "form.problem.redirectFragment";
   let u: URL;
   try {
@@ -144,7 +147,7 @@ export function redirectUriProblem(uri: string): string | null {
   return "form.problem.redirectScheme";
 }
 
-function httpsProblem(uri: string): string | null {
+function httpsProblem(uri: string, noFragment = false): string | null {
   if (uri === "") return null;
   if (uri.length > MAX_URI) return "form.problem.uriTooLong";
   let u: URL;
@@ -155,6 +158,7 @@ function httpsProblem(uri: string): string | null {
   }
   if (u.protocol !== "https:") return "form.problem.https";
   if (u.username !== "" || u.password !== "") return "form.problem.userInfo";
+  if (noFragment && u.hash !== "") return "form.problem.fragment";
   return null;
 }
 
@@ -167,7 +171,8 @@ export function formProblems(form: RegistrationForm): FormProblems {
   else if (form.name.trim().length > 128) problems.name = { key: "form.problem.tooLong", params: { max: 128 } };
   if (form.description.trim().length > 1024) problems.description = { key: "form.problem.tooLong", params: { max: 1024 } };
   for (const k of ["clientUri", "policyUri", "tosUri", "logoUri"] as const) {
-    const p = httpsProblem(form[k].trim());
+    // The core refuses a fragment in a logo URL.
+    const p = httpsProblem(form[k].trim(), k === "logoUri");
     if (p != null) problems[k] = { key: p };
   }
   const uris = lines(form.redirectUris);
@@ -184,10 +189,13 @@ export function formProblems(form: RegistrationForm): FormProblems {
   }
   const scope = form.scope.split(/\s+/).filter((s) => s !== "");
   if (scope.length === 0) problems.scope = { key: "form.problem.scopeRequired" };
+  else if (scope.length > MAX_SCOPE_TOKENS) problems.scope = { key: "form.problem.scopeCount", params: { max: MAX_SCOPE_TOKENS } };
   else if (scope.some((s) => s.startsWith("cmc:"))) problems.scope = { key: "form.problem.scopeCmc" };
   const audiences = lines(form.audiences);
   if (audiences.length === 0 || audiences.length > MAX_AUDIENCES) problems.audiences = { key: "form.problem.audienceCount", params: { max: MAX_AUDIENCES } };
-  if (lines(form.contacts).length > MAX_CONTACTS) problems.contacts = { key: "form.problem.contactCount", params: { max: MAX_CONTACTS } };
+  const contacts = lines(form.contacts);
+  if (contacts.length > MAX_CONTACTS) problems.contacts = { key: "form.problem.contactCount", params: { max: MAX_CONTACTS } };
+  else if (contacts.some((c) => c.length > MAX_CONTACT_LENGTH)) problems.contacts = { key: "form.problem.contactLength", params: { max: MAX_CONTACT_LENGTH } };
   if (form.authMethod === "private_key_jwt" && form.jwksUri.trim() !== "") {
     const p = httpsProblem(form.jwksUri.trim());
     if (p != null) problems.jwksUri = { key: p };

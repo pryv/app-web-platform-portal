@@ -52,6 +52,7 @@ describe("[PDAT] app team", () => {
     ];
     const members = membersOf(accesses, STEPS);
     expect(members.map((m) => m.accessId)).toEqual(["a1"]);
-    expect(members[0]).toMatchObject({ username: "x", level: "read", scopeStreamId: "sc", teams: [STEPS, ":_cmc:apps:other"] });
+    // Another application's area of the account is not a team of the developer space.
+    expect(members[0]).toMatchObject({ username: "x", level: "read", scopeStreamId: "sc", teams: [STEPS] });
   });
 });

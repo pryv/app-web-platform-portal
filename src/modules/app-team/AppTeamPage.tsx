@@ -27,7 +27,7 @@ export default function AppTeamPage() {
     <DeveloperGate>
       <section>
         <h1 className="mb-2 text-2xl font-medium">{t("title")}</h1>
-        {id === "" ? <AppPicker to={(clientId) => paths.team(clientId)} title={t("pick")} /> : <Team id={id} />}
+        {id === "" ? <AppPicker to={(clientId) => paths.team(clientId)} title={t("pick")} /> : <Team key={id} id={id} />}
       </section>
     </DeveloperGate>
   );
@@ -130,7 +130,7 @@ function Team(props: { id: string }) {
       {exists.data === false && (
         <div className="mb-3">
           <p className="mb-2 text-sm">{t("stream.missing")}</p>
-          <Button disabled={busy} onClick={() => act(async () => void (await ensureAppStream(api, a.clientId, appName(a))), t("stream.created"))}>
+          <Button disabled={busy} onClick={() => act(async () => void (await ensureAppStream(api, a.clientId)), t("stream.created"))}>
             {t("stream.create")}
           </Button>
         </div>

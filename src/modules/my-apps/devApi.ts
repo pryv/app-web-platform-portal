@@ -131,9 +131,16 @@ export interface PublisherView {
 
 export interface PublisherAnswer {
   publisher: PublisherView;
-  terms: { url: string; version: string } | null;
+  /** The developer terms in force; `url` is null when the core's is not an https URL (no link is shown then). */
+  terms: { url: string | null; version: string } | null;
   policy: { registration: string; whoMayRegister: string };
   limits: { appsPerAccount: number; creationsPerDay: number };
+  /**
+   * The audiences an application may list (`oauth.clientRegistration.audiences`),
+   * or null when the core does not answer them (an older core): the form then
+   * takes them as free text.
+   */
+  audiences: string[] | null;
 }
 
 /** An event of the developer space, as the events API answers it. */
@@ -230,7 +237,7 @@ export function parsePublisherAnswer(raw: unknown): PublisherAnswer {
   if (isObject(p.agreement) && typeof p.agreement.version === "string") {
     publisher.agreement = { version: p.agreement.version, acceptedAt: num(p.agreement.acceptedAt) ?? 0 };
   }
-  const terms = isObject(o.terms) && typeof o.terms.url === "string" && typeof o.terms.version === "string" ? { url: o.terms.url, version: o.terms.version } : null;
+  const terms = isObject(o.terms) && typeof o.terms.version === "string" ? { url: httpsUrl(o.terms.url), version: o.terms.version } : null;
   const policy = isObject(o.policy) ? o.policy : {};
   const limits = isObject(o.limits) ? o.limits : {};
   return {
@@ -238,7 +245,18 @@ export function parsePublisherAnswer(raw: unknown): PublisherAnswer {
     terms,
     policy: { registration: str(policy.registration) ?? "curated", whoMayRegister: str(policy.whoMayRegister) ?? "anyAccount" },
     limits: { appsPerAccount: num(limits.appsPerAccount) ?? 20, creationsPerDay: num(limits.creationsPerDay) ?? 5 },
+    audiences: Array.isArray(o.audiences) ? [...new Set(strings(o.audiences).filter((a) => a !== ""))] : null,
   };
+}
+
+/** The value when it is an absolute https URL, else null (never a link to another scheme). */
+function httpsUrl(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  try {
+    return new URL(v).protocol === "https:" ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 export function parseEvent(raw: unknown): DevEvent | null {
@@ -293,15 +311,29 @@ export async function getApp(api: ModuleApi, clientId: string): Promise<App> {
   return appOf(await api.account(`oauth-apps/${enc(clientId)}`));
 }
 
-/** A creation: the application and, for a `client_secret_basic` one, its secret (answered this once). */
+const secretOf = (body: { clientSecret?: unknown } | null | undefined): string | null =>
+  typeof body?.clientSecret === "string" && body.clientSecret !== "" ? body.clientSecret : null;
+
+/**
+ * A creation: the application and, for a `client_secret_basic` one, its
+ * secret (answered this once). When the answer holds a secret next to an
+ * application this page cannot read, the secret is still returned (the
+ * creation happened on the core; this is its only copy): `app` is null then,
+ * and `clientId` is the answer's when it names one.
+ */
 export interface Creation {
-  app: App;
+  app: App | null;
+  clientId: string | null;
   clientSecret: string | null;
 }
 
 export async function createApp(api: ModuleApi, registration: Registration): Promise<Creation> {
-  const body = await api.account<{ clientSecret?: unknown }>("oauth-apps", json("POST", registration));
-  return { app: appOf(body), clientSecret: typeof body?.clientSecret === "string" && body.clientSecret !== "" ? body.clientSecret : null };
+  const body = await api.account<{ clientSecret?: unknown; app?: unknown }>("oauth-apps", json("POST", registration));
+  const clientSecret = secretOf(body);
+  const app = parseApp(body?.app);
+  if (app == null && clientSecret == null) throw new ApiError(0, "invalid-answer", "the core's answer holds no application");
+  const raw = isObject(body?.app) ? body.app.clientId : null;
+  return { app, clientId: app?.clientId ?? (typeof raw === "string" && raw !== "" ? raw : null), clientSecret };
 }
 
 export interface SubmitOutcome {
@@ -329,10 +361,12 @@ export async function deleteApp(api: ModuleApi, clientId: string): Promise<void>
   await api.account(`oauth-apps/${enc(clientId)}`, { method: "DELETE" });
 }
 
-export async function rotateSecret(api: ModuleApi, clientId: string, keepPreviousSeconds: number): Promise<{ app: App; clientSecret: string }> {
-  const body = await api.account<{ clientSecret?: unknown }>(`oauth-apps/${enc(clientId)}/rotate-secret`, json("POST", { keepPreviousSeconds }));
-  if (typeof body?.clientSecret !== "string" || body.clientSecret === "") throw new ApiError(0, "invalid-answer", "the core's answer holds no secret");
-  return { app: appOf(body), clientSecret: body.clientSecret };
+/** The new secret (answered this once) and the application, or null when the answer's cannot be read (the secret is kept: the rotation happened). */
+export async function rotateSecret(api: ModuleApi, clientId: string, keepPreviousSeconds: number): Promise<{ app: App | null; clientSecret: string }> {
+  const body = await api.account<{ clientSecret?: unknown; app?: unknown }>(`oauth-apps/${enc(clientId)}/rotate-secret`, json("POST", { keepPreviousSeconds }));
+  const clientSecret = secretOf(body);
+  if (clientSecret == null) throw new ApiError(0, "invalid-answer", "the core's answer holds no secret");
+  return { app: parseApp(body?.app), clientSecret };
 }
 
 export async function setTesters(api: ModuleApi, clientId: string, testers: string[]): Promise<App> {
@@ -347,51 +381,130 @@ export async function requestPublisher(api: ModuleApi, params: { displayName?: s
   return parsePublisherAnswer(await api.account("oauth-publisher/request", json("POST", params)));
 }
 
+/** The id of the access this portal calls with (`access-info`), or null when the core does not say. */
+export async function ownAccessId(api: ModuleApi): Promise<string | null> {
+  const body = await api.account<{ id?: unknown }>("access-info");
+  return typeof body?.id === "string" && body.id !== "" ? body.id : null;
+}
+
 // --- Events of the developer space --- //
 
 const MISSING_STREAM = ["unknown-referenced-resource", "unknown-resource"];
+/** Events asked per call. */
+export const EVENTS_PAGE = 200;
+/** Pages asked at most per stream and type: past that, the window is full and the page says so. */
+export const EVENTS_PAGES = 5;
 
-/** The events of one stream of the account with these types, newest first (none when the stream does not exist yet). */
-export async function streamEvents(api: ModuleApi, streamId: string, types: readonly string[], limit = 200): Promise<DevEvent[]> {
-  const q = new URLSearchParams();
-  q.append("streams[]", streamId);
-  for (const t of types) q.append("types[]", t);
-  q.set("limit", String(limit));
-  let body: { events?: unknown };
-  try {
-    body = await api.account<{ events?: unknown }>(`events?${q.toString()}`);
-  } catch (err) {
-    if (err instanceof ApiError && err.id != null && MISSING_STREAM.includes(err.id)) return [];
-    throw err;
-  }
-  const events = (Array.isArray(body?.events) ? body.events : []).flatMap((e: unknown) => {
-    const ev = parseEvent(e);
-    // Only the events of that very stream (a child stream's are another app's).
-    return ev != null && ev.streamIds.includes(streamId) ? [ev] : [];
-  });
-  return events.sort((a, b) => (b.modified ?? b.time) - (a.modified ?? a.time));
+/**
+ * The events of one type on one stream, newest first, read in pages of
+ * `EVENTS_PAGE` (at most `EVENTS_PAGES`). A stream query of the core includes
+ * the child streams: their events are left out of `events` and counted in
+ * `others`. `full`: the last page asked was full, so older events of this
+ * type were not read (a team member can write many events: the page says the
+ * window is full rather than "none").
+ */
+export interface EventWindow {
+  events: DevEvent[];
+  others: number;
+  full: boolean;
 }
 
-async function createStream(api: ModuleApi, id: string, name: string, parentId: string): Promise<void> {
+/** One type per query, so events of another type never crowd out the ones asked (none when the stream does not exist yet). */
+export async function streamEvents(api: ModuleApi, streamId: string, type: string): Promise<EventWindow> {
+  const out: EventWindow = { events: [], others: 0, full: false };
+  for (let page = 0; page < EVENTS_PAGES; page++) {
+    const q = new URLSearchParams();
+    q.append("streams[]", streamId);
+    q.append("types[]", type);
+    q.set("limit", String(EVENTS_PAGE));
+    if (page > 0) q.set("skip", String(page * EVENTS_PAGE));
+    let body: { events?: unknown };
+    try {
+      body = await api.account<{ events?: unknown }>(`events?${q.toString()}`);
+    } catch (err) {
+      if (err instanceof ApiError && err.id != null && MISSING_STREAM.includes(err.id)) return out;
+      throw err;
+    }
+    const raw = Array.isArray(body?.events) ? body.events : [];
+    for (const e of raw) {
+      const ev = parseEvent(e);
+      if (ev == null || ev.type !== type) continue;
+      // Only the events of that very stream (a child stream's are another app's).
+      if (ev.streamIds.includes(streamId)) out.events.push(ev);
+      else out.others++;
+    }
+    if (raw.length < EVENTS_PAGE) break;
+    if (page === EVENTS_PAGES - 1) out.full = true;
+  }
+  out.events.sort((a, b) => (b.modified ?? b.time) - (a.modified ?? a.time));
+  return out;
+}
+
+/** Whether the stream `id` is a child of `parentId` in the account. */
+async function isChildOf(api: ModuleApi, id: string, parentId: string): Promise<boolean> {
   try {
-    await api.account("streams", json("POST", { id, name, parentId }));
+    const body = await api.account<{ streams?: unknown }>(`streams?parentId=${enc(parentId)}`);
+    return Array.isArray(body?.streams) && body.streams.some((s: unknown) => isObject(s) && s.id === id);
   } catch (err) {
-    // Created before (by this portal, or by the core for a decision notice).
-    if (err instanceof ApiError && err.id === "item-already-exists") return;
+    if (err instanceof ApiError && err.id != null && MISSING_STREAM.includes(err.id)) return false;
     throw err;
   }
+}
+
+/** Status 409, id `stream-name-taken`: another stream under the same parent holds every name tried. */
+export const STREAM_NAME_TAKEN = "stream-name-taken";
+
+/**
+ * The stream `id`, created under `parentId` when absent. The core refuses a
+ * creation with `item-already-exists` for the id (the stream is there:
+ * created before by this portal, or by the core for a decision notice) and
+ * for the NAME of a sibling stream (then it is not there): only the first
+ * counts as done; on a name conflict the creation is tried again under the
+ * name followed by the id.
+ */
+async function createStream(api: ModuleApi, id: string, name: string, parentId: string): Promise<void> {
+  for (const tried of [name, `${name} (${id})`]) {
+    try {
+      await api.account("streams", json("POST", { id, name: tried, parentId }));
+      return;
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.id !== "item-already-exists") throw err;
+      const data = isObject(err.data) ? err.data : {};
+      if (data.id === id) return;
+      if (data.name == null) {
+        // The conflict does not say which: look.
+        if (await isChildOf(api, id, parentId)) return;
+        throw err;
+      }
+    }
+  }
+  throw new ApiError(409, STREAM_NAME_TAKEN, `other streams under ${parentId} hold the names tried for ${id}`, { id, name });
 }
 
 /**
  * The app's stream in the account, created when absent (under the developer
- * space stream, itself created under the account's CMC app area). The core
- * may have created it first, for a decision notice.
+ * space stream, itself created under the account's CMC app area). Named by
+ * the client id, as the core names it when it creates it first (for a
+ * decision notice): two applications may share a display name, never a
+ * client id.
  */
-export async function ensureAppStream(api: ModuleApi, clientId: string, name: string): Promise<string> {
+export async function ensureAppStream(api: ModuleApi, clientId: string): Promise<string> {
+  // The core writes the same name (not a text of the catalog: it is stored in the account).
   await createStream(api, SPACE_STREAM_ID, "Developer space", CMC_APPS_STREAM_ID);
   const id = appStreamId(clientId);
-  await createStream(api, id, name || clientId, SPACE_STREAM_ID);
+  await createStream(api, id, clientId, SPACE_STREAM_ID);
   return id;
+}
+
+/** One event of the account, or null when it is gone. */
+export async function getEvent(api: ModuleApi, eventId: string): Promise<DevEvent | null> {
+  try {
+    const body = await api.account<{ event?: unknown }>(`events/${enc(eventId)}`);
+    return parseEvent(body?.event);
+  } catch (err) {
+    if (err instanceof ApiError && err.id === "unknown-resource") return null;
+    throw err;
+  }
 }
 
 export async function createEvent(api: ModuleApi, streamId: string, type: string, content: unknown): Promise<DevEvent> {

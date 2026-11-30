@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { Button, FormField, Notice, TextArea, usePortal, useSelection } from "../../contract";
 import { appName, appStreamId, createEvent, ensureAppStream, EVENT_TYPES, getApp, streamEvents, type App } from "../my-apps/devApi";
 import { devErrorText, formatTime, NS as DEV, paths, useLoad } from "../my-apps/logic";
-import { AppPicker, DeveloperGate, DevError, LevelBadge, Loading } from "../my-apps/parts";
+import { AppPicker, DeveloperGate, DevError, LevelBadge, Loading, WindowFull } from "../my-apps/parts";
 import { threadOf, type ThreadEntry as Entry } from "./thread";
 
 /**
@@ -29,7 +29,7 @@ export default function ReviewThreadPage() {
     <DeveloperGate>
       <section>
         <h1 className="mb-2 text-2xl font-medium">{t("title")}</h1>
-        {id === "" ? <AppPicker to={(clientId) => paths.review(clientId)} title={t("pick")} /> : <Thread id={id} />}
+        {id === "" ? <AppPicker to={(clientId) => paths.review(clientId)} title={t("pick")} /> : <Thread key={id} id={id} />}
       </section>
     </DeveloperGate>
   );
@@ -39,10 +39,22 @@ function Thread(props: { id: string }) {
   const { t } = useTranslation(NS);
   const { api } = usePortal();
   const app = useLoad(() => getApp(api, props.id), [props.id]);
-  const events = useLoad(() => streamEvents(api, appStreamId(props.id), [EVENT_TYPES.message, EVENT_TYPES.decision]), [props.id]);
+  // One query per type: a member's many messages never crowd out the core's decisions, nor the reverse.
+  const messages = useLoad(() => streamEvents(api, appStreamId(props.id), EVENT_TYPES.message), [props.id]);
+  const decisions = useLoad(() => streamEvents(api, appStreamId(props.id), EVENT_TYPES.decision), [props.id]);
   if (app.loading) return <Loading />;
   if (app.error != null) return <DevError error={app.error} />;
   const a = app.data as App;
+  const events = {
+    loading: messages.loading || decisions.loading,
+    error: messages.error ?? decisions.error,
+    data: messages.data != null && decisions.data != null ? [...messages.data.events, ...decisions.data.events] : null,
+    full: messages.data?.full === true || decisions.data?.full === true,
+    reload: () => {
+      messages.reload();
+      decisions.reload();
+    },
+  };
   const thread = threadOf(events.data ?? []);
   const notes = a.statusLog.filter((e) => e.note != null);
   return (
@@ -73,6 +85,7 @@ function Thread(props: { id: string }) {
           <ThreadEntry key={entry.event.id} entry={entry} />
         ))}
       </ol>
+      <WindowFull full={events.full} />
       {thread.ignored > 0 && (
         <p className="mb-3 text-sm text-muted" data-testid="thread-ignored">
           {t("thread.ignored", { count: thread.ignored })}
@@ -125,7 +138,7 @@ function MessageForm(props: { app: App; onSent: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      const stream = await ensureAppStream(api, props.app.clientId, appName(props.app));
+      const stream = await ensureAppStream(api, props.app.clientId);
       await createEvent(api, stream, EVENT_TYPES.message, { text: trimmed });
       setText("");
       props.onSent();

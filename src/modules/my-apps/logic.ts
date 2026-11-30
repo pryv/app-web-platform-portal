@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, selectionPath } from "../../contract";
-import type { PublisherAnswer } from "./devApi";
+import { STREAM_NAME_TAKEN, type PublisherAnswer } from "./devApi";
 
 /**
  * Rules and helpers shared by the developer modules (`my-apps`, `app-team`,
@@ -72,6 +72,8 @@ export function devErrorText(t: TFunction, err: unknown): string {
       return t("errors.concurrent");
     case "unknown-referenced-resource":
       return t("errors.noAppArea");
+    case STREAM_NAME_TAKEN:
+      return t("errors.streamNameTaken", { id: typeof data.id === "string" ? data.id : "" });
     case "forbidden":
       return t("errors.forbidden");
   }
@@ -80,11 +82,17 @@ export function devErrorText(t: TFunction, err: unknown): string {
   return t("errors.other", { message: err.message });
 }
 
-/** A call's answer and a reload, keyed by what it reads. */
+/**
+ * A call's answer and a reload, keyed by what it reads. `last`: the latest
+ * answer read for the same `deps`, kept while a reload runs or after it
+ * failed, so a page can stay on screen (the developer pages key their views
+ * by the id they show, so `last` never belongs to another item).
+ */
 export function useLoad<T>(load: () => Promise<T>, deps: readonly unknown[]) {
-  const [state, setState] = useState<{ key: string; data?: T; error?: unknown } | null>(null);
+  const depsKey = JSON.stringify(deps);
+  const [state, setState] = useState<{ key: string; data?: T; error?: unknown; last?: { deps: string; data: T } } | null>(null);
   const [round, setRound] = useState(0);
-  const key = `${round}|${JSON.stringify(deps)}`;
+  const key = `${round}|${depsKey}`;
   const loadRef = useRef(load);
   useEffect(() => {
     loadRef.current = load;
@@ -92,16 +100,17 @@ export function useLoad<T>(load: () => Promise<T>, deps: readonly unknown[]) {
   useEffect(() => {
     let live = true;
     loadRef.current().then(
-      (data) => live && setState({ key, data }),
-      (error: unknown) => live && setState({ key, error }),
+      (data) => live && setState({ key, data, last: { deps: depsKey, data } }),
+      (error: unknown) => live && setState((prev) => ({ key, error, last: prev?.last })),
     );
     return () => {
       live = false;
     };
-  }, [key]);
+  }, [key, depsKey]);
   const reload = useCallback(() => setRound((r) => r + 1), []);
   const current = state?.key === key ? state : null;
-  return { data: current?.data, error: current?.error, loading: current == null, reload };
+  const last = state?.last?.deps === depsKey ? state.last.data : undefined;
+  return { data: current?.data, error: current?.error, loading: current == null, last, reload };
 }
 
 export function formatTime(ms: number | null | undefined): string {

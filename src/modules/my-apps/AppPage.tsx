@@ -10,6 +10,9 @@ import {
   ensureAppStream,
   EVENT_TYPES,
   getApp,
+  getEvent,
+  getPublisher,
+  ownAccessId,
   registrationOf,
   rotateSecret,
   setTesters,
@@ -23,7 +26,7 @@ import {
   type Registration,
 } from "./devApi";
 import { devErrorText, formatTime, NS, paths, proposedUsernames, useLoad } from "./logic";
-import { DeveloperGate, DevError, LevelBadge, Loading, SecretPanel } from "./parts";
+import { DeveloperGate, DevError, LevelBadge, Loading, SecretPanel, ShownValue, WindowFull } from "./parts";
 import { AUTH_METHODS, changedFields, formOf, formProblems, registrationFromForm } from "./registration";
 import RegistrationFields from "./RegistrationFields";
 
@@ -48,7 +51,8 @@ export default function AppPage() {
             {t("app.back")}
           </Link>
         </p>
-        {id === "" ? <Notice tone="warning">{t("app.noId")}</Notice> : <AppView id={id} />}
+        {/* Keyed by the id: a fragment change to another app starts afresh (a shown secret is never carried over). */}
+        {id === "" ? <Notice tone="warning">{t("app.noId")}</Notice> : <AppView key={id} id={id} />}
       </section>
     </DeveloperGate>
   );
@@ -61,19 +65,31 @@ function AppView(props: { id: string }) {
   const { api } = usePortal();
   const navigate = useNavigate();
   const loaded = useLoad(() => getApp(api, props.id), [props.id]);
-  const events = useLoad(() => streamEvents(api, appStreamId(props.id), [EVENT_TYPES.draft, EVENT_TYPES.testerProposal]), [props.id]);
+  const drafts = useLoad(() => streamEvents(api, appStreamId(props.id), EVENT_TYPES.draft), [props.id]);
+  const proposals = useLoad(() => streamEvents(api, appStreamId(props.id), EVENT_TYPES.testerProposal), [props.id]);
+  const publisher = useLoad(() => getPublisher(api), []);
+  const own = useLoad(() => ownAccessId(api).catch(() => null), []);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [dialog, confirm] = useConfirm();
 
-  if (loaded.loading) return <Loading />;
-  if (loaded.error != null) return <DevError error={loaded.error} />;
-  const app = loaded.data as App;
+  // The secret panel comes first and stays while the app is read again, or
+  // when that read fails: a secret just answered is never dropped by a reload.
+  const panel = secret != null ? <SecretPanel clientId={props.id} secret={secret} onClose={() => setSecret(null)} /> : null;
+  const read = loaded.data ?? loaded.last;
+  if (read == null) {
+    return (
+      <>
+        {panel}
+        {outcome != null && <Notice tone={outcome.tone}>{outcome.text}</Notice>}
+        {loaded.error != null ? <DevError error={loaded.error} /> : <Loading />}
+      </>
+    );
+  }
+  const app: App = read;
   const name = appName(app);
-  const drafts = (events.data ?? []).filter((e) => e.type === EVENT_TYPES.draft);
-  const proposals = (events.data ?? []).filter((e) => e.type === EVENT_TYPES.testerProposal);
   const secretBasic = app.registration.tokenEndpointAuthMethod === "client_secret_basic";
 
   async function run(act: () => Promise<Outcome | null>) {
@@ -87,7 +103,8 @@ function AppView(props: { id: string }) {
     } finally {
       setBusy(false);
       loaded.reload();
-      events.reload();
+      drafts.reload();
+      proposals.reload();
     }
   }
 
@@ -120,13 +137,14 @@ function AppView(props: { id: string }) {
 
   return (
     <>
+      {panel}
+      {outcome != null && <Notice tone={outcome.tone}>{outcome.text}</Notice>}
+      {loaded.error != null && <Notice tone="warning">{t("app.reloadFailed")}</Notice>}
       {dialog}
       <h1 className="mb-1 text-2xl font-medium">{name}</h1>
       <p className="mb-3 text-muted">
         <code className="break-all">{app.clientId}</code>
       </p>
-      {secret != null && <SecretPanel clientId={app.clientId} secret={secret} onClose={() => setSecret(null)} />}
-      {outcome != null && <Notice tone={outcome.tone}>{outcome.text}</Notice>}
       <nav aria-label={t("app.links")} className="mb-4 flex flex-wrap gap-4">
         <Link to={paths.team(app.clientId)} className="text-primary underline">
           {t("app.team")}
@@ -194,19 +212,22 @@ function AppView(props: { id: string }) {
 
       <h2 className="mb-2 mt-6 text-lg font-medium">{t("draft.title")}</h2>
       <p className="mb-2 text-sm text-muted">{t("draft.intro")}</p>
-      {events.error != null && <DevError error={events.error} />}
-      {events.data != null && (
+      {drafts.error != null && <DevError error={drafts.error} />}
+      {drafts.data != null && <WindowFull full={drafts.data.full} />}
+      {drafts.data != null && !own.loading && (
         <DraftEditor
-          key={drafts[0] != null ? `${drafts[0].id}:${drafts[0].modified}` : `live:${app.updatedAt}`}
+          key={draftKey(drafts.data.events[0], app)}
           app={app}
-          draft={drafts[0] ?? null}
+          draft={drafts.data.events[0] ?? null}
+          ownAccess={own.data ?? null}
+          audienceChoices={publisher.data?.audiences ?? null}
           busy={busy}
           run={run}
           confirm={confirm}
         />
       )}
 
-      <Testers app={app} proposals={proposals} busy={busy} run={run} confirm={confirm} />
+      <Testers app={app} proposals={proposals.data?.events ?? []} full={proposals.data?.full === true} busy={busy} run={run} confirm={confirm} />
 
       <History log={app.statusLog} />
 
@@ -275,8 +296,46 @@ function RotateDialog(props: { name: string; onClose: () => void; onRotate: (kee
 type Run = (act: () => Promise<Outcome | null>) => Promise<void>;
 type Confirm = ReturnType<typeof useConfirm>[1];
 
+/** The draft editor starts afresh when the draft read changes (another version, or none). */
+function draftKey(draft: DevEvent | undefined, app: App): string {
+  return draft != null ? `${draft.id}:${draft.modified}` : `live:${app.updatedAt}`;
+}
+
+/**
+ * Every field the draft changes, the live value then the draft's, in full:
+ * also the fields the form does not show (`jwks`, `softwareId`, a localized
+ * name's other languages...). What is submitted is this, not the form.
+ */
+function DraftChanges(props: { live: Registration; draft: Registration; fields: string[] }) {
+  const { t } = useTranslation(NS);
+  const rows = props.fields.map((field) => ({ field }));
+  const value = (reg: Registration, field: string) => (reg as Record<string, unknown>)[field];
+  const columns: Column<{ field: string }>[] = [
+    { key: "field", header: t("draft.diff.field"), render: (r) => <code>{r.field}</code> },
+    { key: "live", header: t("draft.diff.live"), render: (r) => <ShownValue value={value(props.live, r.field)} /> },
+    { key: "draft", header: t("draft.diff.draft"), render: (r) => <ShownValue value={value(props.draft, r.field)} /> },
+  ];
+  return <Table caption={t("draft.diff.caption")} columns={columns} rows={rows} rowKey={(r) => r.field} />;
+}
+
+/** Who last saved the draft: this portal's access, or another one (a team member). */
+function DraftAuthor(props: { draft: DevEvent; ownAccess: string | null }) {
+  const { t } = useTranslation(NS);
+  const by = props.draft.modifiedBy ?? "?";
+  if (props.ownAccess != null && by === props.ownAccess) return <p className="mb-2 text-sm text-muted">{t("draft.byYou")}</p>;
+  return <Notice tone="warning">{t(props.ownAccess != null ? "draft.byOther" : "draft.byUnknown", { access: by })}</Notice>;
+}
+
 /** The latest draft of the app's stream (or the live registration when none): edit, save, submit. */
-function DraftEditor(props: { app: App; draft: DevEvent | null; busy: boolean; run: Run; confirm: Confirm }) {
+function DraftEditor(props: {
+  app: App;
+  draft: DevEvent | null;
+  ownAccess: string | null;
+  audienceChoices: readonly string[] | null;
+  busy: boolean;
+  run: Run;
+  confirm: Confirm;
+}) {
   const { t } = useTranslation(NS);
   const { api } = usePortal();
   const { app, draft } = props;
@@ -296,19 +355,29 @@ function DraftEditor(props: { app: App; draft: DevEvent | null; busy: boolean; r
   const save = () =>
     props.run(async () => {
       const content = registrationFromForm(form, base);
-      if (draft != null && draftRegistration != null) await updateEventContent(api, draft.id, content);
-      else await createEvent(api, await ensureAppStream(api, app.clientId, appName(app)), EVENT_TYPES.draft, content);
+      if (draft != null && draftRegistration != null) {
+        // Not over a version saved since this page read it (a team member's): the page reads it again instead.
+        const now = await getEvent(api, draft.id);
+        if (now == null || now.modified !== draft.modified) return { tone: "warning", text: t("draft.changedMeanwhile") };
+        await updateEventContent(api, draft.id, content);
+      } else await createEvent(api, await ensureAppStream(api, app.clientId), EVENT_TYPES.draft, content);
       return { tone: "success", text: t("draft.saved") };
     });
 
   async function submit() {
-    if (draft == null || draft.modified == null) return;
+    if (draft == null || draft.modified == null || draftRegistration == null) return;
     setShown(true);
     if (Object.keys(problems).length > 0) return;
     const ask = app.reviewStands ? true : requestReview;
     const ok = await props.confirm({
       title: t("draft.submitTitle", { name: appName(app) }),
-      message: <p>{t(app.reviewStands ? "draft.submitHeld" : ask ? "draft.submitApplyReview" : "draft.submitApply")}</p>,
+      message: (
+        <>
+          <p className="mb-2">{t(app.reviewStands ? "draft.submitHeld" : ask ? "draft.submitApplyReview" : "draft.submitApply")}</p>
+          <DraftAuthor draft={draft} ownAccess={props.ownAccess} />
+          {changes.length > 0 ? <DraftChanges live={app.registration} draft={draftRegistration} fields={changes} /> : <p className="text-sm">{t("draft.same")}</p>}
+        </>
+      ),
       confirmLabel: t("draft.submit"),
     });
     if (!ok) return;
@@ -327,12 +396,28 @@ function DraftEditor(props: { app: App; draft: DevEvent | null; busy: boolean; r
       ) : draftRegistration == null ? (
         <Notice tone="warning">{t("draft.unreadable")}</Notice>
       ) : (
-        <p className="mb-2 text-sm">
-          {t("draft.savedAt", { when: formatTime(draft.modified != null ? draft.modified * 1000 : null) })}{" "}
-          {changes.length > 0 ? t("draft.changes", { fields: changes.join(", ") }) : t("draft.same")}
-        </p>
+        <>
+          <p className="mb-2 text-sm">
+            {t("draft.savedAt", { when: formatTime(draft.modified != null ? draft.modified * 1000 : null) })}{" "}
+            {changes.length > 0 ? t("draft.changes", { fields: changes.join(", ") }) : t("draft.same")}
+          </p>
+          <DraftAuthor draft={draft} ownAccess={props.ownAccess} />
+          {changes.length > 0 && (
+            <div className="mb-3" data-testid="draft-changes">
+              <DraftChanges live={app.registration} draft={draftRegistration} fields={changes} />
+            </div>
+          )}
+        </>
       )}
-      <RegistrationFields form={form} onChange={setForm} problems={problems} shown={shown} authMethods={methods} disabled={props.busy} />
+      <RegistrationFields
+        form={form}
+        onChange={setForm}
+        problems={problems}
+        shown={shown}
+        authMethods={methods}
+        disabled={props.busy}
+        audienceChoices={props.audienceChoices}
+      />
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="secondary" disabled={props.busy || (!dirty && draftRegistration != null)} onClick={save}>
           {t("draft.save")}
@@ -352,7 +437,7 @@ function DraftEditor(props: { app: App; draft: DevEvent | null; busy: boolean; r
   );
 }
 
-function Testers(props: { app: App; proposals: DevEvent[]; busy: boolean; run: Run; confirm: Confirm }) {
+function Testers(props: { app: App; proposals: DevEvent[]; full: boolean; busy: boolean; run: Run; confirm: Confirm }) {
   const { t } = useTranslation(NS);
   const { api } = usePortal();
   const [text, setText] = useState(props.app.testers.join("\n"));
@@ -407,6 +492,7 @@ function Testers(props: { app: App; proposals: DevEvent[]; busy: boolean; run: R
           <p className="mt-1 text-sm text-muted">{t("testers.proposalsHint")}</p>
         </div>
       )}
+      <WindowFull full={props.full} />
     </div>
   );
 }

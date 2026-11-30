@@ -1,7 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { Button, FormField, Notice, TextArea, usePortal } from "../../contract";
+import { Button, FormField, Notice, TextArea, useConfirm, usePortal } from "../../contract";
 import { appName, listApps, type App, type ValidationLevel } from "./devApi";
 import { devErrorText, NS, paths, useLoad } from "./logic";
 
@@ -34,6 +34,24 @@ export function DeveloperGate(props: { children: ReactNode }) {
     );
   }
   return <>{props.children}</>;
+}
+
+/** Said when a stream held more events of a type than the page read (`EventWindow.full`). */
+export function WindowFull(props: { full: boolean }) {
+  const { t } = useTranslation(NS);
+  return props.full ? (
+    <p className="mb-2 text-sm text-muted" data-testid="window-full">
+      {t("events.full")}
+    </p>
+  ) : null;
+}
+
+/** A registration value in full: a text as text, anything else as JSON (never as markup). */
+export function ShownValue(props: { value: unknown }) {
+  const v = props.value;
+  if (v == null) return <span className="text-muted">-</span>;
+  if (typeof v === "string") return <span className="break-all">{v}</span>;
+  return <pre className="whitespace-pre-wrap break-all text-sm">{JSON.stringify(v, null, 2)}</pre>;
 }
 
 export function Loading() {
@@ -87,26 +105,78 @@ export function AppPicker(props: { to: (clientId: string) => string; title: stri
 }
 
 /**
+ * A link click that leaves the page: a plain click on a same-origin link
+ * opened in this tab (the portal's own links and navigation), or null.
+ */
+function leavingLink(ev: MouseEvent): HTMLAnchorElement | null {
+  if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return null;
+  const target = ev.target instanceof Element ? ev.target : null;
+  const a = target?.closest("a[href]");
+  if (!(a instanceof HTMLAnchorElement)) return null;
+  if ((a.target !== "" && a.target !== "_self") || a.hasAttribute("download")) return null;
+  try {
+    return new URL(a.href, window.location.href).origin === window.location.origin ? a : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A client secret, answered once by the core: shown in this panel only,
  * held in the parent's component state (never storage, a URL or a log
  * line), gone when closed or when the page is left. While it is shown, the
- * browser asks before the tab is closed or reloaded.
+ * browser asks before the tab is closed or reloaded, and a click on a link of
+ * the portal (the page's own, the navigation) asks first in the portal's
+ * dialog. The browser's back and forward buttons cannot be held: the panel
+ * says to close it first.
  */
 export function SecretPanel(props: { clientId: string; secret: string; onClose: () => void }) {
   const { t } = useTranslation(NS);
   const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
+  const [dialog, confirm] = useConfirm();
+  const panel = useRef<HTMLDivElement>(null);
+  const allowed = useRef(false);
   useEffect(() => {
     const warn = (ev: BeforeUnloadEvent) => ev.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
+  // Registered and removed in the commit, so a confirmed click repeated
+  // below, or any click once the panel is gone, passes.
+  useLayoutEffect(() => {
+    const hold = (ev: MouseEvent) => {
+      if (allowed.current) return;
+      const a = leavingLink(ev);
+      if (a == null || panel.current?.contains(a)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      void confirm({ title: t("secret.leaveTitle"), message: <p>{t("secret.leaveBody")}</p>, confirmLabel: t("secret.leave"), tone: "danger" }).then((ok) => {
+        if (!ok) return;
+        allowed.current = true;
+        try {
+          a.click();
+        } finally {
+          allowed.current = false;
+        }
+      });
+    };
+    document.addEventListener("click", hold, true);
+    return () => document.removeEventListener("click", hold, true);
+  }, [confirm, t]);
   const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
   return (
-    <div role="region" aria-label={t("secret.title")} className="mb-4 rounded border border-danger bg-card p-4">
+    <div ref={panel} role="region" aria-label={t("secret.title")} className="mb-4 rounded border border-danger bg-card p-4">
+      {dialog}
       <h2 className="mb-2 text-lg font-medium">{t("secret.title")}</h2>
       <Notice tone="warning">{t("secret.once")}</Notice>
       <p className="mb-2 text-sm">
-        {t("secret.clientId")} <code className="break-all">{props.clientId}</code>
+        {props.clientId !== "" ? (
+          <>
+            {t("secret.clientId")} <code className="break-all">{props.clientId}</code>
+          </>
+        ) : (
+          t("secret.clientIdUnknown")
+        )}
       </p>
       <FormField label={t("secret.label")}>
         <TextArea readOnly rows={2} value={props.secret} className="font-mono" autoComplete="off" spellCheck={false} onFocus={(e) => e.currentTarget.select()} />

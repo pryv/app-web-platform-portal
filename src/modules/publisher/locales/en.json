@@ -40,6 +40,7 @@
     "nameTooLong": "At most 128 characters.",
     "terms": "The platform's developer terms, version {{version}}.",
     "readTerms": "Read them",
+    "noTermsLink": "(the platform gives no https address for them: ask its operator)",
     "accept": "I accept the developer terms, version {{version}}",
     "submit": "Ask for a validation",
     "submitTerms": "Accept the terms",

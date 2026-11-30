@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { Button, Notice, Table, usePortal, type Column } from "../../contract";
-import { appName, createApp, getPublisher, listApps, type App } from "./devApi";
+import { appName, createApp, getPublisher, listApps, type App, type Creation } from "./devApi";
 import { creationBlock, devErrorText, formatTime, isUnavailable, NS, paths, useLoad } from "./logic";
 import { DeveloperGate, DevError, LevelBadge, Loading, SecretPanel } from "./parts";
 import { emptyForm, formProblems, registrationFromForm } from "./registration";
@@ -65,7 +65,7 @@ function Apps() {
           onClose={() => setSecret(null)}
         />
       )}
-      {created != null && <Notice tone="success">{t("apps.created", { name: created })}</Notice>}
+      {created != null && <Notice tone="success">{created}</Notice>}
       {publisher.error != null && <DevError error={publisher.error} />}
       {block != null && (
         <Notice tone="warning">
@@ -90,11 +90,12 @@ function Apps() {
           </Button>
         ) : (
           <CreateForm
+            audienceChoices={publisher.data?.audiences ?? null}
             onCancel={() => setCreating(false)}
-            onCreated={(app, clientSecret) => {
+            onCreated={(c) => {
               setCreating(false);
-              setCreated(appName(app));
-              if (clientSecret != null) setSecret({ clientId: app.clientId, secret: clientSecret });
+              setCreated(c.app != null ? t("apps.created", { name: appName(c.app) }) : t("apps.createdUnread"));
+              if (c.clientSecret != null) setSecret({ clientId: c.clientId ?? "", secret: c.clientSecret });
               apps.reload();
             }}
           />
@@ -104,7 +105,7 @@ function Apps() {
   );
 }
 
-function CreateForm(props: { onCancel: () => void; onCreated: (app: App, clientSecret: string | null) => void }) {
+function CreateForm(props: { audienceChoices: readonly string[] | null; onCancel: () => void; onCreated: (creation: Creation) => void }) {
   const { t } = useTranslation(NS);
   const { api } = usePortal();
   const [form, setForm] = useState(emptyForm());
@@ -120,8 +121,7 @@ function CreateForm(props: { onCancel: () => void; onCreated: (app: App, clientS
     setBusy(true);
     setError(null);
     try {
-      const created = await createApp(api, registrationFromForm(form));
-      props.onCreated(created.app, created.clientSecret);
+      props.onCreated(await createApp(api, registrationFromForm(form)));
     } catch (err) {
       setError(devErrorText(t, err));
     } finally {
@@ -134,7 +134,7 @@ function CreateForm(props: { onCancel: () => void; onCreated: (app: App, clientS
       <h2 className="mb-2 text-lg font-medium">{t("apps.form.title")}</h2>
       <p className="mb-3 text-sm text-muted">{t("apps.form.intro")}</p>
       {error != null && <Notice tone="danger">{error}</Notice>}
-      <RegistrationFields form={form} onChange={setForm} problems={problems} shown={shown} disabled={busy} />
+      <RegistrationFields form={form} onChange={setForm} problems={problems} shown={shown} disabled={busy} audienceChoices={props.audienceChoices} />
       <div className="flex gap-2">
         <Button type="submit" disabled={busy}>
           {t("apps.form.create")}

@@ -52,6 +52,7 @@
     "publisherUnreadable": "The publisher record of this account cannot be read: a reviewer must set it again.",
     "concurrent": "The application changed while this request ran: nothing was written. Try again.",
     "noAppArea": "This account has no area for applications' data (the CMC apps stream): the app's stream could not be created.",
+    "streamNameTaken": "Other streams of this account hold the names the stream {{id}} could take: rename them, then try again.",
     "forbidden": "This session cannot use the developer API: sign in with the account's own password.",
     "notFound": "Not found: this account has no such application.",
     "unreachable": "The platform could not be reached: {{message}}",
@@ -59,13 +60,20 @@
   },
   "secret": {
     "title": "Client secret",
-    "once": "This secret is shown this once: the platform keeps only a hash of it. Copy it into your application's configuration now. It is not shown again, and it is gone from this page when you close this panel.",
+    "once": "This secret is shown this once: the platform keeps only a hash of it. Copy it into your application's configuration now. It is not shown again, and it is gone from this page when you close this panel or leave the page (close it before using the browser's back button). A copy stays in this device's clipboard until something else is copied: clear it once the secret is in place.",
     "clientId": "Client id:",
+    "clientIdUnknown": "The platform's answer could not be read: find the new application in the list.",
+    "leaveTitle": "Leave without the secret?",
+    "leaveBody": "The secret is shown only here, this once. Leaving the page drops it: copy it first.",
+    "leave": "Leave the page",
     "label": "Secret",
     "copy": "Copy",
     "copied": "Copied to the clipboard.",
     "copyFailed": "Could not copy: select the text and copy it.",
     "close": "I have copied it, close"
+  },
+  "events": {
+    "full": "Only the latest events of this kind were read: this stream holds more, and older ones are not listed."
   },
   "apps": {
     "title": "My apps",
@@ -82,6 +90,7 @@
     "limits": "{{count}} of at most {{max}} applications; at most {{perDay}} new ones a day.",
     "new": "New application",
     "created": "Application \"{{name}}\" created.",
+    "createdUnread": "Application created, but the platform's answer could not be read: it is in the list.",
     "blocked": {
       "suspended": "This publisher is suspended: no new application until a reviewer lifts it.",
       "notValidated": "Only validated publishers register applications on this platform.",
@@ -103,7 +112,10 @@
     "scope": "Scope",
     "scopeHint": "The most the application may ask for, separated by spaces, in the platform's scope grammar.",
     "audiences": "Audiences",
-    "audiencesHint": "One per line: resource URLs the platform offers to developers' applications, written exactly as the platform lists them.",
+    "audiencesHint": "One per line: resource URLs the platform offers to developers' applications, written exactly as the platform lists them. This core does not publish its list: ask the platform's operator for it.",
+    "audiencesChoiceHint": "The resource URLs this platform offers to developers' applications: choose 1 to 20.",
+    "audiencesNone": "This platform offers no audience to developers' applications: ask its operator.",
+    "audienceNotOffered": "no longer offered: remove it",
     "authMethod": "Client authentication",
     "authMethodHint": "An application switches to or from a client secret only by registering another application.",
     "authMethods": {
@@ -133,6 +145,10 @@
       "notUrl": "Not an absolute URL.",
       "https": "An https URL is required.",
       "userInfo": "No user information (user:password@) in a URL.",
+      "fragment": "No fragment (#) in this URL.",
+      "control": "A URI carries no control character.",
+      "scopeCount": "At most {{max}} scope tokens.",
+      "contactLength": "At most {{max}} characters per contact.",
       "redirectFragment": "A redirect URI carries no fragment (#).",
       "redirectScheme": "Only https, or plain http on localhost, 127.0.0.1 or [::1]: {{uri}}",
       "redirectCount": "1 to {{max}} redirect URIs.",
@@ -146,6 +162,7 @@
   "app": {
     "back": "All my apps",
     "noId": "No application selected.",
+    "reloadFailed": "The application could not be read again: what is shown may be out of date.",
     "links": "Application pages",
     "team": "Team",
     "thread": "Review thread"
@@ -207,6 +224,16 @@
     "savedAt": "Draft saved on {{when}}.",
     "changes": "It changes: {{fields}}.",
     "same": "It is the same as the live application.",
+    "byYou": "Last saved from this portal.",
+    "byOther": "Last saved by another access of this account ({{access}}): a team member, or another application. Read every value it changes before submitting it.",
+    "byUnknown": "Last saved by the access {{access}}: read every value it changes before submitting it.",
+    "diff": {
+      "caption": "What submitting it changes, value by value",
+      "field": "Field",
+      "live": "Live",
+      "draft": "Draft"
+    },
+    "changedMeanwhile": "The draft changed since this page read it (a team member may have saved it): nothing was saved. The page shows the new version: edit it again.",
     "save": "Save the draft",
     "saved": "Draft saved.",
     "saveFirst": "Save the draft before submitting it.",

@@ -62,6 +62,8 @@ export interface DevMockState {
   limits: { appsPerAccount: number; creationsPerDay: number };
   /** `oauth.clientRegistration.audiences` of the platform. */
   audiences: string[];
+  /** The publisher answer lists `audiences` (false: an older core that does not). */
+  answerAudiences: boolean;
   /** Usernames of the platform (testers must be accounts). */
   accounts: string[];
   publisher: {
@@ -177,7 +179,8 @@ function seed(): DevMockState {
     terms: { url: "https://terms.mock.test/developer", version: "2" },
     limits: { appsPerAccount: 20, creationsPerDay: 5 },
     audiences: ["https://api.mock.test/", "https://{username}.mock.test/"],
-    accounts: ["developer", "carol", "dave", "erin"],
+    answerAudiences: true,
+    accounts:["developer", "carol", "dave", "erin"],
     publisher: {
       status: "validated",
       displayName: "Alice Health",
@@ -194,8 +197,9 @@ function seed(): DevMockState {
     streams: [
       { id: CMC_APPS_STREAM_ID, name: "Apps", parentId: null },
       { id: SPACE_STREAM_ID, name: "Developer space", parentId: CMC_APPS_STREAM_ID },
-      { id: stepsStream, name: "Step counter", parentId: SPACE_STREAM_ID },
-      { id: sleepStream, name: "Sleep diary", parentId: SPACE_STREAM_ID },
+      // App streams are named by the client id (the core names them so when it creates them first).
+      { id: stepsStream, name: steps.clientId, parentId: SPACE_STREAM_ID },
+      { id: sleepStream, name: sleep.clientId, parentId: SPACE_STREAM_ID },
     ],
     events: [
       ev("evt-sleep-draft", sleepStream, EVENT_TYPES.draft, { ...sleep.registration, redirectUris: ["https://sleep.example/callback", "https://sleep.example/v2/callback"] }, S0 + 2, MOCK_MEMBER_ACCESS_ID),
@@ -370,6 +374,7 @@ function publisherAnswer(s: DevMockState) {
     terms: s.terms,
     policy: { registration: s.mode, whoMayRegister: s.whoMayRegister },
     limits: s.limits,
+    ...(s.answerAudiences ? { audiences: s.audiences } : {}),
   };
 }
 
@@ -481,7 +486,9 @@ export default defineMock({
         if (stands(a)) {
           if (!requestReview) throw fail(400, "not-applicable", "requestReview: false is for an application without a standing app review.");
           if (candidateDigest === a.reviewedDigest) {
+            // Nothing the review covers changed: applied; a request already waiting still waits (as the core answers).
             applied = true;
+            isPending = a.pending != null;
           } else {
             a.pending = pending;
             isPending = true;
@@ -618,12 +625,28 @@ export default defineMock({
         // A stream query includes its child streams, as the core's does.
         const within = (id: string) => streams.some((root) => id === root || id.startsWith(`${root}:`));
         const limit = Number(call.query.get("limit") ?? "20");
+        const skip = Number(call.query.get("skip") ?? "0");
         const events = s.events
           .filter((e) => e.trashed !== true && (streams.length === 0 || e.streamIds.some(within)) && (types.length === 0 || types.includes(e.type)))
           .sort((a, b) => b.time - a.time)
-          .slice(0, limit);
+          .slice(skip, skip + limit);
         return { events };
       },
+    },
+    {
+      method: "GET",
+      path: "events/:id",
+      handle: (call) => {
+        const event = stateOf(call).events.find((e) => e.id === call.params.id && e.trashed !== true);
+        if (event == null) throw fail(404, "unknown-resource", "Unknown event");
+        return { event };
+      },
+    },
+    {
+      // Answered by the shell's mock first; here for module tests (the harness).
+      method: "GET",
+      path: "access-info",
+      handle: () => ({ id: MOCK_ACCESS_ID, type: "personal", name: "pryv-platform-portal" }),
     },
     {
       method: "POST",
@@ -688,9 +711,12 @@ export default defineMock({
         const id = String(body.id ?? "");
         const parentId = typeof body.parentId === "string" ? body.parentId : null;
         if (id === "") throw fail(400, "invalid-parameters-format", "A stream needs an id");
+        const name = String(body.name ?? id);
+        // As the core: the id first, then the name among the siblings (`data` names the conflicting key).
         if (streamExists(s, id)) throw fail(409, "item-already-exists", `A stream with id "${id}" already exists`, { id });
+        if (s.streams.some((x) => x.parentId === parentId && x.name === name)) throw fail(409, "item-already-exists", `A stream with name "${name}" already exists`, { name });
         if (parentId != null && !streamExists(s, parentId)) throw fail(400, "unknown-referenced-resource", `Unknown referenced stream "${parentId}"`);
-        const stream = { id, name: String(body.name ?? id), parentId };
+        const stream = { id, name, parentId };
         s.streams.push(stream);
         return { stream };
       },

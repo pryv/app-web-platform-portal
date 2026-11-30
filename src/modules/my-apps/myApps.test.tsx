@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useNavigate } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../../contract";
 import { MODULES } from "../../modules";
 import App from "../../shell/App";
 import { MockPortalApi } from "../../shell/api/mock";
@@ -9,7 +10,7 @@ import { ShellProvider } from "../../shell/ShellProvider";
 import AppPage from "./AppPage";
 import AppsPage from "./AppsPage";
 import { parseApp } from "./devApi";
-import mock, { type DevMockState } from "./mock";
+import mock, { MOCK_MEMBER_ACCESS_ID, type DevMockState, type MockEvent } from "./mock";
 import { changedFields, emptyForm, formProblems, redirectUriProblem, registrationFromForm } from "./registration";
 import { renderDevPages } from "./testHarness";
 
@@ -46,7 +47,12 @@ async function fillCreate(values: { name?: string; redirect?: string; scope?: st
   set(/^Name/, values.name);
   set(/^Redirect URIs/, values.redirect);
   set(/^Scope/, values.scope);
-  set(/^Audiences/, values.audiences);
+  if (values.audiences != null) {
+    // The platform's list as choices when the core answers it, else free text (an older core).
+    const choice = within(form).queryByRole("checkbox", { name: values.audiences });
+    if (choice != null) fireEvent.click(choice);
+    else set(/^Audiences/, values.audiences);
+  }
   set(/^Client authentication/, values.method);
   fireEvent.click(within(form).getByRole("button", { name: "Create" }));
   return form;
@@ -114,7 +120,8 @@ describe("[PDMA] my apps", () => {
   });
 
   it("[PDMA4] the form refuses what the core would (redirect scheme, no audience) before any call; the core's refusal is told", async () => {
-    const h = renderDevPages({ mock, routes: ROUTES });
+    // A core that does not answer its audiences: the form takes them as free text.
+    const h = renderDevPages({ mock, routes: ROUTES, state: seeded((s) => (s.answerAudiences = false)) });
     const form = await fillCreate({ name: "Diary", redirect: "http://diary.example/cb", scope: "read:diary" });
     expect(await within(form).findByText(/Only https, or plain http on localhost, 127.0.0.1 or \[::1\]: http:\/\/diary.example\/cb/)).toBeTruthy();
     expect(within(form).getByText("1 to 20 audiences.")).toBeTruthy();
@@ -278,6 +285,259 @@ describe("[PDMA] my apps", () => {
   });
 });
 
+const SPACE = ":_cmc:apps:pryv-platform-portal";
+const SLEEP = `${SPACE}:dev-sleep-diary`;
+const S1 = 1_760_000_010;
+
+/** A copy of the seeded sleep app under another client id. */
+function appLike(s: DevMockState, clientId: string, registration: Record<string, unknown>): DevMockState["apps"][string] {
+  const base = structuredClone(s.apps["dev-sleep-diary"]);
+  return { ...base, clientId, registration: { ...base.registration, ...registration } };
+}
+
+function devEvent(id: string, streamId: string, type: string, content: unknown, time: number, by: string): MockEvent {
+  return { id, streamIds: [streamId], type, content, time, created: time, createdBy: by, modified: time, modifiedBy: by };
+}
+
+/** A test-only control that changes the address without a link (the address bar, back and forward). */
+function GoTo(props: { to: string }) {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => navigate(props.to)}>
+      go elsewhere
+    </button>
+  );
+}
+
+async function rotate(): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole("button", { name: "Replace the secret" }));
+  const dialog = await screen.findByRole("dialog", { name: "Replace the secret of Step counter?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Replace" }));
+  return screen.findByRole("region", { name: "Client secret" });
+}
+
+describe("[PDMF] my apps: review fixes", () => {
+  it("[PDMF1] two apps with one display name: each app stream is named by its client id, a draft saves on both", async () => {
+    const state = seeded((s) => {
+      for (const id of ["dev-demo-1", "dev-demo-2"]) s.apps[id] = appLike(s, id, { name: "Demo" });
+    });
+    for (const id of ["dev-demo-1", "dev-demo-2"]) {
+      renderDevPages({ mock, routes: ROUTES, path: `/developer/apps/app#id=${id}`, state });
+      expect(await screen.findByText(/No draft yet/)).toBeTruthy();
+      fireEvent.change(screen.getByLabelText(/^Scope/), { target: { value: "read:sleep read:mood" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save the draft" }));
+      expect(await screen.findByText("Draft saved.")).toBeTruthy();
+      cleanup();
+    }
+    const s = state as unknown as DevMockState;
+    for (const id of ["dev-demo-1", "dev-demo-2"]) {
+      expect(s.streams.find((x) => x.id === `${SPACE}:${id}`)).toMatchObject({ name: id, parentId: SPACE });
+      expect(s.events.some((e) => e.type === "oauth-app/draft" && e.streamIds[0] === `${SPACE}:${id}`)).toBe(true);
+    }
+  });
+
+  it("[PDMF2] a sibling stream holding the name is not taken for the app's stream: created under another name; told when every name is taken", async () => {
+    const without = (extra: string[]) =>
+      seeded((s) => {
+        s.events = s.events.filter((e) => !e.streamIds.includes(SLEEP));
+        s.streams = s.streams.filter((x) => x.id !== SLEEP);
+        extra.forEach((name, i) => s.streams.push({ id: `${SPACE}:other-${i}`, name, parentId: SPACE }));
+      });
+    const save = async () => {
+      expect(await screen.findByText(/No draft yet/)).toBeTruthy();
+      fireEvent.change(screen.getByLabelText(/^Scope/), { target: { value: "read:sleep read:mood" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save the draft" }));
+    };
+    const h = renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/app#id=dev-sleep-diary", state: without(["dev-sleep-diary"]) });
+    await save();
+    expect(await screen.findByText("Draft saved.")).toBeTruthy();
+    expect(stateOf(h).streams.find((x) => x.id === SLEEP)).toMatchObject({ name: `dev-sleep-diary (${SLEEP})`, parentId: SPACE });
+    expect(stateOf(h).events.at(-1)).toMatchObject({ type: "oauth-app/draft", streamIds: [SLEEP] });
+    cleanup();
+    const h2 = renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/app#id=dev-sleep-diary", state: without(["dev-sleep-diary", `dev-sleep-diary (${SLEEP})`]) });
+    await save();
+    expect(await screen.findByText(`Other streams of this account hold the names the stream ${SLEEP} could take: rename them, then try again.`)).toBeTruthy();
+    expect(stateOf(h2).events.some((e) => e.streamIds.includes(SLEEP))).toBe(false);
+  });
+
+  it("[PDMF3] a draft changing only a field the form does not show (jwks): the live and draft values are shown in full, on the page and at submit, with who saved it", async () => {
+    const KEY = "dev-key-app";
+    const h = renderDevPages({
+      mock,
+      routes: ROUTES,
+      path: `/developer/apps/app#id=${KEY}`,
+      state: seeded((s) => {
+        const app = appLike(s, KEY, { name: "Key app", tokenEndpointAuthMethod: "private_key_jwt", jwks: { keys: [{ kty: "EC", kid: "owner-key" }] } });
+        s.apps[KEY] = app;
+        s.streams.push({ id: `${SPACE}:${KEY}`, name: KEY, parentId: SPACE });
+        s.events.push(devEvent("evt-key-draft", `${SPACE}:${KEY}`, "oauth-app/draft", { ...app.registration, jwks: { keys: [{ kty: "EC", kid: "member-key" }] } }, S1, MOCK_MEMBER_ACCESS_ID));
+      }),
+    });
+    expect(await screen.findByText(/It changes: jwks\./)).toBeTruthy();
+    const changes = screen.getByTestId("draft-changes");
+    const row = within(changes).getByText("jwks").closest("tr") as HTMLElement;
+    expect(row.textContent).toContain("owner-key");
+    expect(row.textContent).toContain("member-key");
+    expect(screen.getByText(/Last saved by another access of this account \(mock-member-access\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    const dialog = await screen.findByRole("dialog", { name: "Submit the draft of Key app?" });
+    expect(within(dialog).getByText("jwks").closest("tr")?.textContent).toContain("member-key");
+    expect(within(dialog).getByText(/Last saved by another access/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(stateOf(h).apps[KEY].registration.jwks).toEqual({ keys: [{ kty: "EC", kid: "owner-key" }] });
+  });
+
+  it("[PDMF4] a localized name in a draft: every language is shown; a draft this portal saved says so", async () => {
+    renderDevPages({
+      mock,
+      routes: ROUTES,
+      path: "/developer/apps/app#id=dev-sleep-diary",
+      state: seeded((s) => {
+        const draft = s.events.find((e) => e.id === "evt-sleep-draft");
+        if (draft != null) draft.content = { ...s.apps["dev-sleep-diary"].registration, name: { en: "Sleep diary", fr: "Journal pirate" } };
+      }),
+    });
+    expect(await screen.findByText(/It changes: name\./)).toBeTruthy();
+    expect((screen.getByLabelText(/^Name/) as HTMLInputElement).value).toBe("Sleep diary");
+    expect(within(screen.getByTestId("draft-changes")).getByText("name").closest("tr")?.textContent).toContain("Journal pirate");
+    cleanup();
+    renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/app#id=dev-step-counter" });
+    expect(await screen.findByText("Last saved from this portal.")).toBeTruthy();
+  });
+
+  it("[PDMF5] a replaced secret stays shown when reading the app again fails", async () => {
+    let failReads = false;
+    const h = renderDevPages({
+      mock,
+      routes: ROUTES,
+      path: "/developer/apps/app#id=dev-step-counter",
+      refuse: (_kind, method, path) => (failReads && method === "GET" && path === "oauth-apps/dev-step-counter" ? new ApiError(503, null, "down") : null),
+    });
+    await screen.findByText("Set (shown once, at creation or when replaced)");
+    failReads = true;
+    await rotate();
+    const secret = stateOf(h).minted[0];
+    await waitFor(() => expect(h.calls.filter((c) => c === "account GET oauth-apps/dev-step-counter").length).toBeGreaterThanOrEqual(2));
+    expect(await screen.findByText(/could not be read again/)).toBeTruthy();
+    expect((within(screen.getByRole("region", { name: "Client secret" })).getByLabelText("Secret") as HTMLTextAreaElement).value).toBe(secret);
+  });
+
+  it("[PDMF6] a fragment change to another app with a secret shown: the other app's page starts without it", async () => {
+    const h = renderDevPages({
+      mock,
+      routes: [
+        {
+          path: "/developer/apps/app",
+          element: (
+            <>
+              <AppPage />
+              <GoTo to="/developer/apps/app#id=dev-sleep-diary" />
+            </>
+          ),
+        },
+      ],
+      path: "/developer/apps/app#id=dev-step-counter",
+    });
+    await rotate();
+    const secret = stateOf(h).minted[0];
+    fireEvent.click(screen.getByRole("button", { name: "go elsewhere" }));
+    expect(await screen.findByRole("heading", { name: "Sleep diary" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Client secret" })).toBeNull();
+    expect(document.body.innerHTML).not.toContain(secret);
+  });
+
+  it("[PDMF7] a link of the portal clicked while a secret is shown asks first; cancelled, the page and the secret stay", async () => {
+    const h = renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/app#id=dev-step-counter" });
+    await rotate();
+    const secret = stateOf(h).minted[0];
+    fireEvent.click(screen.getByRole("link", { name: "Team" }));
+    let dialog = await screen.findByRole("dialog", { name: "Leave without the secret?" });
+    expect(screen.queryByTestId("elsewhere")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect((within(screen.getByRole("region", { name: "Client secret" })).getByLabelText("Secret") as HTMLTextAreaElement).value).toBe(secret);
+    fireEvent.click(screen.getByRole("link", { name: "Team" }));
+    dialog = await screen.findByRole("dialog", { name: "Leave without the secret?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Leave the page" }));
+    expect(await screen.findByTestId("elsewhere")).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain(secret);
+  });
+
+  it("[PDMF8] a secret answered next to an application this page cannot read is still shown (creation and replacement)", async () => {
+    const odd = {
+      ...mock,
+      account: (mock.account ?? []).map((r) =>
+        r.method === "POST" && (r.path === "oauth-apps" || r.path === "oauth-apps/:clientId/rotate-secret")
+          ? { ...r, handle: async (call: Parameters<typeof r.handle>[0]) => ({ ...((await r.handle(call)) as object), app: { clientId: 42 } }) }
+          : r,
+      ),
+    };
+    const h = renderDevPages({ mock: odd, routes: ROUTES });
+    await fillCreate({ name: "Blood pressure", redirect: "https://bp.example/cb", scope: "read:bp", audiences: "https://api.mock.test/", method: "client_secret_basic" });
+    const panel = await screen.findByRole("region", { name: "Client secret" });
+    expect((within(panel).getByLabelText("Secret") as HTMLTextAreaElement).value).toBe(stateOf(h).minted[0]);
+    expect(within(panel).getByText(/could not be read: find the new application in the list/)).toBeTruthy();
+    expect(screen.getByText(/Application created, but the platform's answer could not be read/)).toBeTruthy();
+    cleanup();
+    const h2 = renderDevPages({ mock: odd, routes: ROUTES, path: "/developer/apps/app#id=dev-step-counter" });
+    const rotated = await rotate();
+    expect((within(rotated).getByLabelText("Secret") as HTMLTextAreaElement).value).toBe(stateOf(h2).minted[0]);
+  });
+
+  it("[PDMF9] one query per type: many tester proposals do not hide the draft", async () => {
+    const STEPS = `${SPACE}:dev-step-counter`;
+    renderDevPages({
+      mock,
+      routes: ROUTES,
+      path: "/developer/apps/app#id=dev-step-counter",
+      state: seeded((s) => {
+        for (let i = 0; i < 250; i++) s.events.push(devEvent(`evt-p${i}`, STEPS, "oauth-app/tester-proposal", { usernames: ["dave"] }, S1 + i, MOCK_MEMBER_ACCESS_ID));
+      }),
+    });
+    expect(await screen.findByText(/It changes: scope\./)).toBeTruthy();
+    expect(screen.queryByTestId("window-full")).toBeNull();
+  });
+
+  it("[PDMF10] the audiences as the platform's choices when the core lists them; one no longer offered stays shown, marked", async () => {
+    const h = renderDevPages({
+      mock,
+      routes: ROUTES,
+      path: "/developer/apps/app#id=dev-sleep-diary",
+      state: seeded((s) => {
+        const draft = s.events.find((e) => e.id === "evt-sleep-draft");
+        if (draft != null) draft.content = { ...(draft.content as object), allowedAudiences: ["https://api.mock.test/", "https://old.mock.test/"] };
+      }),
+    });
+    const offered = (await screen.findByRole("checkbox", { name: "https://api.mock.test/" })) as HTMLInputElement;
+    expect(offered.checked).toBe(true);
+    expect((screen.getByRole("checkbox", { name: "https://{username}.mock.test/" }) as HTMLInputElement).checked).toBe(false);
+    const old = screen.getByRole("checkbox", { name: /https:\/\/old\.mock\.test\// }) as HTMLInputElement;
+    expect(old.checked).toBe(true);
+    expect(screen.getByText("no longer offered: remove it")).toBeTruthy();
+    fireEvent.click(old);
+    fireEvent.click(screen.getByRole("checkbox", { name: "https://{username}.mock.test/" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save the draft" }));
+    expect(await screen.findByText("Draft saved.")).toBeTruthy();
+    const saved = stateOf(h).events.find((e) => e.id === "evt-sleep-draft");
+    if (saved == null) throw new Error("seed");
+    expect((saved.content as { allowedAudiences: string[] }).allowedAudiences).toEqual(["https://api.mock.test/", "https://{username}.mock.test/"]);
+  });
+
+  it("[PDMF11] saving over a draft a team member saved since this page read it: nothing overwritten, the new version shown", async () => {
+    const h = renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/app#id=dev-sleep-diary" });
+    await screen.findByText(/It changes: redirectUris\./);
+    const draft = stateOf(h).events.find((e) => e.id === "evt-sleep-draft");
+    if (draft == null) throw new Error("seed");
+    draft.content = { ...(draft.content as object), scope: ["read:member"] };
+    draft.modified += 5;
+    fireEvent.change(screen.getByLabelText(/^Scope/), { target: { value: "read:sleep read:mine" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save the draft" }));
+    expect(await screen.findByText(/The draft changed since this page read it \(a team member may have saved it\): nothing was saved/)).toBeTruthy();
+    expect((draft.content as { scope: string[] }).scope).toEqual(["read:member"]);
+    await waitFor(() => expect((screen.getByLabelText(/^Scope/) as HTMLInputElement).value).toBe("read:member"));
+  });
+});
+
 describe("[PDMS] my apps in the shell", () => {
   it("[PDMS1] a developer signs in on the developer space; the module calls the account's own API through the shell", async () => {
     const api = new MockPortalApi({
@@ -324,6 +584,17 @@ describe("[PDML] developer registration rules", () => {
     expect(registrationFromForm({ ...form, name: "Rest" }, base).name).toBe("Rest");
     expect(formProblems(form)).toEqual({});
     expect(formProblems({ ...form, scope: "cmc:offer" }).scope?.key).toBe("form.problem.scopeCmc");
+  });
+
+  it("[PDML4] as the core: no control character in a redirect URI, no fragment in a logo URL, at most 100 scope tokens, contacts of at most 256 characters", () => {
+    expect(redirectUriProblem("https://a.example/c\u0001b")).toBe("form.problem.control");
+    expect(redirectUriProblem("https://a.example/c\u007fb")).toBe("form.problem.control");
+    const form = { ...emptyForm(), name: "X", redirectUris: "https://a.example/cb", scope: "read:x", audiences: "https://api.example/" };
+    expect(formProblems(form)).toEqual({});
+    expect(formProblems({ ...form, logoUri: "https://a.example/logo.png#x" }).logoUri?.key).toBe("form.problem.fragment");
+    expect(formProblems({ ...form, clientUri: "https://a.example/#x" }).clientUri).toBeUndefined();
+    expect(formProblems({ ...form, scope: Array.from({ length: 101 }, (_, i) => `read:s${i}`).join(" ") }).scope?.key).toBe("form.problem.scopeCount");
+    expect(formProblems({ ...form, contacts: `${"a".repeat(257)}@x.example` }).contacts?.key).toBe("form.problem.contactLength");
   });
 
   it("[PDML3] an answer without a client id is not an app; no secret hash is ever read from one", () => {
