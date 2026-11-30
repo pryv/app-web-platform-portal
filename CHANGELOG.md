@@ -30,16 +30,51 @@
   - Decision notices (`oauth-app/decision`, `oauth-publisher/decision`) are shown only when the core wrote them
     (`createdBy` and `modifiedBy` both `system`): events of these types written or edited by an access (a team
     member) are left out and counted.
+  - A draft is shown before it is submitted value by value: every field it changes, the live value then the
+    draft's, in full (also the fields the form does not edit, such as `jwks`, `softwareId` or a localized name's
+    other languages), on the page and in the confirmation, with who last saved it (this portal, or another access
+    of the account). Saving over a draft a team member saved since the page read it is refused, and the new
+    version is shown.
+  - The app's stream is named by its client id, as the core names it: two applications with one display name,
+    or a sibling stream holding the name, no longer stop a draft, a message or a team stream from being written
+    (a stream is taken as "already there" only when the core's conflict names its id).
+  - Events are read one type per query, in pages (at most 1000 per type): many events of one type (a team
+    member's tester proposals, look-alike notices on an app stream) no longer hide another type's; the page says
+    when older events were not read.
+  - A client secret stays shown when reading the application again fails after a replacement; a secret answered
+    next to an application the page cannot read is still shown; a link of the portal clicked while a secret is
+    shown asks first; a change of the address to another application never carries a shown secret over.
+  - The audiences an application may list are offered as choices from the platform's list when the core answers
+    it (`oauthPublisher.get` `audiences`); an audience the platform no longer offers stays shown, marked. A core
+    that does not answer them gets a free-text field, and the hint says to ask the platform's operator.
+  - The form checks a few more of the core's rules before any call: no control character in a redirect URI, no
+    fragment in a logo URL, at most 100 scope tokens, contacts of at most 256 characters. The developer terms
+    are linked only when their address is an https URL.
 - `oauth-review`: a developer's submission (`oauth-review/submission#id=<clientId>`), read on the owner's home
   core: the page asks the cores it reaches, the current one first, when a core answers 421 `not-home-core`, and
-  sends the acts to the core that answered. The reviewed fields it changes (live, then submitted), whether it is
+  sends the acts to the core that answered. A core that cannot be reached (network, server error) does not end
+  the search (the page names the cores it could not ask), cores listed as unavailable are asked last, and the
+  core that answered is remembered per client in memory for the life of the page (never stored), so each view
+  asks the others at most once. Each core asked that is not the home core records a refused read in its trail.
+  The reviewed fields it changes (live, then submitted), whether it is
   already live, the client approving it would leave; approval with the submitted digest, offered only while the
   draft still gives it, is the version submitted and lists only audiences still offered; rejection with a
   reason (an applied submission rejected stays live: the page says to suspend the client); a submission whose
   draft is gone or refused is rejected with the digest the client row holds. The queue marks clients waiting
   with a submission and the client page links to it.
 - Mock API: the developer space's account routes (developer API, events, streams, accesses) and the
-  submission routes; the default mock platform delegates app registration.
+  submission routes; the default mock platform delegates app registration. The mock's `access-info` answers an
+  `id`, its streams refuse a sibling's name as the core does, its events answer `skip` and one event by id, and
+  its publisher answer lists `audiences`.
+
+### Known limits
+
+- The developer space acts on the signed-in account only: a group account's delegates and members cannot act for
+  it from the portal yet (sign in as the group account itself).
+- On a core that does not answer the audiences (`oauthPublisher.get` without `audiences`), the developer types
+  them and asks the platform's operator for the list; the core still refuses any audience it does not offer.
+- The browser's back and forward buttons are not held while a client secret is shown (closing or reloading the
+  tab, and the portal's own links, are): the panel says to close it first.
 
 ### Changed
 

@@ -7,15 +7,20 @@ theming.
 
 Stack: React, TypeScript, Vite, Tailwind, React Router (history routing). License: BSD-3-Clause.
 
-> **Status: administration space written, developer space pending.** The shell and the administration modules
-> are written: setup steps and the after-setup checklist, overview, administrators (roles and administrator
-> codes), accounts, platform trail, erasure ledger, effective configuration, platform configuration, mail
-> templates, certificates, external-id namespaces, what stays on the command line, the OAuth review (clients,
-> review queue, publishers), invitation tokens, observability and DNS records. Still registered stubs (routes,
-> requirements and mock routes final, pages not written yet: they say so): the developer's submission page of the
-> OAuth review, and every module of the developer space (my apps, publisher, app team, review thread). It follows
-> the administration routes of the core's current development line (see [Server contract](#server-contract));
-> some are not in a released core yet. The in-memory mock (`npm run dev:mock`) answers with the same shapes.
+> **Status: administration and developer spaces written.** The shell and the administration modules are
+> written: setup steps and the after-setup checklist, overview, administrators (roles and administrator codes),
+> accounts, platform trail, erasure ledger, effective configuration, platform configuration, mail templates,
+> certificates, external-id namespaces, what stays on the command line, the OAuth review (clients, review queue,
+> developers' submissions with their diff, publishers), invitation tokens, observability and DNS records. The
+> developer space is written too: my apps, publisher, app team, review thread. Its modules work when the core's
+> portal settings say app registration is `delegated`; otherwise they stay in the navigation and each page says
+> "not available on this platform" without calling anything. They act on the signed-in account only: **a group
+> account's delegates and members cannot act for it from the portal yet** (they sign in as the group account
+> itself, or use the account's own tools). The audiences an application may list are offered as choices when the
+> core answers them (`oauthPublisher.get` `audiences`); a core that does not answer them gets a free-text field,
+> and the developer asks the platform's operator for the list. It follows the administration routes of the
+> core's current development line (see [Server contract](#server-contract)); some are not in a released core
+> yet. The in-memory mock (`npm run dev:mock`) answers with the same shapes.
 >
 > What the operations pages leave to a core's shell: the OTLP headers of observability (the telemetry
 > backend's credential: shown as set or not set only, set with `bin/observability.js set-header`; a stored
@@ -358,6 +363,13 @@ also carry the API's `meta`; the shell maps them in `src/shell/api/wire.ts`.
 | `GET <home>system/admin/cores` | admin session with `cores:read` | `{ cores: [{ id, url, hosting, available, userCount }] }`; a core whose `url` is not on the platform's hosts is left out. Without `cores:read` (404) the shell works on the home core only |
 | `GET <core>system/admin/portal/context` | admin session | `{ portalContext: { core: { id, url }, setup: { state }, subject: { kind, userId, permissions: [], denied: [{ permission, reason }] }, capabilities: [], portal: { url, setupPageUrl }, adminSession: { ttlMinutes, stepUpMinutes, mfaRequired }, lockdown?: { capabilities: { <name>: "readonly" \| "hidden" }, platformConfig: { readonly: [keys] } }, localPolicy?: { acceptReplicatedGrants, requireLocalScope, localRoles } } }`, mapped to the modules' `PortalContext` (`permissions` and `denied` from `subject`, `hosting` from the core list, `lockdown` from `lockdown.capabilities`, `lockdownKeys` from `lockdown.platformConfig.readonly`; `lockdown` and `localPolicy` are absent when the core locks nothing and has the default policy) |
 | module calls `<core>system/<path>` | admin session | as the route defines |
+| `GET <apiEndpoint>access-info` | personal token | `{ id, type, name, ... }`: the developer pages compare a draft's `modifiedBy` with `id` to say who last saved it |
+| `GET \| POST <apiEndpoint>oauth-apps`, `GET \| DELETE <apiEndpoint>oauth-apps/<clientId>`, `POST .../submit` `{ draftEventId, draftModified, requestReview }`, `POST .../withdraw`, `POST .../rotate-secret` `{ keepPreviousSeconds }`, `PUT .../testers` `{ testers }` | personal token (a delegate's token is accepted by the core; the portal does not hold one) | `{ apps }` or `{ app }`, plus `clientSecret` (answered once) on a creation and a rotation, `applied` / `pending` on a submit, `withdrawn` on a withdrawal; 451 `unavailable-method` unless registration is `delegated` |
+| `GET <apiEndpoint>oauth-publisher`, `POST <apiEndpoint>oauth-publisher/request` `{ displayName?, termsVersion? }` | personal token | `{ publisher, terms, policy, limits, audiences? }`; without `audiences` (an older core) the form takes them as free text |
+| `GET <apiEndpoint>events?streams[]=<id>&types[]=<type>&limit=200&skip=<n>`, `GET <apiEndpoint>events/<id>`, `POST <apiEndpoint>events`, `PUT <apiEndpoint>events/<id>` | personal token | the developer space's events (`oauth-app/draft`, `oauth-app/tester-proposal`, `oauth-app/message`, the core's `oauth-app/decision` and `oauth-publisher/decision` notices), one type per query, at most five pages |
+| `GET <apiEndpoint>streams?parentId=<id>`, `POST <apiEndpoint>streams` `{ id, name, parentId }` | personal token | the developer space stream `:_cmc:apps:pryv-platform-portal` and one stream per app below it, named by the client id; 409 `item-already-exists` with `data.id` (the stream is there) or `data.name` (a sibling holds the name: tried again under another name) |
+| `GET <apiEndpoint>accesses` | personal token | the account's accesses: the app team's members are the ones with `clientData.cmc.role: member` |
+| `GET <core>system/admin/oauth/clients/<clientId>/submission`, `POST .../submission/approve` `{ digest, reason? }`, `POST .../submission/reject` `{ digest, reason }` | admin session with `oauthClients:read` / `oauthClients:review` | served by the owner's home core only; another core answers 421 `not-home-core` without naming it, so the page asks the cores it reaches (the one that answered before for that client first, remembered in memory for the life of the page, never stored). **A core that is not the home core records each such read as a refused read in its platform trail**: a `not-home-core` refusal of a submission read there is the portal looking for the owner's core, not a probe |
 
 Errors are Pryv errors `{ error: { id, message, data? } }`. Every refusal of the admin gate (unknown route,
 missing permission, unknown or ended session, origin not allowed) is a 404 `unknown-resource`. A permission
