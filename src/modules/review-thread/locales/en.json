@@ -1,4 +1,42 @@
 {
-  "title": "Review",
-  "nav": "Review"
+  "nav": "Review thread",
+  "title": "Review thread",
+  "pick": "Choose an application:",
+  "state": {
+    "title": "Where the review stands",
+    "status": {
+      "active": "Active",
+      "suspended": "Suspended",
+      "review": "Held for a reviewer"
+    },
+    "pending": "A submission waits for a reviewer since {{when}}.",
+    "noPending": "No submission waits for a reviewer.",
+    "lastNote": "Last reviewer's note ({{when}}): {{note}}",
+    "source": "This is the application's record on the platform; the thread below holds the notices and your team's messages."
+  },
+  "thread": {
+    "title": "Thread",
+    "empty": "No decision and no message yet.",
+    "decisionBy": "Decision of the platform's reviewers",
+    "messageBy": "Team message",
+    "applied": "The rejected content had already been applied: it stays live until changed or suspended.",
+    "unreadable": "(a message this page cannot read)",
+    "ignored_one": "{{count}} event of the decision type was not written by the platform (or was edited since): not shown.",
+    "ignored_other": "{{count}} events of the decision type were not written by the platform (or were edited since): not shown.",
+    "acts": {
+      "approve": "Approved as it stands (App Validated)",
+      "approveSubmission": "Submission approved (App Validated)",
+      "rejectSubmission": "Submission rejected",
+      "unvalidate": "App review withdrawn",
+      "suspend": "Suspended",
+      "resume": "Resumed"
+    }
+  },
+  "form": {
+    "title": "Write to your team",
+    "message": "Message",
+    "hint": "Seen by your team on this application's stream (not sent to the reviewers). At most {{max}} characters.",
+    "tooLong": "At most {{max}} characters.",
+    "send": "Send"
+  }
 }

@@ -1,8 +1,8 @@
 import { defineMock } from "../../contract/mock";
 
 /**
- * Mock routes of this module (`npm run dev:mock`, tests): the developer API
- * is called with `api.account()` on the developer's own account; add its
- * routes under `account` once that API's contract is fixed.
+ * This module calls the account routes mocked by `my-apps/mock.ts` (the
+ * developer API, the events, streams and accesses of the account): one mock
+ * for every developer module, so they share its state.
  */
 export default defineMock({ account: [] });

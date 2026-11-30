@@ -1,4 +1,45 @@
 {
-  "title": "App team",
-  "nav": "Team"
+  "nav": "Teams",
+  "title": "Team",
+  "pick": "Choose an application:",
+  "intro": "With a group account as publisher, each application has a team: the group's members whose membership reaches the application's stream. They write drafts, tester proposals and messages; only the group's owner or a delegate creates, submits, deletes, replaces a secret or sets testers.",
+  "stream": {
+    "title": "Team stream",
+    "missing": "The application's stream does not exist in this account yet: create it before members ask to join this team.",
+    "create": "Create the stream",
+    "created": "Stream created."
+  },
+  "members": {
+    "title": "Members",
+    "none": "No member reaches this application yet.",
+    "unknown": "an unnamed account",
+    "col": {
+      "member": "Member",
+      "level": "Access",
+      "approvedBy": "Approved by",
+      "since": "Since",
+      "actions": "Actions"
+    },
+    "level": {
+      "read": "Reads",
+      "contribute": "Writes drafts and messages"
+    },
+    "byOwner": "The owner",
+    "byDelegate": "Delegate {{username}}",
+    "noScope": "End it from the account app",
+    "end": "End membership",
+    "endFor": "End the membership of {{member}}",
+    "endTitle": "End the membership of {{member}}?",
+    "endBody": "The member loses this team's stream, and the accesses the group gave them elsewhere are removed.",
+    "endBodyTeams_one": "The membership reaches {{count}} team: the member loses it, and the accesses the group gave them elsewhere are removed.",
+    "endBodyTeams_other": "The membership reaches {{count}} teams of this account: ending it removes the member from all of them, and the accesses the group gave them elsewhere are removed.",
+    "ended": "Membership of {{member}} ended: the platform removes its accesses."
+  },
+  "join": {
+    "title": "Add a member",
+    "step1": "The person signs in to the group-member app with their own account and asks to join the group {{account}}, team {{team}}.",
+    "step2": "They hand the request link to an owner or a delegate of this account.",
+    "step3": "The owner or delegate opens it in the account app (Group members) and approves it for this team, with read or write access.",
+    "rights": "A member never gets more than writing on the team's stream: what users of the application see changes only when the owner or a delegate submits."
+  }
 }

@@ -1,0 +1,57 @@
+import { fireEvent, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import mock, { type DevMockState } from "../my-apps/mock";
+import { renderDevPages } from "../my-apps/testHarness";
+import AppTeamPage from "./AppTeamPage";
+import { membersOf } from "./team";
+
+const ROUTES = [{ path: "/developer/apps/team", element: <AppTeamPage /> }];
+const stateOf = (h: { state: Record<string, unknown> }) => h.state as unknown as DevMockState;
+const STEPS = ":_cmc:apps:pryv-platform-portal:dev-step-counter";
+
+describe("[PDAT] app team", () => {
+  it("[PDAT1] the members whose membership reaches this app's stream, and how to add one", async () => {
+    renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/team#id=dev-step-counter" });
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("bob@mock.test")).toBeTruthy();
+    expect(within(table).getByText("Writes drafts and messages")).toBeTruthy();
+    expect(within(table).getByText("The owner")).toBeTruthy();
+    expect(within(table).queryByText("erin@mock.test")).toBeNull();
+    expect(screen.getByTestId("team-stream").textContent).toBe(STEPS);
+    expect(screen.getByText(`The person signs in to the group-member app with their own account and asks to join the group developer, team ${STEPS}.`)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Create the stream" })).toBeNull();
+  });
+
+  it("[PDAT2] ending a membership is confirmed, then written as a revoke on the membership's scope stream", async () => {
+    const h = renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/team#id=dev-step-counter" });
+    fireEvent.click(await screen.findByRole("button", { name: "End the membership of bob@mock.test" }));
+    const dialog = await screen.findByRole("dialog", { name: "End the membership of bob@mock.test?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "End membership" }));
+    expect(await screen.findByText("Membership of bob@mock.test ended: the platform removes its accesses.")).toBeTruthy();
+    expect(h.bodies.at(-1)).toEqual({ streamIds: [":_cmc:apps:pryv-platform-portal"], type: "consent/revoke-cmc", content: { accessId: "acc-member-bob" } });
+    expect(await screen.findByText("No member reaches this application yet.")).toBeTruthy();
+    expect(stateOf(h).accesses.some((a) => a.id === "acc-member-bob")).toBe(false);
+  });
+
+  it("[PDAT3] an app without its stream yet: the owner creates it before members ask to join", async () => {
+    const s = mock.seed?.() as DevMockState;
+    s.streams = s.streams.filter((x) => x.id !== ":_cmc:apps:pryv-platform-portal:dev-sleep-diary");
+    const h = renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/team#id=dev-sleep-diary", state: s as unknown as Record<string, unknown> });
+    fireEvent.click(await screen.findByRole("button", { name: "Create the stream" }));
+    expect(await screen.findByText("Stream created.")).toBeTruthy();
+    expect(stateOf(h).streams.some((x) => x.id === ":_cmc:apps:pryv-platform-portal:dev-sleep-diary")).toBe(true);
+    expect(screen.queryByRole("button", { name: "Create the stream" })).toBeNull();
+  });
+
+  it("[PDAT4] a member is an access with the cmc member role holding the app's stream", () => {
+    const accesses = [
+      { id: "a1", clientData: { cmc: { role: "member", counterparty: { username: "x" }, scopeStreamId: "sc" } }, permissions: [{ streamId: STEPS, level: "read" }, { streamId: ":_cmc:apps:other", level: "read" }] },
+      { id: "a2", clientData: { cmc: { role: "requester" } }, permissions: [{ streamId: STEPS, level: "read" }] },
+      { id: "a3", permissions: [{ streamId: STEPS, level: "manage" }] },
+      { id: "a4", clientData: { cmc: { role: "member" } }, permissions: [{ streamId: "other", level: "read" }] },
+    ];
+    const members = membersOf(accesses, STEPS);
+    expect(members.map((m) => m.accessId)).toEqual(["a1"]);
+    expect(members[0]).toMatchObject({ username: "x", level: "read", scopeStreamId: "sc", teams: [STEPS, ":_cmc:apps:other"] });
+  });
+});

@@ -1,4 +1,66 @@
 {
+  "nav": "Publisher",
   "title": "Publisher",
-  "nav": "Publisher"
+  "intro": "This account publishes its applications. The platform's reviewers may validate it as a publisher: its applications then show its name at consent.",
+  "status": {
+    "label": "Validation",
+    "none": "Not validated",
+    "absent": "Not validated",
+    "pending": "Waiting for a reviewer",
+    "validated": "Validated",
+    "suspended": "Suspended",
+    "hint": {
+      "none": "Ask for a validation below. Until then your applications show as Non-Validated.",
+      "pending": "A reviewer will decide. You can still change the name you asked for.",
+      "validated": "Your applications show as Publisher Validated (or App Validated once reviewed), with your name.",
+      "suspended": "A reviewer suspended this publisher: no new application, submission or tester list until it is lifted. Reviewed applications keep their review."
+    }
+  },
+  "name": "Name shown",
+  "regions": "Regions",
+  "regionsEvery": "Every region",
+  "agreement": "Developer terms",
+  "agreementValue": "Version {{version}}, accepted on {{when}}",
+  "agreementNone": "Not accepted",
+  "policy": {
+    "title": "Platform policy",
+    "who": {
+      "anyAccount": "Any account of this platform may register applications.",
+      "validatedPublishers": "Only validated publishers may register applications on this platform."
+    },
+    "limits": "At most {{apps}} applications per account, {{perDay}} new ones a day."
+  },
+  "request": {
+    "title": "Ask for a validation",
+    "titleTerms": "New developer terms",
+    "intro": "A reviewer of the platform checks who you are before validating this publisher. The name is the one users will see.",
+    "introTerms": "The platform published new developer terms: accept them before your next application or submission.",
+    "name": "Name to show",
+    "nameHint": "Your organisation or your own name, at most 128 characters. Once validated, only a reviewer changes it.",
+    "nameTooLong": "At most 128 characters.",
+    "terms": "The platform's developer terms, version {{version}}.",
+    "readTerms": "Read them",
+    "accept": "I accept the developer terms, version {{version}}",
+    "submit": "Ask for a validation",
+    "submitTerms": "Accept the terms",
+    "done": "Request sent: a reviewer will decide.",
+    "doneTerms": "Terms accepted.",
+    "suspended": "This publisher is suspended: it cannot send a request until a reviewer lifts the suspension.",
+    "nothing": "This publisher is validated and the current terms are accepted: nothing to ask."
+  },
+  "decisions": {
+    "title": "History",
+    "at": "When",
+    "change": "Validation",
+    "reason": "Reason",
+    "yourRequest": "Your request",
+    "empty": "Nothing yet."
+  },
+  "notices": {
+    "title": "Notices from the platform",
+    "none": "No notice.",
+    "item": "Validation set to {{status}}",
+    "ignored_one": "{{count}} event of this type was not written by the platform: not shown.",
+    "ignored_other": "{{count}} events of this type were not written by the platform: not shown."
+  }
 }
