@@ -1,4 +1,267 @@
 {
+  "nav": "My apps",
   "title": "My apps",
-  "nav": "My apps"
+  "loading": "Loading...",
+  "unavailable": {
+    "title": "Not available on this platform.",
+    "body": "This platform does not let accounts register their own applications: its operator registers them. Ask the platform's operator."
+  },
+  "level": {
+    "nonValidated": "Non-Validated",
+    "publisherValidated": "Publisher Validated",
+    "appValidated": "App Validated"
+  },
+  "status": {
+    "active": "Active",
+    "suspended": "Suspended",
+    "review": "Held for a reviewer"
+  },
+  "review": {
+    "pending": "Submitted for review",
+    "stands": "Reviewed",
+    "none": "Not reviewed"
+  },
+  "picker": {
+    "none": "This account has no application yet.",
+    "create": "Create one"
+  },
+  "errors": {
+    "unavailable": "Not available on this platform: its operator registers the applications.",
+    "tooManyApps": "This account holds {{limit}} applications, the most it may: delete one first.",
+    "tooManyCreations": "This account created {{limit}} applications today, the most it may in a day. Try again {{wait}}.",
+    "tooManyRotations": "The secret of this application was replaced {{limit}} times today, the most it may. Try again {{wait}}.",
+    "tooManyRequests": "This account sent {{limit}} publisher requests today, the most it may. Try again {{wait}}.",
+    "tooMany": "Too many attempts. Try again {{wait}}.",
+    "later": "later",
+    "inSeconds_one": "in {{count}} second",
+    "inSeconds_other": "in {{count}} seconds",
+    "inMinutes_one": "in {{count}} minute",
+    "inMinutes_other": "in {{count}} minutes",
+    "inHours_one": "in {{count}} hour",
+    "inHours_other": "in {{count}} hours",
+    "publisherSuspended": "This publisher is suspended on this platform: no new application, submission or tester list until a reviewer lifts it. You can still read, withdraw, replace a secret and delete.",
+    "publisherNotValidated": "Only validated publishers register applications on this platform: ask for a publisher validation first.",
+    "termsNotAccepted": "Accept the developer terms (version {{version}}) on the Publisher page first.",
+    "termsVersion": "The developer terms changed (now version {{version}}): read them again and accept the current version.",
+    "invalidRegistration": "The platform refuses this registration: {{problems}}",
+    "unknownDraft": "This draft is no longer on the application's stream: read the drafts again.",
+    "draftChanged": "The draft changed since this page read it (a team member may have edited it): nothing was submitted. Read it again, then submit.",
+    "unknownTesters": "Not accounts of this platform: {{usernames}}.",
+    "notApplicable": "Not possible for this application: {{message}}",
+    "nameLocked": "The name of a validated publisher is changed by a reviewer only.",
+    "publisherUnreadable": "The publisher record of this account cannot be read: a reviewer must set it again.",
+    "concurrent": "The application changed while this request ran: nothing was written. Try again.",
+    "noAppArea": "This account has no area for applications' data (the CMC apps stream): the app's stream could not be created.",
+    "forbidden": "This session cannot use the developer API: sign in with the account's own password.",
+    "notFound": "Not found: this account has no such application.",
+    "unreachable": "The platform could not be reached: {{message}}",
+    "other": "The platform refused it: {{message}}"
+  },
+  "secret": {
+    "title": "Client secret",
+    "once": "This secret is shown this once: the platform keeps only a hash of it. Copy it into your application's configuration now. It is not shown again, and it is gone from this page when you close this panel.",
+    "clientId": "Client id:",
+    "label": "Secret",
+    "copy": "Copy",
+    "copied": "Copied to the clipboard.",
+    "copyFailed": "Could not copy: select the text and copy it.",
+    "close": "I have copied it, close"
+  },
+  "apps": {
+    "title": "My apps",
+    "intro": "The OAuth applications this account registers on the platform. Each is usable at once, at the level its publisher gives it; a reviewer can validate it (App Validated).",
+    "col": {
+      "name": "Name",
+      "clientId": "Client id",
+      "level": "Level",
+      "status": "Status",
+      "review": "Review",
+      "updatedAt": "Updated"
+    },
+    "none": "No application yet.",
+    "limits": "{{count}} of at most {{max}} applications; at most {{perDay}} new ones a day.",
+    "new": "New application",
+    "created": "Application \"{{name}}\" created.",
+    "blocked": {
+      "suspended": "This publisher is suspended: no new application until a reviewer lifts it.",
+      "notValidated": "Only validated publishers register applications on this platform.",
+      "terms": "Accept the developer terms (version {{version}}) before creating an application.",
+      "open": "Publisher page"
+    },
+    "form": {
+      "title": "New application",
+      "intro": "The platform checks every field again. With \"Client secret\", the secret is shown once after the creation.",
+      "create": "Create",
+      "cancel": "Cancel"
+    }
+  },
+  "form": {
+    "name": "Name",
+    "description": "Description",
+    "redirectUris": "Redirect URIs",
+    "redirectUrisHint": "One per line: https, or plain http on localhost, 127.0.0.1 or [::1] only. No fragment.",
+    "scope": "Scope",
+    "scopeHint": "The most the application may ask for, separated by spaces, in the platform's scope grammar.",
+    "audiences": "Audiences",
+    "audiencesHint": "One per line: resource URLs the platform offers to developers' applications, written exactly as the platform lists them.",
+    "authMethod": "Client authentication",
+    "authMethodHint": "An application switches to or from a client secret only by registering another application.",
+    "authMethods": {
+      "none": "None (public client)",
+      "client_secret_basic": "Client secret",
+      "private_key_jwt": "Signed key (private_key_jwt)"
+    },
+    "jwksUri": "Key set URL (jwks_uri)",
+    "refreshToken": "Refresh tokens",
+    "applicationType": "Application type",
+    "applicationTypes": {
+      "unset": "Not set",
+      "web": "Web",
+      "native": "Native"
+    },
+    "more": "Links and contacts",
+    "clientUri": "Home page",
+    "logoUri": "Logo URL",
+    "policyUri": "Privacy policy",
+    "tosUri": "Terms of service",
+    "contacts": "Contacts",
+    "contactsHint": "One per line, at most 10.",
+    "problem": {
+      "required": "Required.",
+      "tooLong": "At most {{max}} characters.",
+      "uriTooLong": "At most 2048 characters.",
+      "notUrl": "Not an absolute URL.",
+      "https": "An https URL is required.",
+      "userInfo": "No user information (user:password@) in a URL.",
+      "redirectFragment": "A redirect URI carries no fragment (#).",
+      "redirectScheme": "Only https, or plain http on localhost, 127.0.0.1 or [::1]: {{uri}}",
+      "redirectCount": "1 to {{max}} redirect URIs.",
+      "duplicate": "A URI is listed twice.",
+      "scopeRequired": "At least one scope token.",
+      "scopeCmc": "cmc: scope tokens belong to app accounts, not to these applications.",
+      "audienceCount": "1 to {{max}} audiences.",
+      "contactCount": "At most {{max}} contacts."
+    }
+  },
+  "app": {
+    "back": "All my apps",
+    "noId": "No application selected.",
+    "links": "Application pages",
+    "team": "Team",
+    "thread": "Review thread"
+  },
+  "preview": {
+    "title": "What users see at consent",
+    "shownAs": "Shown as",
+    "by": "by {{name}}",
+    "byUnnamed": "by a publisher not validated yet",
+    "level": {
+      "nonValidated": "Users are told nobody vetted this application; the platform's policy for unvetted applications applies.",
+      "publisherValidated": "Users are told the publisher is known to the platform; the application itself was not reviewed.",
+      "appValidated": "Users are told a reviewer of the platform checked this application as it is now."
+    },
+    "state": "Status: {{status}}.",
+    "validatedAt": "Reviewed on {{when}}."
+  },
+  "pending": {
+    "title": "Review",
+    "waiting": "Submitted for review on {{when}}.",
+    "heldHint": "Users still get the reviewed version until a reviewer approves the submission.",
+    "appliedHint": "The submitted content is already live (the application has no standing review); a reviewer's approval makes it App Validated.",
+    "none": "No review request waits. Submit a draft to ask for one.",
+    "noneReviewed": "No change waits for a reviewer.",
+    "withdraw": "Withdraw the request",
+    "withdrawTitle": "Withdraw the review request of {{name}}?",
+    "withdrawBody": "Only the request is taken back: nothing already applied is rolled back.",
+    "withdrawn": "Review request withdrawn.",
+    "nothing": "No review request was waiting."
+  },
+  "credentials": {
+    "title": "Credentials",
+    "clientId": "Client id",
+    "method": "Authentication",
+    "secret": "Secret",
+    "secretSet": "Set (shown once, at creation or when replaced)",
+    "secretNone": "None",
+    "previous": "Previous secret",
+    "previousUntil": "Still accepted until {{when}}",
+    "rotate": "Replace the secret",
+    "rotateTitle": "Replace the secret of {{name}}?",
+    "rotateBody": "A new secret is shown once. Your application must use it: choose how long the current one stays accepted meanwhile.",
+    "keep": "Keep the current secret accepted",
+    "keepOptions": {
+      "0": "No: it stops working now",
+      "3600": "One hour",
+      "86400": "One day",
+      "604800": "Seven days"
+    },
+    "rotateConfirm": "Replace",
+    "cancel": "Cancel",
+    "rotated": "Secret replaced."
+  },
+  "draft": {
+    "title": "Draft",
+    "intro": "A draft is kept in this account, on the application's stream, where your team can edit it too. It changes nothing until you submit it.",
+    "none": "No draft yet: the form shows the application as it is now. Save it as a draft to start.",
+    "unreadable": "The latest draft is not a registration this page can read: save a new one.",
+    "savedAt": "Draft saved on {{when}}.",
+    "changes": "It changes: {{fields}}.",
+    "same": "It is the same as the live application.",
+    "save": "Save the draft",
+    "saved": "Draft saved.",
+    "saveFirst": "Save the draft before submitting it.",
+    "requestReview": "Ask for a review",
+    "submit": "Submit",
+    "submitTitle": "Submit the draft of {{name}}?",
+    "submitHeld": "This application is App Validated: users keep the reviewed version until a reviewer approves this draft.",
+    "submitApplyReview": "This application has no standing review: the draft applies at once, and a reviewer is asked to review it.",
+    "submitApply": "This application has no standing review: the draft applies at once, and no review is asked.",
+    "heldHint": "A change to a validated application waits for a reviewer.",
+    "applyHint": "A submitted draft applies at once (the application has no standing review).",
+    "doneAppliedPending": "Applied, and waiting for a reviewer.",
+    "doneApplied": "Applied.",
+    "donePending": "Submitted: waiting for a reviewer. Users still get the current version."
+  },
+  "testers": {
+    "title": "Testers",
+    "intro": "Accounts that may consent to this application while the platform lets only testers use applications at its level. You are always a tester.",
+    "list": "Testers",
+    "listHint": "Usernames of this platform, one per line, at most 50. Saving replaces the whole list.",
+    "save": "Save the testers",
+    "saved": "Testers saved.",
+    "confirmTitle": "Replace the testers?",
+    "confirmBody": "The list becomes: {{names}}.",
+    "confirmEmpty": "The list becomes empty: only you remain a tester.",
+    "proposals": "Proposed by your team",
+    "proposalEmpty": "(no username)",
+    "add": "Add to the list",
+    "proposalsHint": "A proposal changes nothing by itself: add the names, then save the list."
+  },
+  "history": {
+    "title": "History",
+    "at": "When",
+    "act": "Act",
+    "change": "Status",
+    "note": "Reviewer's note",
+    "fields": "(fields: {{fields}})",
+    "empty": "Nothing recorded yet.",
+    "acts": {
+      "developer-submit": "Draft applied",
+      "validate": "Reviewed (App Validated)",
+      "approve": "Changes approved",
+      "reject": "Submission rejected",
+      "suspend": "Suspended",
+      "resume": "Resumed",
+      "unvalidate": "Review withdrawn",
+      "review": "Held for a reviewer"
+    }
+  },
+  "delete": {
+    "section": "Delete",
+    "hint": "Deleting the application voids every token issued to it, on every core. It cannot be undone.",
+    "button": "Delete the application",
+    "title": "Delete {{name}}?",
+    "body": "Every code, token and session of this application stops working on every core. Its grants on accounts stay until the operator purges them. This cannot be undone.",
+    "confirm": "Delete"
+  }
 }
