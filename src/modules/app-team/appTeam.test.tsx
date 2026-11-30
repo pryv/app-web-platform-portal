@@ -55,4 +55,34 @@ describe("[PDAT] app team", () => {
     // Another application's area of the account is not a team of the developer space.
     expect(members[0]).toMatchObject({ username: "x", level: "read", scopeStreamId: "sc", teams: [STEPS] });
   });
+
+  it("[PDAT5] who approved a membership and its teams, as the core writes them", async () => {
+    const membership = (approvedBy: unknown) => ({
+      id: "m",
+      clientData: { cmc: { role: "member", counterparty: { username: "x", host: "h" }, scopeStreamId: STEPS, membership: { approvedBy, requestedScopes: [STEPS] } } },
+      permissions: [
+        { streamId: STEPS, level: "contribute" },
+        { streamId: ":_cmc:inbox", level: "create-only" },
+        { streamId: `${STEPS}:collectors:x--h`, level: "contribute" },
+      ],
+    });
+    // The owner approved: the core writes null.
+    expect(membersOf([membership(null)], STEPS)[0]).toMatchObject({ approvedBy: { kind: "owner" }, teams: [STEPS] });
+    // A delegate approved: the delegation marker.
+    expect(membersOf([membership({ delegate: { username: "dana", hostSlug: "h" }, relId: "r1" })], STEPS)[0].approvedBy).toEqual({ kind: "delegate", username: "dana" });
+    // No membership record: not known.
+    const bare = membership(null);
+    delete (bare.clientData.cmc as { membership?: unknown }).membership;
+    expect(membersOf([bare], STEPS)[0].approvedBy).toBeNull();
+    // On the page: one team (the collector stream below it is not another), and the delegate named.
+    const s = mock.seed?.() as DevMockState;
+    const bob = s.accesses.find((a) => a.id === "acc-member-bob") as { clientData: { cmc: { membership: unknown } } };
+    bob.clientData.cmc.membership = { approvedBy: { delegate: { username: "dana" }, relId: "r1" } };
+    renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/team#id=dev-step-counter", state: s as unknown as Record<string, unknown> });
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("Delegate dana")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "End the membership of bob@mock.test" }));
+    const dialog = await screen.findByRole("dialog", { name: "End the membership of bob@mock.test?" });
+    expect(within(dialog).getByText("The member loses this team's stream, and the accesses the group gave them elsewhere are removed.")).toBeTruthy();
+  });
 });
