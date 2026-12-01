@@ -89,6 +89,13 @@ const LOCKDOWN = "export const NEVER_LOCKED_CAPABILITIES: ReadonlySet<string> = 
  */
 const METHOD_STEP_UP: readonly string[] = ["system.observability.set", "system.dnsRecords.set", "system.dnsRecords.delete"];
 
+/**
+ * Permissions of planned mock routes that a core release after the snapshot
+ * adds: `users:erase` (`POST /system/admin/users/erase`, owners). Kept out of
+ * the snapshot until that release is on the core's default branch.
+ */
+const PLANNED_PERMISSIONS: readonly string[] = ["users:erase"];
+
 describe("[SRV] the server's administration contract", () => {
   it("[SRV1] the snapshot parser reads the route table, the names and the role bundles", () => {
     const c = parseServerSources({
@@ -146,7 +153,7 @@ describe("[SRV] the server's administration contract", () => {
         const server = SERVER_ROUTES.find((r) => patternMatches(route.path, route.method, r.path, r.method));
         if (route.planned === true) {
           if (server != null) problems.push(`${id}: ${route.method} ${route.path} is served now: drop "planned"`);
-          if (route.permission != null && !SERVER_PERMISSIONS.includes(route.permission)) {
+          if (route.permission != null && !SERVER_PERMISSIONS.includes(route.permission) && !PLANNED_PERMISSIONS.includes(route.permission)) {
             problems.push(`${id}: ${route.method} ${route.path}: unknown permission ${route.permission}`);
           }
           continue;
@@ -162,6 +169,13 @@ describe("[SRV] the server's administration contract", () => {
       }
     }
     expect(problems).toEqual([]);
+  });
+
+  it("[SRV10] a planned permission is not in the snapshot yet (once it is, drop it from the planned list)", () => {
+    expect(PLANNED_PERMISSIONS.filter((p) => SERVER_PERMISSIONS.includes(p))).toEqual([]);
+    // Each is used by a planned mock route.
+    const used = MODULE_MOCKS.flatMap(([, mock]) => ((mock.admin ?? []) as MockRoute[]).filter((r) => r.planned === true).map((r) => r.permission));
+    expect(PLANNED_PERMISSIONS.filter((p) => !used.includes(p))).toEqual([]);
   });
 
   it("[SRV9] a served mock route asks for the step-up exactly when the core's method does", () => {

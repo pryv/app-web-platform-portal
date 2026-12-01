@@ -69,11 +69,67 @@ export function isRedirect(err: unknown): boolean {
 
 /**
  * The release method's own refusal: no account of the platform holds this
- * id (`Unknown external id`). The admin gate of a core answers a 404 too
- * (`Unknown resource`): that one only says "not with your grants on this core".
+ * id (404, `data.id: unknown-external-id`; a core release before it said so
+ * in its message only, `Unknown external id`). The admin gate of a core
+ * answers a 404 too (`Unknown resource`): that one only says "not with your
+ * grants on this core".
  */
 export function isUnknownExtId(err: unknown): boolean {
-  return err instanceof ApiError && err.status === 404 && err.id === "unknown-resource" && /external id/i.test(err.message);
+  if (!(err instanceof ApiError) || err.status !== 404) return false;
+  if ((err.data as { id?: unknown } | null)?.id === "unknown-external-id") return true;
+  return err.id === "unknown-resource" && /external id/i.test(err.message);
+}
+
+/**
+ * The core that holds the account (or the id) is another one: a core answers
+ * an administrator session 400 `invalid-operation` with `data.homeCoreUrl`
+ * (an older release answered a redirect, reported as `redirected`).
+ */
+export function homeCoreUrlOf(err: unknown): string | null {
+  if (!(err instanceof ApiError) || err.id !== "invalid-operation") return null;
+  const url = (err.data as { homeCoreUrl?: unknown } | null)?.homeCoreUrl;
+  return typeof url === "string" && url !== "" ? url : null;
+}
+
+/** The listed core at `url` (trailing slash or not), or undefined. */
+export function coreAt<C extends { url: string }>(cores: readonly C[], url: string): C | undefined {
+  const norm = (u: string) => u.replace(/\/?$/, "/");
+  return cores.find((c) => norm(c.url) === norm(url));
+}
+
+/** `POST /system/admin/users/erase` answer: the account the name resolved to, and whether it was a dry run. */
+export interface ErasureAnswer {
+  erasure: { userId: string; username?: string; dryRun: boolean; roleGrants?: Array<{ role: string; scope: string }> };
+  userDeletion?: { username: string };
+}
+
+/**
+ * Why the core refused an erasure, from its answer: a deletion guard's
+ * objection (`data.id` and `data.guard`; `unavailable` when a guard could not
+ * answer), an administrator's account, a name that now names another account
+ * than the dry run's, an erasure already running, administrator deletions
+ * switched off on that core.
+ */
+export type ErasureRefusal =
+  | { kind: "guard"; id: string | null; guard: string | null; unavailable: boolean; message: string }
+  | { kind: "administrator-account" }
+  | { kind: "account-changed" }
+  | { kind: "in-progress" }
+  | { kind: "switched-off" }
+  | null;
+
+export function erasureRefusal(err: unknown): ErasureRefusal {
+  if (!(err instanceof ApiError)) return null;
+  const data = (err.data ?? {}) as { id?: unknown; guard?: unknown; unavailable?: unknown; userId?: unknown; setting?: unknown };
+  if (err.status === 403 && data.setting === "user-account.delete") return { kind: "switched-off" };
+  if (err.status !== 400 || err.id !== "invalid-operation" || data == null) return null;
+  if (data.id === "account-changed") return { kind: "account-changed" };
+  if (data.id === "administrator-account") return { kind: "administrator-account" };
+  if (typeof data.guard === "string" || data.unavailable === true || data.id === "last-owner") {
+    return { kind: "guard", id: typeof data.id === "string" ? data.id : null, guard: typeof data.guard === "string" ? data.guard : null, unavailable: data.unavailable === true, message: err.message };
+  }
+  if (typeof data.userId === "string") return { kind: "in-progress" };
+  return null;
 }
 
 /** The `reason` a refusal of the auto-deletion reset carries (`date-schedule`, `erasure-in-progress`). */

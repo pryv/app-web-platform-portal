@@ -20,6 +20,12 @@ interface State {
   accounts: Record<string, Account[]>;
   /** `<namespace>:<blinded value>` to the core holding it. */
   extIds: Record<string, string>;
+  /** Erasure: a deletion guard's objection, by username. */
+  guards?: Record<string, { id: string; guard: string; unavailable?: boolean }>;
+  /** Erasure: accounts holding an administrator role. */
+  administrators?: string[];
+  /** Erasure: `user-account.delete` does not list `adminToken` on the cores. */
+  deletionsOff?: boolean;
 }
 
 function account(username: string, schedule: Account["schedule"] = "none"): Account {
@@ -122,6 +128,53 @@ export default defineMock({
       },
     },
     {
+      // Served by a core release after the snapshot (its permission `users:erase` too): the shapes of that release.
+      method: "POST",
+      path: "admin/users/erase",
+      permission: "users:erase",
+      planned: true,
+      // The core's method asks for it on every call, dry runs included.
+      stepUp: true,
+      check: (call) => {
+        const body = (call.body ?? {}) as Record<string, unknown>;
+        const extra = Object.keys(body).filter((k) => !["username", "userId", "dryRun"].includes(k));
+        if (extra.length > 0) throw new ApiError(400, "invalid-parameters-format", `Unknown parameter(s): ${extra.join(", ")}.`, { parameters: extra });
+        if (typeof body.username !== "string" || body.username === "" || body.username.length > 100) {
+          throw new ApiError(400, "invalid-parameters-format", "`username` must be the name of the account to erase.");
+        }
+        if (body.userId != null && typeof body.userId !== "string") throw new ApiError(400, "invalid-parameters-format", "`userId`, when given, must be the id of the account to erase.");
+        if (body.dryRun != null && typeof body.dryRun !== "boolean") throw new ApiError(400, "invalid-parameters-format", "`dryRun` must be true or false.");
+        if (state(call).deletionsOff === true) {
+          throw new ApiError(403, "forbidden", "Account deletion by an administrator is switched off on this core: `user-account.delete` does not list adminToken.", { setting: "user-account.delete" });
+        }
+      },
+      handle: (call) => {
+        const s = state(call);
+        const body = call.body as { username: string; userId?: string; dryRun?: boolean };
+        const home = homeOf(call, body.username);
+        if (home != null && home !== call.core?.id) {
+          throw new ApiError(400, "invalid-operation", "This account's home core answers this request: send it there.", { homeCoreUrl: call.cores.find((c) => c.id === home)?.url });
+        }
+        const a = onCore(call, body.username);
+        if (a == null) throw unknown("user");
+        if (body.userId != null && body.userId !== a.id) {
+          throw new ApiError(400, "invalid-operation", "The name now resolves to another account than the one given by `userId`: look the account up again.", { id: "account-changed" });
+        }
+        const roleGrants = (s.administrators ?? []).includes(a.username) ? [{ role: "support", scope: "platform" }] : [];
+        if (roleGrants.length > 0 && !call.permissions.includes("roles:grant")) {
+          throw new ApiError(400, "invalid-operation", "This account holds an administrator role: revoke its roles first.", { id: "administrator-account" });
+        }
+        const objection = s.guards?.[a.username];
+        if (objection != null) {
+          throw new ApiError(400, "invalid-operation", objection.unavailable === true ? "A deletion guard could not answer." : "This account is the last owner of the platform.", objection);
+        }
+        const erasure = { userId: a.id, username: a.username, dryRun: body.dryRun === true, roleGrants };
+        if (body.dryRun === true) return { erasure };
+        s.accounts[call.core?.id ?? ""] = (s.accounts[call.core?.id ?? ""] ?? []).filter((x) => x !== a);
+        return { erasure, userDeletion: { username: a.username } };
+      },
+    },
+    {
       method: "POST",
       path: "admin/ext-id/release",
       permission: "extId:release",
@@ -132,7 +185,7 @@ export default defineMock({
         }
         const key = `${namespace}:${blindedValue}`;
         const holder = state(call).extIds[key];
-        if (holder == null) throw unknown("external id");
+        if (holder == null) throw new ApiError(404, "unknown-resource", "Unknown external id", { id: "unknown-external-id" });
         if (holder !== call.core?.id) throw redirected();
         delete state(call).extIds[key];
         return { released: true, notified: "audit-only" };

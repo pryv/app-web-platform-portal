@@ -15,7 +15,7 @@ import {
   usePortal,
   type CoreRef,
 } from "../../contract";
-import { PAGE_SIZE, accountPage, isRedirect, isUnknownExtId, type UserList, type UserRow } from "./api";
+import { PAGE_SIZE, accountPage, homeCoreUrlOf, isRedirect, isUnknownExtId, type UserList, type UserRow } from "./api";
 
 /**
  * Accounts, one section per core (each core lists its own accounts:
@@ -102,9 +102,10 @@ export default function UsersPage() {
 /**
  * Release an external id the wrong account claimed (`POST
  * /system/admin/ext-id/release`). The id is named by its blinded value; a
- * core that does not hold it answers a redirect to the one that does (not
- * readable from the browser), so the release is sent to the current core
- * first, then to the next listed cores until one answers.
+ * core that does not hold it answers a 400 naming the core that does (an
+ * older release: a redirect, not readable from the browser), so the release
+ * is sent to the current core first, then to the next listed cores until one
+ * answers.
  */
 function ExtIdRelease() {
   const { t } = useTranslation("users");
@@ -145,7 +146,8 @@ function ExtIdRelease() {
           setNotice({ tone: "success", text: t(answer.notified === "mail" ? "extId.doneMail" : "extId.doneAudit", { core: target.id }) });
           return;
         } catch (err) {
-          if (isRedirect(err)) continue;
+          // Another core holds it: a redirect (older release) or a 400 naming that core; the next cores are asked.
+          if (isRedirect(err) || homeCoreUrlOf(err) != null) continue;
           // The lookup is platform-wide: one core saying "unknown" is the answer.
           if (isUnknownExtId(err)) {
             setNotice({ tone: "danger", text: t("extId.notHeld", { core: target.id }) });

@@ -2,12 +2,23 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { ApiError, Button, FormField, Notice, Table, TextArea, useConfirm, usePortal, useSelection, type CoreRef } from "../../contract";
-import { USERNAME_RE, isRedirect, refusalReason, whenSeconds, type AutoDeletionReset, type UserInfo } from "./api";
+import {
+  USERNAME_RE,
+  coreAt,
+  erasureRefusal,
+  homeCoreUrlOf,
+  isRedirect,
+  refusalReason,
+  whenSeconds,
+  type AutoDeletionReset,
+  type ErasureAnswer,
+  type UserInfo,
+} from "./api";
 
 type Translate = ReturnType<typeof useTranslation>["t"];
 
 function refusal(err: unknown, t: Translate): string {
-  if (isRedirect(err)) return t("account.otherCore");
+  if (isRedirect(err) || homeCoreUrlOf(err) != null) return t("account.otherCore");
   if (err instanceof ApiError) {
     if (err.stepUpRequired || err.id === "step-up-cancelled") return t("stepUpNeeded");
     if (err.notHere) return t("account.notHere");
@@ -77,6 +88,7 @@ function Account(props: { core: CoreRef; username: string }) {
       {may("users:resetMfa", "users") && <ResetMfa core={core} username={username} locked={lockedOn("users")} />}
       {may("autoDeletion:clear", "autoDeletion") && <ClearAutoDeletion core={core} username={username} locked={lockedOn("autoDeletion")} />}
       {may("users:delete", "users") && <RemoveRegistration core={core} username={username} locked={lockedOn("users")} />}
+      {may("users:erase", "users") && <EraseAccount core={core} username={username} locked={lockedOn("users")} />}
     </>
   );
 }
@@ -250,7 +262,8 @@ function ClearAutoDeletion(props: { core: CoreRef; username: string; locked: boo
 /**
  * `DELETE /system/users/:username?onlyReg=true`: removes the account's
  * platform-side fields (unique and indexed fields). The account and its data
- * stay on its core: a full erasure is not offered through an admin session.
+ * stay on its core; the full erasure is the "Erase account" card below
+ * (`users:erase`).
  */
 function RemoveRegistration(props: { core: CoreRef; username: string; locked: boolean }) {
   const { t } = useTranslation("users");
@@ -303,6 +316,143 @@ function RemoveRegistration(props: { core: CoreRef; username: string; locked: bo
           {t("registration.submit")}
         </Button>
       </div>
+    </Card>
+  );
+}
+
+/** The account a dry run resolved the name to, on the core that answered it. */
+interface CheckedErasure {
+  core: CoreRef;
+  userId: string;
+  username: string;
+  roleGrants: Array<{ role: string; scope: string }>;
+}
+
+/**
+ * `POST /system/admin/users/erase` (`users:erase`, owners): erases the account
+ * for good, on its home core. A dry run comes first: it runs every check
+ * (second factor, home core, the account, the deletion guards) and answers the
+ * account the name resolves to (canonical name and id), which the page shows.
+ * The erasure then needs that name typed, and is sent with the dry run's
+ * `userId`: if the name came to name another account meanwhile, the core
+ * refuses it. A recent second factor is asked by the core (the shell's
+ * step-up); a core that does not hold the account names its home core, where
+ * the request goes once.
+ */
+function EraseAccount(props: { core: CoreRef; username: string; locked: boolean }) {
+  const { t } = useTranslation("users");
+  const { api, cores } = usePortal();
+  const [dialog, confirm] = useConfirm();
+  const [busy, setBusy] = useState(false);
+  const [checked, setChecked] = useState<CheckedErasure | null>(null);
+  const [erased, setErased] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ tone: "danger" | "warning"; text: ReactNode } | null>(null);
+
+  /** The call on `core`, or once on the home core it names when it is a listed core. */
+  async function send(core: CoreRef, body: Record<string, unknown>): Promise<{ core: CoreRef; answer: ErasureAnswer }> {
+    const init: RequestInit = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+    try {
+      return { core, answer: await api.adminOn<ErasureAnswer>(core, "admin/users/erase", init) };
+    } catch (err) {
+      const url = homeCoreUrlOf(err);
+      if (url == null) throw err;
+      const home = coreAt(cores, url);
+      if (home == null || home.id === core.id) throw new ApiError(0, "home-core-not-listed", t("erase.homeNotListed"));
+      return { core: home, answer: await api.adminOn<ErasureAnswer>(home, "admin/users/erase", init) };
+    }
+  }
+
+  function told(err: unknown): { tone: "danger" | "warning"; text: ReactNode } {
+    const why = erasureRefusal(err);
+    if (why?.kind === "guard") {
+      return {
+        tone: "warning",
+        text: (
+          <>
+            <p>{t(why.unavailable ? "erase.guardUnavailable" : "erase.guard", { guard: why.guard ?? why.id ?? "?" })}</p>
+            <p className="text-sm">{why.message}</p>
+            <p className="text-sm">{t(why.id === "last-owner" ? "erase.lift.lastOwner" : why.unavailable ? "erase.lift.retry" : "erase.lift.other")}</p>
+          </>
+        ),
+      };
+    }
+    if (why != null) return { tone: "danger", text: t(`erase.refused.${why.kind}`) };
+    if (err instanceof ApiError && err.id === "home-core-not-listed") return { tone: "danger", text: err.message };
+    if (err instanceof ApiError && err.status === 403 && err.id?.startsWith("admin-lockdown")) return { tone: "danger", text: t("readOnly") };
+    if (err instanceof ApiError && err.notHere) return { tone: "danger", text: t("erase.notHere") };
+    return { tone: "danger", text: refusal(err, t) };
+  }
+
+  async function check() {
+    setBusy(true);
+    setNotice(null);
+    setChecked(null);
+    try {
+      const { core, answer } = await send(props.core, { username: props.username, dryRun: true });
+      const e = answer?.erasure;
+      if (typeof e?.userId !== "string" || e.userId === "" || e.dryRun !== true) throw new ApiError(0, "invalid-answer", t("erase.badAnswer"));
+      setChecked({ core, userId: e.userId, username: typeof e.username === "string" && e.username !== "" ? e.username : props.username, roleGrants: Array.isArray(e.roleGrants) ? e.roleGrants : [] });
+    } catch (err) {
+      setNotice(told(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function erase() {
+    if (checked == null) return;
+    const ok = await confirm({
+      title: t("erase.confirmTitle", { username: checked.username }),
+      message: t("erase.confirmMessage", { username: checked.username, userId: checked.userId, core: checked.core.id }),
+      confirmLabel: t("erase.submit"),
+      tone: "danger",
+      typeToConfirm: checked.username,
+    });
+    if (!ok) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      // The dry run's account id: the core refuses if the name now names another account.
+      const { answer } = await send(checked.core, { username: checked.username, userId: checked.userId });
+      if (answer?.erasure?.dryRun !== false) throw new ApiError(0, "invalid-answer", t("erase.badAnswer"));
+      setErased(answer.userDeletion?.username ?? checked.username);
+      setChecked(null);
+    } catch (err) {
+      // Whatever the refusal, the next erasure starts from a new dry run.
+      setChecked(null);
+      setNotice(told(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title={t("erase.title")}>
+      {dialog}
+      <p className="mb-2 text-muted">{t("erase.intro")}</p>
+      {notice != null && <Notice tone={notice.tone}>{notice.text}</Notice>}
+      {erased != null ? (
+        <Notice tone="success">{t("erase.done", { username: erased })}</Notice>
+      ) : (
+        <>
+          {checked != null && (
+            <Notice tone="warning">
+              <p>{t("erase.checked", { username: checked.username, userId: checked.userId, core: checked.core.id })}</p>
+              {checked.roleGrants.length > 0 && (
+                <p className="text-sm">{t("erase.roles", { roles: checked.roleGrants.map((g) => `${g.role} @ ${g.scope}`).join(", ") })}</p>
+              )}
+            </Notice>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => void check()} disabled={props.locked || busy}>
+              {t("erase.check")}
+            </Button>
+            <Button variant="danger" onClick={() => void erase()} disabled={props.locked || busy || checked == null}>
+              {t("erase.submit")}
+            </Button>
+          </div>
+        </>
+      )}
     </Card>
   );
 }

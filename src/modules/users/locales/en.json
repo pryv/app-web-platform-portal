@@ -95,12 +95,39 @@
   },
   "registration": {
     "title": "Platform registration",
-    "intro": "Removes the account's platform-side fields (its unique fields such as the email, and its indexed fields). The account and its data stay on its core; a full erasure is done with the platform's admin key (DELETE /users/<username> on its core).",
+    "intro": "Removes the account's platform-side fields (its unique fields such as the email, and its indexed fields). The account and its data stay on its core; erasing the account for good is the \"Erase account\" act below (owners), or the admin key on its core.",
     "preview": "Preview the removal",
     "previewed": "Preview: the platform fields of {{username}} can be removed. Nothing was changed.",
     "submit": "Remove the platform registration",
     "confirmTitle": "Remove the platform registration of {{username}}?",
     "confirmMessage": "Its unique and indexed fields are removed from the platform. This cannot be undone from the portal.",
     "done": "The platform registration of {{username}} is removed."
+  },
+  "erase": {
+    "title": "Erase account",
+    "intro": "Erases the account for good, on its home core: its data, files, series, its own trail, its platform rows, its relationships with other accounts, then the erasure ledger entry. It cannot be undone. Check first: the check erases nothing and says which account the name names.",
+    "check": "Check the erasure",
+    "checked": "Checked on core {{core}}: the name {{username}} names the account {{userId}}. Nothing blocks its erasure.",
+    "roles": "Its administrator roles, revoked by the erasure: {{roles}}.",
+    "submit": "Erase the account",
+    "confirmTitle": "Erase the account {{username}} for good?",
+    "confirmMessage": "The account {{username}} (id {{userId}}) and everything it holds are erased on core {{core}}. This cannot be undone. If the name now names another account, nothing is erased.",
+    "done": "The account {{username}} is erased.",
+    "badAnswer": "The core's answer does not name the account: nothing more is sent.",
+    "homeNotListed": "This account's home core is not one of the cores you reach: the erasure is done there only.",
+    "notHere": "Refused on this core: your roles do not allow erasing accounts here (it needs the owner role on this core), or the account is not on this core.",
+    "guard": "Blocked by a deletion guard ({{guard}}):",
+    "guardUnavailable": "A deletion guard ({{guard}}) could not answer, so the erasure is refused:",
+    "lift": {
+      "lastOwner": "To lift it: grant the owner role to another account first, then check again.",
+      "retry": "Try the check again later.",
+      "other": "To lift it: settle what the guard names (for a controlled account, give it another way in), then check again."
+    },
+    "refused": {
+      "administrator-account": "This account holds an administrator role: only an administrator who can revoke roles (a platform owner) erases it. Revoke its roles first.",
+      "account-changed": "The name now names another account than the one checked: nothing was erased. Check again.",
+      "in-progress": "An erasure of this account is already running: it completes on its core.",
+      "switched-off": "Account deletion by an administrator is switched off on this core (user-account.delete does not list adminToken)."
+    }
   }
 }

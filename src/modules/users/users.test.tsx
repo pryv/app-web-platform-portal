@@ -1,9 +1,12 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { describe, expect, it } from "vitest";
+import { ApiError, type CoreRef } from "../../contract";
 import { MODULES } from "../../modules";
 import App from "../../shell/App";
 import { MockPortalApi, type MockScenario } from "../../shell/api/mock";
+import type { AdminSession } from "../../shell/api/types";
+import { homeCoreUrlOf, isUnknownExtId } from "./api";
 import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
 import { SERVER_PERMISSIONS } from "../../shell/serverNames";
 import { ShellProvider } from "../../shell/ShellProvider";
@@ -22,6 +25,44 @@ function renderShell(path: string, scenario: Partial<MockScenario> = {}) {
   render(
     <MemoryRouter initialEntries={[path]}>
       <LocationProbe />
+      <ShellProvider api={api} apiRoot="https://reg.mock.test/" local={DEFAULT_LOCAL_SETTINGS} modules={MODULES}>
+        <App modules={MODULES} />
+      </ShellProvider>
+    </MemoryRouter>,
+  );
+  return api;
+}
+
+/** The mock API recording the bodies of the admin calls, with refusals a test adds. */
+class Recording extends MockPortalApi {
+  readonly bodies: unknown[] = [];
+  readonly refusals: ApiError[] = [];
+  refuse: (path: string, body: Record<string, unknown> | null) => ApiError | null = () => null;
+  /** The account named by the checked id is no longer the one the name names. */
+  renameAccount: { from: string; to: string } | null = null;
+  override async adminCall<T>(session: AdminSession, core: CoreRef, path: string, init?: RequestInit): Promise<T> {
+    const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : null;
+    if (body != null) this.bodies.push(body);
+    const refusal = this.refuse(path, body);
+    if (refusal != null) {
+      this.calls.push(`admin ${core.id} ${path}`);
+      throw refusal;
+    }
+    if (path === "admin/users/erase" && this.renameAccount != null && body?.userId === this.renameAccount.from) {
+      this.calls.push(`admin ${core.id} ${path}`);
+      throw new ApiError(400, "invalid-operation", "The name now resolves to another account than the one given by `userId`.", { id: "account-changed" });
+    }
+    return await super.adminCall<T>(session, core, path, init);
+  }
+}
+
+/** An owner holding `users:erase` (a permission of a core release after the snapshot). */
+function renderErase(path: string, refuse?: (path: string, body: Record<string, unknown> | null) => ApiError | null) {
+  const all = [...SERVER_PERMISSIONS, "users:erase"];
+  const api = new Recording({ mfa: [], permissions: { owner: { "core-a": all, "core-b": all } } });
+  if (refuse != null) api.refuse = refuse;
+  render(
+    <MemoryRouter initialEntries={[path]}>
       <ShellProvider api={api} apiRoot="https://reg.mock.test/" local={DEFAULT_LOCAL_SETTINGS} modules={MODULES}>
         <App modules={MODULES} />
       </ShellProvider>
@@ -182,6 +223,100 @@ describe("[USRS] accounts module", () => {
     expect(await screen.findByText(/This is not an account name/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Reset the second factor" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Platform registration" })).toBeNull();
+  });
+
+  it("[USRS14] erase: a dry run names the account, then a typed confirmation and a recent second factor; the dry run's id goes with the erasure", async () => {
+    const api = renderErase("/users/account#core=core-a&username=bobby");
+    await signIn();
+    const box = await screen.findByRole("region", { name: "Erase account" });
+    const erase = within(box).getByRole("button", { name: "Erase the account" }) as HTMLButtonElement;
+    expect(erase.disabled).toBe(true);
+    fireEvent.click(within(box).getByRole("button", { name: "Check the erasure" }));
+    expect(await within(box).findByText("Checked on core core-a: the name bobby names the account id-bobby. Nothing blocks its erasure.")).toBeTruthy();
+    expect(api.bodies.at(-1)).toEqual({ username: "bobby", dryRun: true });
+    api.expireStepUp({ sessionsOnly: true });
+    fireEvent.click(erase);
+    const dialog = await screen.findByRole("dialog", { name: "Erase the account bobby for good?" });
+    const confirm = within(dialog).getByRole("button", { name: "Erase the account" }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Type bobby to confirm"), { target: { value: "bobb" } });
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Type bobby to confirm"), { target: { value: "bobby" } });
+    fireEvent.click(confirm);
+    expect(await within(box).findByText("The account bobby is erased.")).toBeTruthy();
+    expect(api.bodies.at(-1)).toEqual({ username: "bobby", userId: "id-bobby" });
+    expect(api.calls).toContain("stepUpAdminSession");
+    expect(api.calls.filter((c) => c === "admin core-a admin/users/erase")).toHaveLength(3);
+  });
+
+  it("[USRS15] erase: hidden without users:erase; a cancelled step-up erases nothing", async () => {
+    renderShell("/users/account#core=core-a&username=bobby");
+    await signIn();
+    await screen.findByRole("region", { name: "Platform registration" });
+    expect(screen.queryByRole("region", { name: "Erase account" })).toBeNull();
+    cleanup();
+    const api = renderErase("/users/account#core=core-a&username=bobby");
+    await signIn();
+    const box = await screen.findByRole("region", { name: "Erase account" });
+    api.expireStepUp();
+    fireEvent.click(within(box).getByRole("button", { name: "Check the erasure" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Confirm your sign-in" })).getByRole("button", { name: "Cancel" }));
+    expect(await within(box).findByText("This act needs you to confirm your sign-in.")).toBeTruthy();
+    expect((within(box).getByRole("button", { name: "Erase the account" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("[USRS16] erase: an account of another core is checked and erased on its home core, which the core names", async () => {
+    const api = renderErase("/users/account#core=core-a&username=carol");
+    await signIn();
+    const box = await screen.findByRole("region", { name: "Erase account" });
+    fireEvent.click(within(box).getByRole("button", { name: "Check the erasure" }));
+    expect(await within(box).findByText(/Checked on core core-b: the name carol names the account id-carol/)).toBeTruthy();
+    fireEvent.click(within(box).getByRole("button", { name: "Erase the account" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Type carol to confirm"), { target: { value: "carol" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Erase the account" }));
+    expect(await within(box).findByText("The account carol is erased.")).toBeTruthy();
+    // The erasure itself goes straight to the core the check found.
+    expect(api.calls.filter((c) => c.endsWith("admin/users/erase"))).toEqual([
+      "admin core-a admin/users/erase",
+      "admin core-b admin/users/erase",
+      "admin core-b admin/users/erase",
+    ]);
+  });
+
+  it("[USRS17] erase refusals: a guard says what blocks and how to lift it; switched off; the name naming another account since the check", async () => {
+    const api = renderErase("/users/account#core=core-a&username=bobby", (path, body) =>
+      path === "admin/users/erase" && body?.dryRun === true && api.refusals.length > 0 ? (api.refusals.shift() ?? null) : null,
+    );
+    api.refusals.push(new ApiError(400, "invalid-operation", "This account is the last owner of the platform.", { id: "last-owner", guard: "admin-last-owner" }));
+    api.refusals.push(new ApiError(403, "forbidden", "switched off", { setting: "user-account.delete" }));
+    await signIn();
+    const box = await screen.findByRole("region", { name: "Erase account" });
+    const check = within(box).getByRole("button", { name: "Check the erasure" });
+    fireEvent.click(check);
+    expect(await within(box).findByText("Blocked by a deletion guard (admin-last-owner):")).toBeTruthy();
+    expect(within(box).getByText(/grant the owner role to another account first/)).toBeTruthy();
+    fireEvent.click(check);
+    expect(await within(box).findByText(/switched off on this core \(user-account.delete/)).toBeTruthy();
+    expect((within(box).getByRole("button", { name: "Erase the account" }) as HTMLButtonElement).disabled).toBe(true);
+    // Checked, then the name comes to name another account: the core refuses the erasure with the checked id.
+    fireEvent.click(check);
+    await within(box).findByText(/names the account id-bobby/);
+    api.renameAccount = { from: "id-bobby", to: "id-bobby-2" };
+    fireEvent.click(within(box).getByRole("button", { name: "Erase the account" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Type bobby to confirm"), { target: { value: "bobby" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Erase the account" }));
+    expect(await within(box).findByText(/now names another account than the one checked: nothing was erased/)).toBeTruthy();
+    expect((within(box).getByRole("button", { name: "Erase the account" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("[USRS18] the external-id and home-core refusals of a newer core are read from their data", () => {
+    expect(isUnknownExtId(new ApiError(404, "unknown-resource", "Unknown resource", { id: "unknown-external-id" }))).toBe(true);
+    expect(isUnknownExtId(new ApiError(404, "unknown-resource", "Unknown external id"))).toBe(true);
+    expect(isUnknownExtId(new ApiError(404, "unknown-resource", "Unknown resource"))).toBe(false);
+    expect(homeCoreUrlOf(new ApiError(400, "invalid-operation", "x", { homeCoreUrl: "https://core-b.mock.test/" }))).toBe("https://core-b.mock.test/");
+    expect(homeCoreUrlOf(new ApiError(400, "invalid-parameters-format", "x", { homeCoreUrl: "https://core-b.mock.test/" }))).toBeNull();
   });
 
   it("[USRS12] external id release: a core whose admin gate refuses is said to need a local grant, not 'not held'", async () => {
