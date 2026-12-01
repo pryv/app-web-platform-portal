@@ -146,7 +146,8 @@ describe("[ROLE] administrators module", () => {
     fireEvent.change(within(form).getByLabelText("Username"), { target: { value: "acme" } });
     fireEvent.click(within(form).getByRole("button", { name: "Grant" }));
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Grant" }));
-    expect(await screen.findByText(/This account has a delegate \(or a pending delegation request\): it gets no administrator role/)).toBeTruthy();
+    // The page's own wording (the core's message says less): how to lift it, and that nothing was granted.
+    expect(await screen.findByText(/from a sign-in of its own\. Nothing was granted\./)).toBeTruthy();
     expect(api.calls).toContain("admin core-a admin/roles/id-acme");
     expect(screen.queryByText(/acme holds/)).toBeNull();
   });
