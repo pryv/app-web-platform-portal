@@ -48,12 +48,59 @@
   developer space only, optional and additive; the contract version is unchanged).
 - Mock API: the default scenario's `developer` is a delegate of the group account `acme`; delegate tokens act as
   the controlled account on its endpoint only, with the core's `access-info` shape; the account's delegates route.
+- Setup: the first administrator's account can be created from the portal. With registration closed while setup
+  is pending (the default), the step's sign-in offers to create the account with the setup session
+  (`POST <root>users`, `Authorization: SetupSession`), then signs it in; the token in the registration answer is
+  never read.
+- Accounts: an "Erase account" card for holders of `users:erase` (`POST /system/admin/users/erase`, a core
+  release after the snapshot): a dry run names the account (canonical name and id), the erasure needs that name
+  typed and carries the dry run's `userId`; step-up through the shell, home core named by the core asked once,
+  deletion guard objections said with how to lift them, administrator deletions switched off said as such.
+- Apps review: the client list sends the `level`, `region` and `owner` filters to the core and shows its `total`;
+  an older core refusing them is filtered in the browser as before. A metadata-document client is listed, opened
+  and suspended by its row key, its document URL shown as text (a link only for `http(s)`, `noopener
+  noreferrer`). A publisher's page lists its apps through the `owner` filter, each with a confirmed suspend.
+- Apps review: the registration policy line links to the configuration's Apps section for an administrator who
+  may read it.
+- Server snapshot: `methodStepUp`, the methods that ask for a recent second factor themselves; the contract test
+  takes it from there instead of a hand list.
+
+### Changed
+
+- Apps review: approve, withdraw, resume, submission reject and publisher decisions are sent to the home core of
+  the account they are about (a core answering 421 `not-home-core` with `data.check: review-conflict` is never
+  asked again for it); 403 `review-conflict-of-interest` says why (own account, delegate of the owner, unverified
+  delegate); 503 `review-conflict-unavailable` is a retryable error, never a pass. Suspend stays on the current
+  core.
+- Administrators: a role grant is written by the core that answered the account lookup (the account's home
+  core); a 404 there says the account is not on that core.
+- Configuration: a write always carries the revision read (`ifRev`); the retry without it for an older core is
+  gone. A key the core marks `sensitive` is never shown (table, summary, form).
+- Invitation tokens: while new tokens are shown, a portal link asks first (as closing the tab already did).
+- Accounts: the external-id release reads the 404's `data.id` (`unknown-external-id`) and moves on past a core
+  answering 400 with `data.homeCoreUrl`, keeping the older answers' handling.
+- Wording: acting for another publisher account, the texts name that account instead of "you" / "your".
+
+### Fixed
+
+- The icon link no longer 404s after a route change (it was resolved against the new address).
+- Claim page: the "sign in with your second factor" refusal no longer stays after signing in again with it.
+- App team: an ended membership leaves the list at once (the core removes it a moment after the revoke).
+- Apps review: control and direction characters in a client's fields (redirect URIs, names, the registration
+  list, a submission's diff) are shown as `<U+...>`, so a reordered URL cannot pass for another host; the
+  registration list says that an approval covers the review digest fields only.
+- Audit: the hint about searched names no longer says the core redacts them only "from its next release".
 
 ### Known limits
 
 - A group account's team members (a membership access) still cannot act for it from the portal: the core refuses
   them the developer API (403), and they draft with the events API on the group's account.
 - The header choice is a plain list (no search past a few dozen accounts).
+- A core release that lists a metadata-document client by its URL (before the list answered `metadataUrl`):
+  such a client still cannot be opened from the portal there.
+- The erase card, the review acts' home-core routing and the list filters follow core releases that are not on
+  the core's default branch yet: until then a core answers as before (the card is not offered without
+  `users:erase`, the acts are decided by the current core, the filters run in the browser).
 
 ## 0.3.0 - 2026-11-30
 

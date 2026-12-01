@@ -362,11 +362,13 @@ the portal to the ready platform.
 Capability and permission names are the server's, a fixed list that only grows. `src/shell/server-snapshot.json`
 holds a snapshot of the core's administration contract (the `/system` route table with each route's
 permission and accepted credentials, the permission, capability and role names, the step-up and
-platform-only permissions), written by `node scripts/server-snapshot.mjs <open-pryv.io checkout> [--ref <commit>]`
-from the core's sources (`--check` compares without writing). The tests refuse a module that requires a name
-outside it (it would be gated on every core), a call of the shell that is not a route of the core, and a mock
-admin route whose method, path or permission differs from the core's table (mock routes the core does not
-serve yet say `planned: true`). A core offers some capabilities only with a configuration (`certs`, `dns`,
+platform-only permissions, and the methods that ask for a recent second factor themselves), written by
+`node scripts/server-snapshot.mjs <open-pryv.io checkout> [--ref <commit>]` from the core's sources (`--check`
+compares without writing). The tests refuse a module that requires a name outside it (it would be gated on
+every core), a call of the shell that is not a route of the core, a mock admin route whose method, path or
+permission differs from the core's table (mock routes the core does not serve yet say `planned: true`, and a
+permission they need that the snapshot lacks is listed as planned in the test), and a mock route whose step-up
+differs from its method's. A core offers some capabilities only with a configuration (`certs`, `dns`,
 `mail`, `audit`, `delegation`).
 
 The portal refuses to start on a core whose portal settings `contract` it does not know (`SUPPORTED_CONTRACTS`
@@ -394,6 +396,7 @@ also carry the API's `meta`; the shell maps them in `src/shell/api/wire.ts`.
 | `POST <root>system/setup/session` | none, body `{ code }` (the setup code) | 201 `{ setupSession: { token, expiresAt } }`; 404 for an unknown code, 429 past the attempt limit |
 | `<root>system/setup/<path>` (`checks`, `finish`) | `Authorization: SetupSession <token>` | as the route defines |
 | `POST <root>system/setup/first-admin` | setup session, body `{ username, personalToken }` | `{ role: { userId, grants, updatedAt } }`: the signed-in account becomes the first owner |
+| `POST <root>users` | setup session, body `{ appId: "pryv-platform-portal", username, password, email, language: "en" }` | 201 `{ username, apiEndpoint }`: the first administrator's account created while registration is closed until the setup is finished (the setup session lets it through); the answer's `apiEndpoint` holds a token and is never read: the account then signs in. 409 for a taken name, 400 / 403 for a platform asking for more (extra fields, an invitation token, a proved email) |
 | `POST <home>system/admin/session/renew` | admin session, body `{ personalToken }` | `{ adminSession: { expiresAt, mfaAt } }`; the shell renews when less than 5 minutes are left and the administrator is active |
 | `POST <home>system/admin/session/step-up` | admin session, body `{ personalToken }` | the same, with a fresh `mfaAt`; 403 `forbidden` with data `{ stepUp: true }` when the sign-in behind the token is not recent enough |
 | `DELETE <home>system/admin/session` | admin session | 204 |
@@ -410,12 +413,19 @@ also carry the API's `meta`; the shell maps them in `src/shell/api/wire.ts`.
 | `GET <apiEndpoint>accesses` | personal token, or the delegate token | the account's accesses: the app team's members are the ones with `clientData.cmc.role: member`; `clientData.cmc.membership.approvedBy` is null when the owner approved, `{ delegate: { username, hostSlug? }, relId }` when a delegate did |
 | `GET <apiEndpoint>delegations/delegates` | personal token, or the delegate token | `{ delegates: [{ relId, delegate: { username, hostSlug }, status, ... }] }`: names the delegate behind a `delegate:<relId>` submission; any refusal: "a delegate" |
 | `GET <core>system/admin/oauth/clients/<clientId>/submission`, `POST .../submission/approve` `{ digest, reason? }`, `POST .../submission/reject` `{ digest, reason }` | admin session with `oauthClients:read` / `oauthClients:review` | served by the owner's home core only; another core answers 421 `not-home-core` without naming it, so the page asks the cores it reaches (the one that answered before for that client first, remembered in memory for the life of the page, never stored). **A core that is not the home core records each such read as a refused read in its platform trail**: a `not-home-core` refusal of a submission read there is the portal looking for the owner's core, not a probe |
+| `GET <core>system/admin/oauth/clients?queue=&origin=&status=&level=&region=&owner=&limit=&skip=` | admin session with `oauthClients:read` | `{ clients: [{ clientId, kind, origin, metadataUrl?, owner?, name, status, regions?, pending?, validation, digest, reviewStands, inQueue }], total }`: the core filters (after its region rule), pages and counts. A metadata-document client's `clientId` is its row key `url~<digest>` (the address every `clients/<clientId>` route takes) and `metadataUrl` its URL, shown as text (a link only for `http(s)`, `rel="noopener noreferrer"`). A core release without `level`, `region` and `owner` answers 400 `invalid-parameters-format` with `data.parameters` naming them: the page remembers that core for its lifetime and filters there itself (up to 10 000 rows, no `total`) |
+| `POST <core>system/admin/oauth/clients/<clientId>/{approve,unvalidate,resume}`, `POST .../submission/{approve,reject}`, `PUT <core>system/admin/oauth/publishers/<userId>` | admin session with `oauthClients:review` / `publishers:review` | decided on the home core of the account the act is about only (its delegation records are there): any other core answers 421 `not-home-core` with `data.check: "review-conflict"`, having written nothing, and the page sends the act through the same home-core search as a submission (a publisher by its account id), never again to a core that answered 421. 403 `review-conflict-of-interest` with `data.reason` `own-account`, `delegate-of-owner` or `delegation-unverified`: shown as such, nothing done. 503 `review-conflict-unavailable` (the home core cannot check now): a retryable error that ends the search, never a pass. `suspend` is decided by any core |
+| `GET <core>system/admin/roles/by-username/<username>`, then `PUT <home core>system/admin/roles/<userId>` | admin session with `roles:read` / `roles:grant` | the account's id is read on its home core (another core answers 400 `invalid-operation` with `data.homeCoreUrl`, asked once more there), and the grant is sent to that same core: a core writes grants for its own accounts only (404 elsewhere, shown as "not on that core") |
+| `POST <core>system/admin/users/erase` `{ username, userId?, dryRun? }` | admin session with `users:erase` (owners) | the account's home core only (elsewhere 400 `invalid-operation` with `data.homeCoreUrl`: asked once there). A dry run first answers `{ erasure: { userId, username, dryRun: true, roleGrants } }`; the erasure needs the canonical name typed and is sent with that `userId` (`data.id: account-changed` when the name names another account now). Refusals: 403 `{ stepUp: true }` on every call (the shell's step-up), 400 with a deletion guard's `data` (`id`, `guard`, `unavailable`), `data.id: administrator-account`, an erasure already running (`data.userId`), 403 `data.setting: user-account.delete` (administrator deletions switched off). Planned: the route and `users:erase` are not in the snapshot yet |
+| `POST <core>system/admin/ext-id/release` | admin session with `extId:release` | a core that does not hold the id answers 400 `invalid-operation` with `data.homeCoreUrl` (an older release: a redirect, reported as `redirected`): the next listed core is asked. 404 with `data.id: unknown-external-id` (an older release: the message `Unknown external id`) is the platform-wide "no account holds it" |
 
 Errors are Pryv errors `{ error: { id, message, data? } }`. Every refusal of the admin gate (unknown route,
 missing permission, unknown or ended session, origin not allowed) is a 404 `unknown-resource`. A permission
 that needs a recent second factor (`roles:grant`, `claimCodes:mint`, `users:delete`) is refused with 403
 `forbidden` and data `{ stepUp: true }` (`ApiError.stepUpRequired`) until a step-up; the shell handles it
-(see [For operators](#for-operators), "Step-up").
+(see [For operators](#for-operators), "Step-up"). Some methods ask for it themselves (the snapshot's
+`methodStepUp`: DNS records, observability, a sensitive or step-up configuration key, account erasure), with
+the same answer and the same handling.
 
 ## Extension points
 
