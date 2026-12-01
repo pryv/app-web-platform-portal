@@ -1,4 +1,5 @@
 import type { CoreRef, DeniedPermission, DeveloperPolicy, LocalPolicyView, PortalContext, SetupState, SpaceId } from "../../contract";
+import type { ActingCredentials, ControlledAccount } from "../acting";
 
 /** The server contract versions this build understands (`contract` of `GET /system/portal/settings`). */
 export const SUPPORTED_CONTRACTS: readonly number[] = [1];
@@ -154,7 +155,23 @@ export interface PortalApi {
   setupFirstAdmin<T>(setup: SetupSession, account: AccountSession): Promise<T>;
   adminCall<T>(session: AdminSession, core: CoreRef, path: string, init?: RequestInit): Promise<T>;
   accountCall<T>(account: AccountSession, path: string, init?: RequestInit): Promise<T>;
+  /**
+   * The accounts the signed-in account controls as an active delegate
+   * (`GET <apiEndpoint>delegations/controlled`, personal token). `[]` when the
+   * core answers 404 (delegation switched off, or a core without it).
+   */
+  listControlled(account: AccountSession): Promise<ControlledAccount[]>;
+  /**
+   * A delegate token on a controlled account (`POST <apiEndpoint>delegations/
+   * controlled/<username>/token`, personal token): `{ token, apiEndpoint }`, the
+   * endpoint stripped of its user-info and refused (`foreign-endpoint`) unless
+   * it is a host of the platform. 404 `delegation-not-found`, 410
+   * `delegation-not-active`, 503 `delegation-delivery-failed` as the core answers.
+   */
+  delegateToken(account: AccountSession, username: string): Promise<ActingCredentials>;
 }
+
+export type { ActingCredentials, ControlledAccount };
 
 /** Defined with the module contract, so modules can test a refusal (`stepUpRequired`, `notHere`, `status`). */
 export { ApiError } from "../../contract/errors";

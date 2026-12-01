@@ -154,7 +154,18 @@ export interface ModuleApi {
   admin<T = unknown>(path: string, init?: RequestInit): Promise<T>;
   /** Admin call on a given core (fan-out modules): one of `cores`, called at its listed URL, else refused. Same step-up handling. */
   adminOn<T = unknown>(core: CoreRef, path: string, init?: RequestInit): Promise<T>;
-  /** Call on the signed-in account's API: `path` is relative to its API endpoint, for example `access-info`. */
+  /**
+   * Call on an account's API: `path` is relative to its API endpoint, for
+   * example `access-info`. In the admin space and the setup steps it is the
+   * signed-in account. In the developer space it is the publisher account
+   * picked in the header (`usePortal().publisher`): the signed-in account
+   * itself, or an account it acts for as a delegate. While acting, the shell
+   * sends the developer paths only (`oauth-apps`, `oauth-publisher`, `events`,
+   * `streams`, `accesses`, `access-info`, `delegations/delegates`) and refuses
+   * any other before a request (`ApiError` status 0, id `acting-path-refused`).
+   * A call from a page that was left when the publisher changed is refused
+   * (id `publisher-changed`).
+   */
   account<T = unknown>(path: string, init?: RequestInit): Promise<T>;
   /**
    * Setup steps: call on the platform's API root with the setup session
@@ -209,5 +220,22 @@ export interface PortalModuleContext {
   setup: SetupSessionState | null;
   /** The platform's app-registration policy, or null when the core does not publish one (treat as `curated`). */
   developer: DeveloperPolicy | null;
+  /** Developer space: the account `api.account()` calls go to. Absent or null elsewhere. */
+  publisher?: PublisherContext | null;
   api: ModuleApi;
+}
+
+/** The publisher account of the developer space. */
+export interface PublisherContext {
+  /** The account the developer calls go to. */
+  username: string;
+  /** Null: the signed-in account itself. Else the signed-in account acts for `username` as its delegate. */
+  acting: {
+    /** The signed-in account (the delegate). */
+    delegateUsername: string;
+    /** The delegation relationship: the core records the delegate's acts as `delegate:<relId>`. */
+    relId: string;
+  } | null;
+  /** The signed-in account may act for other publisher accounts (the header offers a choice). */
+  canSwitch: boolean;
 }

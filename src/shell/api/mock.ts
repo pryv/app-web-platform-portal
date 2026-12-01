@@ -5,6 +5,8 @@ import {
   ApiError,
   defaultPortalSettings,
   type AccountSession,
+  type ActingCredentials,
+  type ControlledAccount,
   type AdminSession,
   type AdminSessionInfo,
   type CorePortalSettings,
@@ -26,7 +28,15 @@ import {
  *
  * Accounts: `owner` (every permission, second factor on), `support` (reads
  * users; without `cores:read` it works on its home core only), `developer`
- * (no admin role). The home core of every account is the first core.
+ * (no admin role; a delegate of the group account `acme`). The home core of
+ * every account is the first core.
+ *
+ * Delegation: `listControlled` and `delegateToken` answer as the core does
+ * after the HTTP client's mapping; a delegate token is the same for every
+ * call while it lives (as the core's session), acts as the controlled
+ * account on its endpoint only, and its `access-info` carries the
+ * `delegation` object. The developer modules' mock state is one per mock
+ * API, whatever the account (it does not tell the accounts' data apart).
  *
  * Module routes come from each module's `src/modules/<id>/mock.ts` (found
  * here by `import.meta.glob`); the shell's own routes are below.
@@ -56,6 +66,16 @@ export interface MockScenario {
   claimCodes: Record<string, { role: string; scope: string }>;
   /** The setup code while setup is pending. */
   setupCode: string;
+  /** Accounts each account controls as a delegate, by the delegate's username (`active` or `stale`). */
+  delegations: Record<string, MockDelegation[]>;
+}
+
+export interface MockDelegation {
+  relId: string;
+  /** The controlled account. */
+  username: string;
+  hostSlug: string;
+  status: "active" | "stale";
 }
 
 export const MOCK_MFA_CODE = "000000";
@@ -99,8 +119,13 @@ export function defaultScenario(): MockScenario {
     localPolicy: null,
     claimCodes: { [MOCK_CLAIM_CODE]: { role: "viewer", scope: "platform" } },
     setupCode: MOCK_SETUP_CODE,
+    // `developer` is a delegate of the group account `acme`: the developer space can act for it.
+    delegations: { developer: [{ relId: MOCK_DELEGATION_REL_ID, username: "acme", hostSlug: "mock-test", status: "active" }] },
   };
 }
+
+/** The relationship of the default scenario's delegation (`developer` acts for `acme`). */
+export const MOCK_DELEGATION_REL_ID = "rel-developer-acme";
 
 /** Every module mock of the build, by module id (the folder name). */
 function moduleMocks(): Array<[string, ModuleMock]> {
@@ -142,6 +167,8 @@ export class MockPortalApi implements PortalApi {
   /** Personal tokens: when their sign-in happened, and whether it proved the second factor. */
   private signIns = new Map<string, { at: number; mfa: boolean }>();
   private setupTokens = new Set<string>();
+  /** Delegate tokens: who holds them, on which account. */
+  private actingTokens = new Map<string, { delegate: string; controlled: string; relId: string; hostSlug: string }>();
   private moduleState = new Map<string, Record<string, unknown>>();
   private counter = 0;
   private readonly now: () => number;
@@ -206,6 +233,41 @@ export class MockPortalApi implements PortalApi {
   async logout(account: AccountSession): Promise<void> {
     this.calls.push("logout");
     this.signIns.delete(account.token);
+    // As the core: a delegate token is a session, ended for every client that holds it.
+    this.actingTokens.delete(account.token);
+  }
+
+  async listControlled(account: AccountSession): Promise<ControlledAccount[]> {
+    this.calls.push("listControlled");
+    if (!this.signIns.has(account.token)) throw new ApiError(403, "invalid-access-token", "mock: unknown token");
+    return (this.scenario.delegations[account.username] ?? [])
+      .filter((d) => d.status === "active")
+      .map((d) => ({ relId: d.relId, username: d.username, hostSlug: d.hostSlug }));
+  }
+
+  async delegateToken(account: AccountSession, username: string): Promise<ActingCredentials> {
+    this.calls.push(`delegateToken ${username}`);
+    if (!this.signIns.has(account.token)) throw new ApiError(403, "invalid-access-token", "mock: unknown token");
+    const row = (this.scenario.delegations[account.username] ?? []).find((d) => d.username.toLowerCase() === username.toLowerCase());
+    if (row == null) throw new ApiError(404, "delegation-not-found", `No delegation relationship with "${username}"`);
+    if (row.status !== "active") throw new ApiError(410, "delegation-not-active", "This delegation relationship is not active");
+    let token = [...this.actingTokens].find(([, a]) => a.relId === row.relId)?.[0];
+    if (token == null) {
+      token = this.nextToken("delegate");
+      this.actingTokens.set(token, { delegate: account.username, controlled: row.username, relId: row.relId, hostSlug: row.hostSlug });
+    }
+    return { apiEndpoint: `https://${row.username}.mock.test/`, token };
+  }
+
+  /** For tests: the controlled account's owner ends the delegation (its token stops working, a new one is refused). */
+  endDelegation(delegate: string, controlled: string): void {
+    for (const d of this.scenario.delegations[delegate] ?? []) if (d.username === controlled) d.status = "stale";
+    for (const [token, a] of this.actingTokens) if (a.delegate === delegate && a.controlled === controlled) this.actingTokens.delete(token);
+  }
+
+  /** For tests: every delegate token's session ends (another client logged it out); `delegateToken` issues a new one. */
+  expireActingTokens(): void {
+    this.actingTokens.clear();
   }
 
   async openAdminSession(account: AccountSession): Promise<AdminSession> {
@@ -362,13 +424,29 @@ export class MockPortalApi implements PortalApi {
 
   async accountCall<T>(account: AccountSession, path: string, init?: RequestInit): Promise<T> {
     this.calls.push(`account ${path}`);
-    if (!this.signIns.has(account.token)) throw new ApiError(403, "invalid-access-token", "mock: unknown token");
+    const acting = this.actingTokens.get(account.token);
+    // A delegate token acts as the controlled account, on that account's endpoint only.
+    if (acting != null ? account.apiEndpoint !== `https://${acting.controlled}.mock.test/` : !this.signIns.has(account.token)) {
+      throw new ApiError(403, "invalid-access-token", "mock: unknown token");
+    }
     const req = request(path, init);
     if (req.method === "GET" && req.path === "access-info") {
+      if (acting != null) {
+        // As the core answers it for a delegate token (it also answers the token itself).
+        return {
+          id: `mock-delegate-access-${acting.controlled}`,
+          token: account.token,
+          type: "personal",
+          name: `delegation:${acting.delegate}@${acting.hostSlug}`,
+          user: { username: acting.controlled },
+          delegation: { isDelegatedAccess: true, controlledUsername: acting.controlled, delegate: { username: acting.delegate, hostSlug: acting.hostSlug } },
+        } as T;
+      }
       // `id`: the access the module mocks record their writes under (`createdBy`, `modifiedBy`).
       return { id: "mock-portal-access", name: PORTAL_APP_NAME, type: "personal", user: { username: account.username } } as T;
     }
-    return (await this.moduleRoute("account", req, { username: account.username, core: null, permissions: [], stepUpFresh: false })) as T;
+    const username = acting?.controlled ?? account.username;
+    return (await this.moduleRoute("account", req, { username, core: null, permissions: [], stepUpFresh: false })) as T;
   }
 
   private async moduleRoute(

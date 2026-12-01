@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
-import { ApiError, FanOut, defineModule, useConfirm, useFanOut, usePortal, type PortalModule } from "../contract";
+import { ApiError, FanOut, defineModule, useConfirm, useFanOut, usePortal, type ModuleApi, type PortalModule } from "../contract";
 import { defineMock, type ModuleMock } from "../contract/mock";
 import { MODULES } from "../modules";
 import App from "./App";
@@ -352,5 +352,263 @@ describe("[FLOW] shell flows against the mock API", () => {
     expect(links).toEqual(expect.arrayContaining(["Identity of the platform", "Registration policy", "Mail", "Account policy", "Apps"]));
     const order = ["Identity of the platform", "Registration policy", "Mail", "Account policy", "Apps"].map((l) => links.indexOf(l));
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+});
+
+/** The mock API, recording where each account call went and with which token, the delegate tokens issued and the tokens logged out. */
+class ActingLedger extends MockPortalApi {
+  readonly accountCalls: Array<{ endpoint: string; token: string; path: string }> = [];
+  readonly delegateTokens: string[] = [];
+  readonly loggedOut: string[] = [];
+  readonly personal: string[] = [];
+  /** Make `access-info` of a delegate token name another delegate (a wrong or substituted answer). */
+  forgeAccessInfo = false;
+
+  override async login(username: string, password: string): Promise<LoginResult> {
+    const result = await super.login(username, password);
+    if (result.kind === "signed-in") this.personal.push(result.account.token);
+    return result;
+  }
+
+  override async logout(account: AccountSession): Promise<void> {
+    this.loggedOut.push(account.token);
+    await super.logout(account);
+  }
+
+  override async delegateToken(account: AccountSession, username: string) {
+    const creds = await super.delegateToken(account, username);
+    this.delegateTokens.push(creds.token);
+    return creds;
+  }
+
+  override async accountCall<T>(account: AccountSession, path: string, init?: RequestInit): Promise<T> {
+    this.accountCalls.push({ endpoint: account.apiEndpoint, token: account.token, path });
+    const answer = await super.accountCall<T>(account, path, init);
+    if (this.forgeAccessInfo && path === "access-info" && this.delegateTokens.includes(account.token)) {
+      const a = answer as { delegation: { delegate: { username: string } } };
+      return { ...a, delegation: { ...a.delegation, delegate: { username: "mallory" } } } as T;
+    }
+    return answer;
+  }
+}
+
+/** Every value of both storages, and the address. */
+function storedEverywhere(): string {
+  const out: string[] = [window.location.href];
+  for (const store of [sessionStorage, localStorage]) {
+    for (let i = 0; i < store.length; i++) {
+      const k = store.key(i) ?? "";
+      out.push(k, store.getItem(k) ?? "");
+    }
+  }
+  return out.join("\n");
+}
+
+/** The developer-space APIs the probe page was given, in order (to call one after its page was left). */
+const givenApis: ModuleApi[] = [];
+
+/** A developer-space page: who it acts for, a field typed in, a call of `access-info`, a call outside the developer paths. */
+function devProbe(): PortalModule {
+  function Probe() {
+    const { api, publisher, username } = usePortal();
+    const [typed, setTyped] = useState("");
+    const [out, setOut] = useState("");
+    if (givenApis.at(-1) !== api) givenApis.push(api);
+    const show = (p: Promise<unknown>) =>
+      p.then(
+        (r) => setOut(`as ${(r as { user?: { username?: string } }).user?.username ?? "?"}`),
+        (e: unknown) => setOut(`refused ${e instanceof ApiError ? e.id : String(e)}`),
+      );
+    return (
+      <>
+        <p data-testid="dev-publisher">{`${publisher?.username ?? ""}|${publisher?.acting?.delegateUsername ?? ""}|${username ?? ""}`}</p>
+        <label>
+          Draft
+          <input value={typed} onChange={(e) => setTyped(e.target.value)} />
+        </label>
+        <button type="button" onClick={() => show(api.account("access-info"))}>
+          Who
+        </button>
+        <button type="button" onClick={() => show(api.account("account", { method: "PUT", headers: { "content-type": "application/json" }, body: "{}" }))}>
+          Outside
+        </button>
+        <p data-testid="dev-out">{out}</p>
+      </>
+    );
+  }
+  return defineModule({ id: "x-devprobe", space: "developer", nav: [{ label: "Dev probe", path: "x-devprobe" }], routes: [{ path: "x-devprobe", element: <Probe /> }], requires: {} });
+}
+
+/** An admin-space page calling `access-info` on the account. */
+function adminProbe(): PortalModule {
+  function Probe() {
+    const { api } = usePortal();
+    const [out, setOut] = useState("");
+    return (
+      <>
+        <button type="button" onClick={() => api.account<{ user: { username: string } }>("access-info").then((r) => setOut(`admin as ${r.user.username}`))}>
+          Who here
+        </button>
+        <p data-testid="admin-out">{out}</p>
+      </>
+    );
+  }
+  return defineModule({ id: "x-admprobe", space: "admin", nav: [{ label: "Admin probe", path: "x-admprobe" }], routes: [{ path: "x-admprobe", element: <Probe /> }], requires: {} });
+}
+
+/** `owner` is a delegate of `acme` (a fresh scenario each time: the mock changes it). */
+const acmeForOwner = (): Partial<MockScenario> => ({
+  mfa: [],
+  delegations: { owner: [{ relId: "rel-owner-acme", username: "acme", hostSlug: "mock-test", status: "active" }] },
+});
+
+async function actFor(username: string) {
+  fireEvent.change(await screen.findByTestId("publisher-switcher"), { target: { value: username } });
+  return await screen.findByTestId("acting-banner");
+}
+
+async function who(): Promise<string> {
+  fireEvent.click(await screen.findByRole("button", { name: "Who" }));
+  await waitFor(() => expect(screen.getByTestId("dev-out").textContent).not.toBe(""));
+  return screen.getByTestId("dev-out").textContent ?? "";
+}
+
+describe("[ACTF] acting for a publisher account in the developer space", () => {
+  it("[ACTF1] picking the group: the banner, developer calls with the delegate token on the group's endpoint, admin calls on the signed-in account", async () => {
+    const api = new ActingLedger(acmeForOwner());
+    const modules = [devProbe(), adminProbe()];
+    renderShell({ path: "/developer/x-devprobe", modules, api });
+    await signIn("owner");
+    expect(await who()).toBe("as owner");
+    expect(screen.queryByTestId("acting-banner")).toBeNull();
+    const banner = await actFor("acme");
+    expect(banner.getAttribute("role")).toBe("status");
+    expect(banner.textContent).toContain("You are acting for acme as its delegate owner. What you do here is recorded on acme's account in your name.");
+    expect(screen.getByTestId("dev-publisher").textContent).toBe("acme|owner|owner");
+    expect(await who()).toBe("as acme");
+    const token = api.delegateTokens[0];
+    expect(api.accountCalls.at(-1)).toEqual({ endpoint: "https://acme.mock.test/", token, path: "access-info" });
+    // The token was checked with access-info before anything else was sent with it.
+    const withToken = api.accountCalls.filter((c) => c.token === token);
+    expect(withToken[0].path).toBe("access-info");
+    // Outside the developer paths: refused before any request.
+    const before = api.accountCalls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Outside" }));
+    await waitFor(() => expect(screen.getByTestId("dev-out").textContent).toBe("refused acting-path-refused"));
+    expect(api.accountCalls.length).toBe(before);
+    // The tab keeps the choice, never the token.
+    expect(JSON.parse(sessionStorage.getItem("platform-portal.publisher") ?? "null")).toEqual({ signedIn: "owner", acting: "acme" });
+    expect(storedEverywhere()).not.toContain(token);
+    expect(document.body.innerHTML).not.toContain(token);
+    // The admin space always calls the signed-in account, and shows no banner.
+    fireEvent.click(screen.getByRole("link", { name: "Administration" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue to the administration as owner" }));
+    fireEvent.click(within(await screen.findByRole("navigation", { name: "Administration" })).getByRole("link", { name: "Admin probe" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Who here" }));
+    await waitFor(() => expect(screen.getByTestId("admin-out").textContent).toBe("admin as owner"));
+    expect(api.accountCalls.at(-1)?.endpoint).toBe("https://owner.mock.test/");
+    expect(screen.queryByTestId("acting-banner")).toBeNull();
+  });
+
+  it("[ACTF2] a reload obtains the token again (only the choice was kept); sign-out drops it and logs out the personal token only", async () => {
+    const api = new ActingLedger(acmeForOwner());
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    await signIn("owner");
+    await actFor("acme");
+    expect(api.delegateTokens).toHaveLength(1);
+    // A new provider on the same storage: the page waits, the token is asked for again, the banner is back.
+    cleanup();
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    expect(await screen.findByTestId("acting-banner")).toBeTruthy();
+    expect(api.delegateTokens).toHaveLength(2);
+    expect(await who()).toBe("as acme");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await screen.findByLabelText("Username");
+    await waitFor(() => expect(api.loggedOut).toHaveLength(1));
+    expect(api.loggedOut).toEqual([api.personal[0]]);
+    for (const t of api.delegateTokens) expect(api.loggedOut).not.toContain(t);
+    expect(sessionStorage.getItem("platform-portal.publisher")).toBeNull();
+    expect(screen.queryByTestId("acting-banner")).toBeNull();
+  });
+
+  it("[ACTF3] an acting call the core no longer knows the token for: one new token, the call repeated once", async () => {
+    const api = new ActingLedger(acmeForOwner());
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    await signIn("owner");
+    await actFor("acme");
+    api.expireActingTokens();
+    expect(await who()).toBe("as acme");
+    expect(api.delegateTokens).toHaveLength(2);
+    expect(new Set(api.delegateTokens).size).toBe(2);
+    const fresh = api.delegateTokens[1];
+    expect(api.accountCalls.filter((c) => c.path === "access-info").map((c) => c.token).slice(-2)).toEqual([fresh, fresh]);
+    expect(storedEverywhere()).not.toContain(fresh);
+  });
+
+  it("[ACTF4] the delegation ended (410): acting ends with a notice, the pages act for the signed-in account again", async () => {
+    const api = new ActingLedger(acmeForOwner());
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    await signIn("owner");
+    await actFor("acme");
+    api.endDelegation("owner", "acme");
+    fireEvent.click(screen.getByRole("button", { name: "Who" }));
+    const notice = await screen.findByTestId("acting-notice");
+    expect(notice.textContent).toContain("Your delegation for acme ended: the pages act for your own account again.");
+    await waitFor(() => expect(screen.queryByTestId("acting-banner")).toBeNull());
+    expect(screen.queryByTestId("publisher-switcher")).toBeNull();
+    expect(sessionStorage.getItem("platform-portal.publisher")).toBeNull();
+    expect(await who()).toBe("as owner");
+    expect(api.loggedOut).toEqual([]);
+  });
+
+  it("[ACTF5] switching publisher remounts the page: what was typed for one account is gone, and a page left never calls again", async () => {
+    givenApis.length = 0;
+    const api = new ActingLedger(acmeForOwner());
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    await signIn("owner");
+    await actFor("acme");
+    fireEvent.change(await screen.findByLabelText("Draft"), { target: { value: "for acme only" } });
+    const acmeApi = givenApis.at(-1) as ModuleApi;
+    fireEvent.click(screen.getByRole("button", { name: "Back to my account" }));
+    await waitFor(() => expect(screen.queryByTestId("acting-banner")).toBeNull());
+    expect((screen.getByLabelText("Draft") as HTMLInputElement).value).toBe("");
+    expect(screen.getByTestId("dev-publisher").textContent).toBe("owner||owner");
+    // The api of the page left is refused, before any request (nothing goes to acme any more).
+    const before = api.accountCalls.length;
+    await expect(acmeApi.account("access-info")).rejects.toMatchObject({ status: 0, id: "publisher-changed" });
+    expect(api.accountCalls.length).toBe(before);
+    // And the other way: typed for the own account, gone once acting.
+    fireEvent.change(screen.getByLabelText("Draft"), { target: { value: "mine" } });
+    const ownApi = givenApis.at(-1) as ModuleApi;
+    await actFor("acme");
+    expect(((await screen.findByLabelText("Draft")) as HTMLInputElement).value).toBe("");
+    await expect(ownApi.account("access-info")).rejects.toMatchObject({ id: "publisher-changed" });
+  });
+
+  it("[ACTF6] a token whose access-info names another delegate is dropped: no banner, told, nothing else sent with it", async () => {
+    const api = new ActingLedger(acmeForOwner());
+    api.forgeAccessInfo = true;
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    await signIn("owner");
+    fireEvent.change(await screen.findByTestId("publisher-switcher"), { target: { value: "acme" } });
+    const notice = await screen.findByTestId("acting-notice");
+    expect(notice.textContent).toContain("acme could not be opened");
+    expect(screen.queryByTestId("acting-banner")).toBeNull();
+    const token = api.delegateTokens[0];
+    expect(api.accountCalls.filter((c) => c.token === token).map((c) => c.path)).toEqual(["access-info"]);
+    expect(notice.textContent).not.toContain(token);
+    expect(await who()).toBe("as owner");
+    expect(sessionStorage.getItem("platform-portal.publisher")).toBeNull();
+    expect(api.loggedOut).toEqual([]);
+  });
+
+  it("[ACTF7] an account that controls nothing (or a core without delegation) sees no switcher", async () => {
+    const api = new ActingLedger({ mfa: [], delegations: {} });
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    await signIn("owner");
+    expect(await who()).toBe("as owner");
+    expect(api.calls).toContain("listControlled");
+    expect(screen.queryByTestId("publisher-switcher")).toBeNull();
+    expect(screen.queryByTestId("acting-banner")).toBeNull();
   });
 });

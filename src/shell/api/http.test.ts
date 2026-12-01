@@ -473,3 +473,68 @@ describe("[HTTP] portal API over HTTP", () => {
     });
   });
 });
+
+describe("[HDLG] acting for a publisher account over HTTP", () => {
+  const LIST = `GET ${HOME}delegations/controlled`;
+  const TOKEN = `POST ${HOME}delegations/controlled/acme%20co/token`;
+  const DELEGATE_TOKEN = "dlg-tok-7f3a9";
+
+  it("[HDLG1] the accounts to act for: GET delegations/controlled with the personal token, active rows only; a 404 means none", async () => {
+    const rows = {
+      controlled: [
+        { relId: "r1", controlled: { username: "acme", hostSlug: "pryv-example" }, status: "active", origin: "attached", requestedAt: 1, activatedAt: 2 },
+        { relId: "r2", controlled: { username: "old", hostSlug: "pryv-example" }, status: "stale" },
+      ],
+      ...META,
+    };
+    const { impl, calls } = fakeFetch({ [LIST]: { body: rows } });
+    expect(await new HttpPortalApi(ROOT, impl).listControlled(ACCOUNT)).toEqual([{ relId: "r1", username: "acme", hostSlug: "pryv-example" }]);
+    expect(calls[0]).toMatchObject({ url: `${HOME}delegations/controlled`, method: "GET", credentials: "omit" });
+    expect(calls[0].headers.authorization).toBe("personal-1");
+    // Delegation switched off, or an older core: no switcher.
+    expect(await new HttpPortalApi(ROOT, fakeFetch({}).impl).listControlled(ACCOUNT)).toEqual([]);
+    const failing = fakeFetch({ [LIST]: { status: 500, body: { error: { id: "unexpected-error", message: "x" } } } });
+    await expect(new HttpPortalApi(ROOT, failing.impl).listControlled(ACCOUNT)).rejects.toMatchObject({ status: 500 });
+  });
+
+  it("[HDLG2] a delegate token: POST .../controlled/<username>/token; the endpoint's user-info dropped, the token from the token field only", async () => {
+    const { impl, calls } = fakeFetch({
+      [TOKEN]: { body: { token: DELEGATE_TOKEN, apiEndpoint: `https://${DELEGATE_TOKEN}@acme.pryv.example.com/`, ...META } },
+    });
+    const creds = await new HttpPortalApi(ROOT, impl).delegateToken(ACCOUNT, "acme co");
+    expect(creds).toEqual({ token: DELEGATE_TOKEN, apiEndpoint: "https://acme.pryv.example.com/" });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ method: "POST", credentials: "omit" });
+    expect(calls[0].headers.authorization).toBe("personal-1");
+    // An endpoint without user-info (the other shape a core may answer) is taken as it is.
+    const plain = fakeFetch({ [TOKEN]: { body: { token: DELEGATE_TOKEN, apiEndpoint: "https://acme.pryv.example.com" } } });
+    expect(await new HttpPortalApi(ROOT, plain.impl).delegateToken(ACCOUNT, "acme co")).toEqual({ token: DELEGATE_TOKEN, apiEndpoint: "https://acme.pryv.example.com/" });
+    // A token only in the endpoint is not a token.
+    const noToken = fakeFetch({ [TOKEN]: { body: { apiEndpoint: `https://${DELEGATE_TOKEN}@acme.pryv.example.com/` } } });
+    const err = await new HttpPortalApi(ROOT, noToken.impl).delegateToken(ACCOUNT, "acme co").catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 0, id: "invalid-answer" });
+    expect(JSON.stringify(err) + String((err as Error).message)).not.toContain(DELEGATE_TOKEN);
+  });
+
+  it("[HDLG3] a token answer naming an endpoint outside the platform is refused before any call to it; the error carries nothing of the answer", async () => {
+    const { impl, calls } = fakeFetch({
+      [TOKEN]: { body: { token: DELEGATE_TOKEN, apiEndpoint: `https://${DELEGATE_TOKEN}@acme.attacker.example/` } },
+    });
+    const err = await new HttpPortalApi(ROOT, impl).delegateToken(ACCOUNT, "acme co").catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "ApiError", status: 0, id: "foreign-endpoint" });
+    expect(`${(err as Error).message} ${JSON.stringify((err as ApiError).data)}`).not.toContain(DELEGATE_TOKEN);
+    expect(`${(err as Error).message}`).not.toContain("attacker");
+    expect(calls.map((c) => c.url)).toEqual([`${HOME}delegations/controlled/acme%20co/token`]);
+  });
+
+  it("[HDLG4] the core's refusals come back as they are: 404 not found, 410 not active, 503 delivery failed", async () => {
+    for (const [status, id] of [
+      [404, "delegation-not-found"],
+      [410, "delegation-not-active"],
+      [503, "delegation-delivery-failed"],
+    ] as const) {
+      const { impl } = fakeFetch({ [TOKEN]: { status, body: { error: { id, message: "refused" } } } });
+      await expect(new HttpPortalApi(ROOT, impl).delegateToken(ACCOUNT, "acme co")).rejects.toMatchObject({ status, id });
+    }
+  });
+});

@@ -17,6 +17,7 @@ export type {
   PortalContext,
   PortalModule,
   PortalModuleContext,
+  PublisherContext,
   SetupSessionState,
   SetupState,
   SpaceId,

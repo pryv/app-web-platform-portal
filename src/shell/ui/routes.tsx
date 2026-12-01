@@ -107,6 +107,10 @@ function GatedModule(props: { module: PortalModule; children: ReactNode }) {
   if (!gate.available) return <NotAvailable reason={gate.reason ?? "disabled"} />;
   const account = shell.session.status === "account" || shell.session.status === "admin" ? shell.session.account : null;
   const setupStep = module.requires.setup === "pending";
+  const developer = module.space === "developer";
+  // A publisher being opened: the page waits, so nothing is shown or sent for the account being left.
+  if (developer && shell.publisherPending) return <Loading />;
+  const publisher = developer ? shell.publisher : null;
   const value: PortalModuleContext = {
     space: module.space,
     username: account?.username ?? null,
@@ -116,8 +120,12 @@ function GatedModule(props: { module: PortalModule; children: ReactNode }) {
     readOnly: gate.readOnly,
     setup: setupStep ? shell.setup : null,
     developer: shell.boot.settings.developer ?? null,
-    api: shell.moduleApi,
+    publisher,
+    // Only developer pages may reach an account acted for; the admin space and setup always call the signed-in account.
+    api: developer ? shell.developerApi : shell.moduleApi,
   };
+  // Another publisher remounts the page: a secret shown once, a loaded draft or a form never crosses accounts.
+  const pageKey = developer ? `${account?.username ?? ""}|${publisher?.acting != null ? publisher.username : ""}` : module.space;
   return (
     <ModuleContext.Provider value={value}>
       {gate.bypassed && (
@@ -130,7 +138,7 @@ function GatedModule(props: { module: PortalModule; children: ReactNode }) {
           {t("gate.readOnly")}
         </p>
       )}
-      <ErrorBoundary>{props.children}</ErrorBoundary>
+      <ErrorBoundary key={pageKey}>{props.children}</ErrorBoundary>
     </ModuleContext.Provider>
   );
 }

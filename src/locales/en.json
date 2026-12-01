@@ -143,6 +143,24 @@
     "developerTitle": "Developers",
     "empty": "Nothing to show here with your current roles."
   },
+  "publisher": {
+    "switcher": {
+      "label": "Publisher",
+      "own": "{{username}} (my account)",
+      "opening": "Opening {{account}}...",
+      "refresh": "Refresh the list"
+    }
+  },
+  "acting": {
+    "banner": {
+      "text": "You are acting for <strong>{{account}}</strong> as its delegate <strong>{{delegate}}</strong>. What you do here is recorded on {{account}}'s account in your name.",
+      "back": "Back to my account"
+    },
+    "ended": "Your delegation for {{account}} ended: the pages act for your own account again.",
+    "failed": "{{account}} could not be opened: it is not an account you act for.",
+    "failedWhy": "{{account}} could not be opened: {{message}}",
+    "dismiss": "Dismiss"
+  },
   "notFound": {
     "title": "Page not found"
   },

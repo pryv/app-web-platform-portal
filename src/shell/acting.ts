@@ -1,0 +1,180 @@
+import { isPlatformUrl, withSlash } from "./platform";
+
+/**
+ * Acting for a publisher account as its delegate (developer space).
+ *
+ * The signed-in account may be a delegate of other accounts (a group account,
+ * for example). The core lists them (`GET <apiEndpoint>delegations/controlled`)
+ * and issues a token on one of them (`POST <apiEndpoint>delegations/controlled/
+ * <username>/token`) to the signed-in account's personal token. That token is
+ * owner-equivalent on the other account and shared with every other client of
+ * the same delegate, so the shell:
+ *
+ * - keeps it in memory only (never sessionStorage, localStorage, a URL, a log
+ *   line or an error message), and obtains it again after a reload;
+ * - sends it to a host of the platform only (the answer's endpoint is checked,
+ *   its user-info part dropped);
+ * - checks it with `access-info` before using it (a delegate token of the
+ *   account picked, issued to the signed-in account);
+ * - lets developer-space modules use it for the developer paths only;
+ * - never ends it (`auth/logout` would end the delegate's other clients too).
+ *
+ * Only the choice (which account, for which signed-in account) is kept in this
+ * tab's sessionStorage, so a reload stays on the same publisher.
+ */
+
+/** An account the signed-in account controls as an active delegate. */
+export interface ControlledAccount {
+  relId: string;
+  username: string;
+  hostSlug: string | null;
+}
+
+/** The token the core issued on a controlled account, after the endpoint check. */
+export interface ActingCredentials {
+  /** The controlled account's API endpoint: trailing slash, no user-info, on a host of the platform. */
+  apiEndpoint: string;
+  token: string;
+}
+
+/** The session the developer space acts with. In memory only. */
+export interface ActingSession extends ActingCredentials {
+  /** The controlled account. */
+  username: string;
+  /** The delegation relationship (what the core records as `delegate:<relId>`). */
+  relId: string;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => v != null && typeof v === "object" && !Array.isArray(v);
+const text = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
+
+/** The active rows of `delegations.listControlled` (`{ controlled: [{ relId, controlled: { username, hostSlug }, status }] }`). */
+export function parseControlled(raw: unknown): ControlledAccount[] {
+  const rows = isObject(raw) && Array.isArray(raw.controlled) ? raw.controlled : [];
+  const out: ControlledAccount[] = [];
+  for (const row of rows) {
+    if (!isObject(row) || row.status !== "active" || !isObject(row.controlled)) continue;
+    const relId = text(row.relId);
+    const username = text(row.controlled.username);
+    if (relId == null || username == null) continue;
+    out.push({ relId, username, hostSlug: text(row.controlled.hostSlug) });
+  }
+  return out;
+}
+
+/**
+ * The endpoint of a token answer, or null when it is not a host of the
+ * platform. Its user-info part (where an endpoint may carry a token) is
+ * dropped, as are a query and a fragment; a trailing slash is added.
+ */
+export function sanitizeEndpoint(raw: unknown, apiRoot: string): string | null {
+  if (typeof raw !== "string") return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  const clean = withSlash(url.origin + url.pathname);
+  return isPlatformUrl(clean, apiRoot) ? clean : null;
+}
+
+/**
+ * Whether `access-info` answered with this token describes a delegate token
+ * of the account picked (`controlled`), issued to the signed-in account:
+ * `type: personal` and `delegation: { isDelegatedAccess: true,
+ * controlledUsername, delegate: { username } }`. Usernames compare without case.
+ */
+export function verifyActing(info: unknown, expected: { controlled: string; signedIn: string }): boolean {
+  if (!isObject(info) || info.type !== "personal") return false;
+  const d = isObject(info.delegation) ? info.delegation : null;
+  if (d == null || d.isDelegatedAccess !== true) return false;
+  const same = (a: unknown, b: string) => typeof a === "string" && a.toLowerCase() === b.toLowerCase();
+  if (!same(d.controlledUsername, expected.controlled)) return false;
+  return isObject(d.delegate) && same(d.delegate.username, expected.signedIn);
+}
+
+type Method = "GET" | "POST" | "PUT" | "DELETE";
+
+/**
+ * What a developer-space module may call with the acting token: the paths of
+ * the developer API, the events and streams of the developer space, the
+ * accesses (to list the team), `access-info` and the account's delegates. A
+ * segment `*` stands for one id. Anything else is refused before any request.
+ */
+export const ACTING_PATHS: ReadonlyArray<{ path: string; methods: readonly Method[] }> = [
+  { path: "oauth-apps", methods: ["GET", "POST"] },
+  { path: "oauth-apps/*", methods: ["GET", "DELETE"] },
+  { path: "oauth-apps/*/submit", methods: ["POST"] },
+  { path: "oauth-apps/*/withdraw", methods: ["POST"] },
+  { path: "oauth-apps/*/rotate-secret", methods: ["POST"] },
+  { path: "oauth-apps/*/testers", methods: ["PUT"] },
+  { path: "oauth-publisher", methods: ["GET"] },
+  { path: "oauth-publisher/request", methods: ["POST"] },
+  { path: "events", methods: ["GET", "POST"] },
+  { path: "events/*", methods: ["GET", "PUT"] },
+  { path: "streams", methods: ["GET", "POST"] },
+  { path: "accesses", methods: ["GET"] },
+  { path: "access-info", methods: ["GET"] },
+  { path: "delegations/delegates", methods: ["GET"] },
+];
+
+/** One path segment an id may be: not empty, not `.` or `..`, no encoded dot, slash or backslash. */
+function plainSegment(segment: string): boolean {
+  return segment !== "" && segment !== "." && segment !== ".." && !/%(2e|2f|5c)/i.test(segment) && !segment.includes("\\");
+}
+
+/** Whether a developer-space call may use the acting token (the query string is not looked at). */
+export function actingPathAllowed(method: string | undefined, path: string): boolean {
+  const m = (method ?? "GET").toUpperCase();
+  if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("/") || path.includes("\\")) return false;
+  const segments = path.split(/[?#]/)[0].split("/");
+  if (!segments.every(plainSegment)) return false;
+  return ACTING_PATHS.some((entry) => {
+    const pattern = entry.path.split("/");
+    return (
+      pattern.length === segments.length &&
+      pattern.every((p, i) => p === "*" || p === segments[i]) &&
+      (entry.methods as readonly string[]).includes(m)
+    );
+  });
+}
+
+/** This tab's choice of publisher: `{ signedIn, acting }` usernames, no credential. */
+export const PUBLISHER_STORAGE_KEY = "platform-portal.publisher";
+
+export function saveChoice(signedIn: string, acting: string, storage: Storage | null = safeSessionStorage()): void {
+  try {
+    storage?.setItem(PUBLISHER_STORAGE_KEY, JSON.stringify({ signedIn, acting }));
+  } catch {
+    // storage blocked: the choice holds for this page only
+  }
+}
+
+/** The account the tab acted for, when the choice was made by the same signed-in account; else null. */
+export function readChoice(signedIn: string, storage: Storage | null = safeSessionStorage()): string | null {
+  try {
+    const raw = JSON.parse(storage?.getItem(PUBLISHER_STORAGE_KEY) ?? "null") as unknown;
+    if (!isObject(raw) || typeof raw.signedIn !== "string" || raw.signedIn.toLowerCase() !== signedIn.toLowerCase()) return null;
+    return text(raw.acting);
+  } catch {
+    return null;
+  }
+}
+
+export function clearChoice(storage: Storage | null = safeSessionStorage()): void {
+  try {
+    storage?.removeItem(PUBLISHER_STORAGE_KEY);
+  } catch {
+    // storage blocked
+  }
+}
+
+function safeSessionStorage(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}

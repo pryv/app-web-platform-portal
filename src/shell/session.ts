@@ -1,3 +1,4 @@
+import { PUBLISHER_STORAGE_KEY } from "./acting";
 import type { AccountSession, AdminSession, SetupSession } from "./api/types";
 
 /**
@@ -89,6 +90,8 @@ export function saveSession(state: SessionState, storage: Storage | null = safeS
     else {
       storage.removeItem(SESSION_STORAGE_KEY);
       storage.removeItem(ACTIVITY_STORAGE_KEY);
+      // The publisher the developer space acted for (a username, no credential) goes with the session.
+      storage.removeItem(PUBLISHER_STORAGE_KEY);
     }
   } catch {
     // storage blocked or full: the session holds for this page only

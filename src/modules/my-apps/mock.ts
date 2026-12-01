@@ -17,9 +17,10 @@ import { appStreamId, CMC_APPS_STREAM_ID, EVENT_TYPES, REGISTRATION_FIELDS, SPAC
  * `draft-changed` (`data.modified`), 400 `unknown-testers`
  * (`data.usernames`), 429 `too-many-attempts` (`data.id`, `data.limit`,
  * `data.retryAfterSeconds`). A secret is answered once (the mock keeps it in
- * `minted` for the tests only; no answer carries it again). Not mocked: the
- * delegate and membership tokens (the portal signs in as the account), the
- * scope grammar, the registration rules beyond the ones listed in
+ * `minted` for the tests only; no answer carries it again). A delegate token
+ * is the shell mock's (it calls these routes as the account acted for, on
+ * the same state). Not mocked: membership tokens (the portal does not hold
+ * one), the scope grammar, the registration rules beyond the ones listed in
  * `registrationProblems`.
  */
 
@@ -80,6 +81,8 @@ export interface DevMockState {
   streams: Array<{ id: string; name: string; parentId: string | null }>;
   events: MockEvent[];
   accesses: Array<Record<string, unknown>>;
+  /** The account's delegates, as `delegations.listDelegates` answers them. */
+  delegates: Array<{ relId: string; delegate: { username: string; hostSlug: string }; status: string; origin: string; requestedAt: number; activatedAt?: number }>;
   /** Every secret minted (tests only: the mock never answers it again). */
   minted: string[];
   seq: number;
@@ -250,6 +253,11 @@ function seed(): DevMockState {
           },
         },
       },
+    ],
+    delegates: [
+      // The shell mock's delegation: `developer` acts for `acme`.
+      { relId: "rel-developer-acme", delegate: { username: "developer", hostSlug: "mock-test" }, status: "active", origin: "attached", requestedAt: S0 - 100, activatedAt: S0 - 50 },
+      { relId: "rel-dana", delegate: { username: "dana", hostSlug: "mock-test" }, status: "active", origin: "attached", requestedAt: S0 - 90, activatedAt: S0 - 40 },
     ],
     minted: [],
     seq: 0,
@@ -738,6 +746,12 @@ export default defineMock({
       method: "GET",
       path: "accesses",
       handle: (call) => ({ accesses: stateOf(call).accesses }),
+    },
+    {
+      // `delegations.listDelegates`: answered to the owner's token and to a delegate's.
+      method: "GET",
+      path: "delegations/delegates",
+      handle: (call) => ({ delegates: stateOf(call).delegates }),
     },
   ],
 });

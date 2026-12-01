@@ -1,7 +1,10 @@
 import type { CoreRef, PortalContext } from "../../contract";
+import { parseControlled, sanitizeEndpoint } from "../acting";
 import { apiEndpointFor, homeCoreRoot, isPlatformUrl, withSlash } from "../platform";
 import {
   ApiError,
+  type ActingCredentials,
+  type ControlledAccount,
   defaultPortalSettings,
   type AccountSession,
   type AdminSession,
@@ -204,6 +207,30 @@ export class HttpPortalApi implements PortalApi {
       ...init,
       headers: { ...headersOf(init), authorization: account.token },
     });
+  }
+
+  async listControlled(account: AccountSession): Promise<ControlledAccount[]> {
+    try {
+      return parseControlled(await this.accountCall<unknown>(account, "delegations/controlled"));
+    } catch (err) {
+      // Delegation switched off on the core, or a core without it: no account to act for.
+      if (err instanceof ApiError && err.status === 404) return [];
+      throw err;
+    }
+  }
+
+  async delegateToken(account: AccountSession, username: string): Promise<ActingCredentials> {
+    const body = await this.accountCall<{ token?: unknown; apiEndpoint?: unknown } | null>(
+      account,
+      `delegations/controlled/${encodeURIComponent(username)}/token`,
+      { method: "POST" },
+    );
+    // The token is the answer's `token`, never one read from the endpoint; nothing of the answer goes in an error.
+    const token = typeof body?.token === "string" && body.token !== "" ? body.token : null;
+    if (token == null) throw new ApiError(0, "invalid-answer", "the delegation answer holds no token");
+    const apiEndpoint = sanitizeEndpoint(body?.apiEndpoint, this.apiRoot);
+    if (apiEndpoint == null) throw new ApiError(0, "foreign-endpoint", "the delegation answer names an endpoint outside this platform");
+    return { apiEndpoint, token };
   }
 
   private async createAdminSession(account: AccountSession, homeCoreUrl: string): Promise<AdminSession> {

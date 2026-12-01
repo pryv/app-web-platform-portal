@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
-import type { CoreRef, ModuleApi, PortalContext, PortalModule, SetupSessionState, SetupState } from "../contract";
+import type { CoreRef, ModuleApi, PortalContext, PortalModule, PublisherContext, SetupSessionState, SetupState } from "../contract";
+import type { ControlledAccount } from "./acting";
 import type { AdminSessionInfo, CorePortalSettings, RoleGrantView } from "./api/types";
 import type { LocalSettings } from "./localSettings";
 import type { SessionState } from "./session";
@@ -55,7 +56,34 @@ export interface ShellValue {
   stepUp: StepUpPrompt | null;
   /** The setup session, for the setup steps. */
   setup: SetupSessionState;
+  /** The admin space's and setup steps' API: `account()` is always the signed-in account. */
   moduleApi: ModuleApi;
+  /** The developer space's API: `account()` is the publisher account (the one acted for, developer paths only). */
+  developerApi: ModuleApi;
+  /** Accounts the signed-in account may act for (active delegations), or null until read (on entry into the developer space). */
+  controlled: ControlledAccount[] | null;
+  /** The developer space's publisher account, or null when signed out. */
+  publisher: PublisherContext | null;
+  /** A publisher is being opened (or the tab's choice restored): developer pages wait. */
+  publisherPending: boolean;
+  /** The account being opened, or null. */
+  selectingPublisher: string | null;
+  /** The last acting outcome to tell: the delegation ended, or the account could not be opened. */
+  actingNotice: ActingNotice | null;
+  dismissActingNotice(): void;
+  /** Read the accounts to act for, once per sign-in. */
+  loadControlled(): void;
+  /** Read them again. */
+  refreshControlled(): Promise<void>;
+  /** Act for `username` (null or the signed-in username: the signed-in account itself). */
+  selectPublisher(username: string | null): Promise<void>;
+}
+
+export interface ActingNotice {
+  kind: "ended" | "failed";
+  username: string;
+  /** Why it failed, when known (never holds a token). */
+  message: string | null;
 }
 
 export const ShellContext = createContext<ShellValue | null>(null);

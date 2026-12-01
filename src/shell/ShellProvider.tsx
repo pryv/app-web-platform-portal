@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import type { CoreRef, ModuleApi, PortalContext, PortalModule, SetupSessionState } from "../contract";
+import type { CoreRef, ModuleApi, PortalContext, PortalModule, PublisherContext, SetupSessionState } from "../contract";
+import { actingPathAllowed, clearChoice, readChoice, saveChoice, verifyActing, type ActingSession, type ControlledAccount } from "./acting";
 import { ApiError, type AccountSession, type PortalApi, type SetupSession } from "./api/types";
 import { isSupportedContract, parseCoreSettings } from "./coreSettings";
 import type { LocalSettings } from "./localSettings";
@@ -14,11 +15,31 @@ import {
   saveSetupSession,
   sessionReducer,
 } from "./session";
-import { ShellContext, type BootState, type ShellValue, type StepUpPrompt } from "./shellContext";
+import { ShellContext, type ActingNotice, type BootState, type ShellValue, type StepUpPrompt } from "./shellContext";
 
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
+
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The relationship is gone on the controlled account (410), or unknown (404): acting for it ends. */
+function delegationEnded(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 410 || err.status === 404);
+}
+
+/** The core no longer knows the token (its session ended): obtained again once. */
+function invalidToken(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 401 || (err.status === 403 && err.id === "invalid-access-token"));
+}
+
+/** The acting session as the account the HTTP client calls. */
+function asAccount(s: ActingSession): AccountSession {
+  return { username: s.username, apiEndpoint: s.apiEndpoint, token: s.token };
+}
+
+/** An acting session, tied to the signed-in account it was opened for. */
+type HeldActing = ActingSession & { signedIn: string };
 
 /** A refusal that means "this account holds no admin role here" (the server answers 404 on any failure). */
 function isRefusal(err: unknown): boolean {
@@ -106,6 +127,37 @@ export function ShellProvider(props: {
 
   useEffect(() => saveSession(session), [session]);
 
+  // Acting for a publisher account (developer space). The token is held here
+  // and in a ref only: never in storage, a URL or an error. Each value is tied
+  // to the signed-in account it was read for, so another account never sees it.
+  const [controlledState, setControlledState] = useState<{ for: string; list: ControlledAccount[] } | null>(null);
+  const controlledRef = useRef<{ for: string; list: ControlledAccount[] } | null>(null);
+  /** The signed-in account whose list is read or being read (one read per sign-in). */
+  const controlledFor = useRef<string | null>(null);
+  const [actingState, setActingState] = useState<HeldActing | null>(null);
+  const actingRef = useRef<HeldActing | null>(null);
+  const [selecting, setSelecting] = useState<string | null>(null);
+  const [actingNotice, setActingNotice] = useState<ActingNotice | null>(null);
+  /** Bumped by every choice and by sign-out: an answer for an older choice is dropped. */
+  const selection = useRef(0);
+  const storeControlled = useCallback((value: { for: string; list: ControlledAccount[] } | null) => {
+    controlledRef.current = value;
+    setControlledState(value);
+  }, []);
+  const holdActing = useCallback((value: HeldActing | null) => {
+    actingRef.current = value;
+    setActingState(value);
+  }, []);
+  const dropActing = useCallback(() => {
+    selection.current += 1;
+    holdActing(null);
+    storeControlled(null);
+    controlledFor.current = null;
+    setSelecting(null);
+    setActingNotice(null);
+    clearChoice();
+  }, [holdActing, storeControlled]);
+
   // A step-up the shell is waiting for, shared by every call that needs it.
   const stepUpPending = useRef<Promise<void> | null>(null);
   const [prompt, setPrompt] = useState<PendingStepUp | null>(null);
@@ -123,6 +175,8 @@ export function ShellProvider(props: {
       // sessions, best effort: the personal token is what opens a new admin session.
       if (session.status === "admin") void api.closeAdminSession(session.account, session.admin).catch(() => {});
       if (session.status === "admin" || session.status === "account") void api.logout(session.account).catch(() => {});
+      // The delegate token is dropped, never logged out: the delegate's other clients share it.
+      dropActing();
       setCores([]);
       setCoreId(null);
       setCoresError(null);
@@ -132,7 +186,7 @@ export function ShellProvider(props: {
       closePrompt();
       dispatch({ type: "signed-out", error: reason });
     },
-    [api, session, prompt, closePrompt],
+    [api, session, prompt, closePrompt, dropActing],
   );
   const signOutRef = useRef(signOut);
   useEffect(() => {
@@ -474,6 +528,178 @@ export function ShellProvider(props: {
     [api, opened, core, cores, account, setupSession, withStepUp],
   );
 
+  // --- acting for a publisher account (developer space) --- //
+
+  const controlled = controlledState != null && controlledState.for === accountName ? controlledState.list : null;
+  const acting = actingState != null && actingState.signedIn === accountName ? actingState : null;
+
+  /** A delegate token on `row`, checked with `access-info` before anything else is sent with it. */
+  const openActing = useCallback(
+    async (acct: AccountSession, row: { username: string; relId: string }): Promise<ActingSession> => {
+      const creds = await api.delegateToken(acct, row.username);
+      const opened: ActingSession = { username: row.username, relId: row.relId, apiEndpoint: creds.apiEndpoint, token: creds.token };
+      const info = await api.accountCall<unknown>(asAccount(opened), "access-info");
+      if (!verifyActing(info, { controlled: row.username, signedIn: acct.username })) {
+        throw new ApiError(0, "acting-not-verified", "the token the platform issued is not a delegate token of this account for the signed-in account");
+      }
+      return opened;
+    },
+    [api],
+  );
+
+  /** The relationship ended: back to the signed-in account, the account left out of the list, the user told. */
+  const endActing = useCallback(
+    (username: string) => {
+      if (actingRef.current != null && sameName(actingRef.current.username, username)) {
+        selection.current += 1;
+        holdActing(null);
+        clearChoice();
+      }
+      const listed = controlledRef.current;
+      if (listed != null) storeControlled({ for: listed.for, list: listed.list.filter((c) => !sameName(c.username, username)) });
+      setActingNotice({ kind: "ended", username, message: null });
+    },
+    [holdActing, storeControlled],
+  );
+
+  const selectPublisher = useCallback(
+    async (username: string | null) => {
+      const acct = accountRef.current;
+      const seq = ++selection.current;
+      setActingNotice(null);
+      if (acct == null) return;
+      if (username == null || sameName(username, acct.username)) {
+        setSelecting(null);
+        holdActing(null);
+        clearChoice();
+        return;
+      }
+      const listed = controlledRef.current?.for === acct.username ? controlledRef.current.list : [];
+      const row = listed.find((c) => sameName(c.username, username));
+      if (row == null) {
+        setSelecting(null);
+        setActingNotice({ kind: "failed", username, message: null });
+        return;
+      }
+      setSelecting(row.username);
+      try {
+        const opened = await openActing(acct, row);
+        if (seq !== selection.current || accountRef.current?.username !== acct.username) return;
+        holdActing({ ...opened, signedIn: acct.username });
+        saveChoice(acct.username, row.username);
+      } catch (err) {
+        if (seq !== selection.current) return;
+        // Ended: back to the signed-in account. Anything else: told, and what was acted for stays.
+        if (delegationEnded(err)) endActing(row.username);
+        else setActingNotice({ kind: "failed", username: row.username, message: message(err) });
+      } finally {
+        if (seq === selection.current) setSelecting(null);
+      }
+    },
+    [openActing, holdActing, endActing],
+  );
+
+  /** The list of accounts to act for, read once per sign-in (`force`: read again); the tab's choice restored after it. */
+  const loadControlled = useCallback(
+    async (force = false) => {
+      // The rendered account (the ref follows it in an effect, after the children's).
+      const acct = account;
+      if (acct == null || (!force && controlledFor.current === acct.username)) return;
+      controlledFor.current = acct.username;
+      let list: ControlledAccount[] = [];
+      try {
+        list = await api.listControlled(acct);
+      } catch {
+        // Refused or unreachable: no account to act for (the signed-in account itself still works).
+        list = [];
+      }
+      if (accountRef.current != null && accountRef.current.username !== acct.username) return;
+      storeControlled({ for: acct.username, list });
+      if (force || actingRef.current != null) return;
+      const choice = readChoice(acct.username);
+      if (choice == null) return;
+      if (list.some((c) => sameName(c.username, choice))) await selectPublisher(choice);
+      else clearChoice();
+    },
+    [api, account, storeControlled, selectPublisher],
+  );
+  const loadControlledOnce = useCallback(() => void loadControlled(), [loadControlled]);
+  const refreshControlled = useCallback(() => loadControlled(true), [loadControlled]);
+
+  /** Developer-space calls with the acting token; one new token and one retry when the core no longer knows it. */
+  const renewing = useRef<Promise<ActingSession> | null>(null);
+  const actingCall = useCallback(
+    async <T,>(held: HeldActing, path: string, init?: RequestInit): Promise<T> => {
+      try {
+        return await api.accountCall<T>(asAccount(held), path, init);
+      } catch (err) {
+        if (!invalidToken(err)) throw err;
+      }
+      renewing.current ??= (async () => {
+        const acct = accountRef.current;
+        if (acct == null) throw new ApiError(0, "signed-out", "not signed in");
+        try {
+          const fresh = await openActing(acct, held);
+          const live = actingRef.current;
+          if (live == null || live.signedIn !== acct.username || !sameName(live.username, held.username)) {
+            throw new ApiError(0, "publisher-changed", "the publisher account changed: this page was left");
+          }
+          holdActing({ ...fresh, signedIn: acct.username });
+          return fresh;
+        } catch (err) {
+          if (delegationEnded(err)) endActing(held.username);
+          throw err;
+        }
+      })().finally(() => {
+        renewing.current = null;
+      });
+      const fresh = await renewing.current;
+      return await api.accountCall<T>(asAccount(fresh), path, init);
+    },
+    [api, openActing, holdActing, endActing],
+  );
+
+  /**
+   * The modules of the developer space call the publisher account: the
+   * signed-in account, or the account it acts for (developer paths only). A
+   * page of one publisher never calls another: its calls are refused once the
+   * publisher changed (its page is remounted anyway).
+   */
+  const developerApi = useMemo<ModuleApi>(() => {
+    const bound = acting;
+    return {
+      ...moduleApi,
+      account: <T,>(path: string, init?: RequestInit) => {
+        if (account == null) return Promise.reject(new ApiError(0, "signed-out", "not signed in"));
+        const live = actingRef.current != null && actingRef.current.signedIn === account.username ? actingRef.current : null;
+        if ((live?.username ?? null) !== (bound?.username ?? null)) {
+          return Promise.reject(new ApiError(0, "publisher-changed", "the publisher account changed: this page was left"));
+        }
+        if (bound == null || live == null) return rejecting(() => api.accountCall<T>(account, path, init));
+        if (!actingPathAllowed(init?.method, path)) {
+          return Promise.reject(new ApiError(0, "acting-path-refused", `not a path of the developer space: ${(init?.method ?? "GET").toUpperCase()} ${path.split(/[?#]/)[0]}`));
+        }
+        return actingCall<T>(live, path, init);
+      },
+    };
+  }, [api, moduleApi, account, acting, actingCall]);
+
+  const canSwitch = (controlled?.length ?? 0) > 0;
+  const publisher = useMemo<PublisherContext | null>(
+    () =>
+      accountName == null
+        ? null
+        : {
+            username: acting?.username ?? accountName,
+            acting: acting != null ? { delegateUsername: accountName, relId: acting.relId } : null,
+            canSwitch,
+          },
+    [accountName, acting, canSwitch],
+  );
+  // A stored choice waits for the list (and its token): developer pages wait too, so none opens on the wrong account.
+  const restoring = accountName != null && controlled == null && readChoice(accountName) != null;
+  const publisherPending = selecting != null || restoring;
+
   const loadSessionInfo = useCallback(() => {
     if (opened == null || core == null) return Promise.reject(new ApiError(0, "signed-out", "no admin session"));
     return api.sessionInfo(opened, core);
@@ -507,6 +733,16 @@ export function ShellProvider(props: {
     stepUp,
     setup,
     moduleApi,
+    developerApi,
+    controlled,
+    publisher,
+    publisherPending,
+    selectingPublisher: selecting,
+    actingNotice,
+    dismissActingNotice: () => setActingNotice(null),
+    loadControlled: loadControlledOnce,
+    refreshControlled,
+    selectPublisher,
   };
   return <ShellContext.Provider value={value}>{props.children}</ShellContext.Provider>;
 }
