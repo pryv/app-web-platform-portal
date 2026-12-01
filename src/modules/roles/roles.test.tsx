@@ -139,6 +139,18 @@ describe("[ROLE] administrators module", () => {
     expect(screen.queryByText(/No account developer/)).toBeNull();
   });
 
+  it("[ROLE8] granting to an account with a delegate: the core refuses, the page says why and grants nothing", async () => {
+    const api = renderShell();
+    await signIn();
+    const form = (await screen.findByRole("heading", { name: "Grant a role to an account" })).closest("form") as HTMLElement;
+    fireEvent.change(within(form).getByLabelText("Username"), { target: { value: "acme" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Grant" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Grant" }));
+    expect(await screen.findByText(/This account has a delegate \(or a pending delegation request\): it gets no administrator role/)).toBeTruthy();
+    expect(api.calls).toContain("admin core-a admin/roles/id-acme");
+    expect(screen.queryByText(/acme holds/)).toBeNull();
+  });
+
   it("[ROLE6] without roles:grant and claimCodes:mint: the list only", async () => {
     renderShell({ permissions: { owner: { "core-a": ["roles:read", "cores:read"], "core-b": ["roles:read"] } } });
     await signIn();

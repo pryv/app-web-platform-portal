@@ -63,6 +63,7 @@ function useRefusal() {
         if (err.id === "no-setup-session") return t("noSession");
         if (err.status === 404) return t("error.sessionEnded");
         if (err.mfaRequired) return t("error.mfaRequired");
+        if (err.accountHasDelegate) return t("error.hasDelegate");
         if (err.status === 429) return t("error.tooMany");
         return t("error.other", { message: err.message });
       }

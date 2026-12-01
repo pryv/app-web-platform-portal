@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { ApiError, type SpaceId } from "../../contract";
-import { ADMIN_MFA_REQUIRED } from "../session";
+import { ADMIN_HAS_DELEGATE, ADMIN_MFA_REQUIRED } from "../session";
 import { useShell } from "../shellContext";
 import { Card } from "./parts";
 
@@ -37,7 +37,7 @@ export default function SignIn(props: { space: SpaceId; setup?: boolean }) {
   };
 
   const reason = session.status === "signed-out" ? session.error : null;
-  const error = session.status === "mfa" ? session.error : reason === "idle" || reason === "session-ended" ? null : reason;
+  const error = session.status === "mfa" ? session.error : reason === "idle" || reason === "session-ended" || reason === ADMIN_HAS_DELEGATE ? null : reason;
 
   if (session.status === "mfa") {
     return (
@@ -62,6 +62,7 @@ export default function SignIn(props: { space: SpaceId; setup?: boolean }) {
       <form onSubmit={(e) => run(e, () => shell.signIn(username, password, { admin }))} className="space-y-3">
         {reason === "idle" && <p role="status">{t("signIn.idle")}</p>}
         {reason === "session-ended" && <p role="status">{t("signIn.sessionEnded")}</p>}
+        {reason === ADMIN_HAS_DELEGATE && <p role="alert" className="text-danger">{t("signIn.hasDelegateEnded")}</p>}
         <p className="text-muted">{t(admin ? "signIn.adminIntro" : "signIn.developerIntro")}</p>
         <label className="block">
           {t("signIn.username")}
@@ -163,6 +164,17 @@ export function AdminEntry() {
         <p role="alert" className="text-danger">
           {t("signIn.adminMfaRequired", { username: account.username })}
         </p>
+      </Card>
+    );
+  }
+  if (adminRefused && error === ADMIN_HAS_DELEGATE) {
+    // No code link: a code is refused to it as well.
+    return (
+      <Card title={t("spaces.admin")}>
+        <p role="alert" className="text-danger">
+          {t("signIn.adminHasDelegate", { username: account.username })}
+        </p>
+        <p className="mt-2 text-muted">{t("signIn.adminHasDelegateHint")}</p>
       </Card>
     );
   }

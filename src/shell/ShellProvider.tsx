@@ -16,6 +16,7 @@ import { isSupportedContract, parseCoreSettings } from "./coreSettings";
 import type { LocalSettings } from "./localSettings";
 import { applyCoreSettings } from "./registry";
 import {
+  ADMIN_HAS_DELEGATE,
   ADMIN_MFA_REQUIRED,
   readActivity,
   restoreSession,
@@ -282,6 +283,8 @@ export function ShellProvider(props: {
   // Idle lock, admin-session renewal while active, and expiry, client side.
   const lastActivity = useRef(now());
   const lastRenewal = useRef(0);
+  // The admin session (by token) whose renewal the core refused because the account has a delegate: said at its end.
+  const renewalRefusedFor = useRef<string | null>(null);
   useEffect(() => {
     if (accountName == null) return;
     // Kept in sessionStorage too: a reload does not reset the idle clock
@@ -305,14 +308,16 @@ export function ShellProvider(props: {
       const current = adminRef.current;
       const acct = accountRef.current;
       if (at - lastActivity.current > local.idleMinutes * 60_000) signOutRef.current("idle");
-      else if (current != null && current.expiresAt <= at) signOutRef.current("session-ended");
-      else if (acct != null && current != null && current.expiresAt - at < RENEW_BEFORE_MS && at - lastRenewal.current >= RENEW_RETRY_MS) {
+      else if (current != null && current.expiresAt <= at) {
+        signOutRef.current(renewalRefusedFor.current === current.token ? ADMIN_HAS_DELEGATE : "session-ended");
+      } else if (acct != null && current != null && current.expiresAt - at < RENEW_BEFORE_MS && at - lastRenewal.current >= RENEW_RETRY_MS) {
         lastRenewal.current = at;
         api
           .renewAdminSession(acct, current)
           .then((renewed) => dispatch({ type: "admin-renewed", admin: renewed }))
-          .catch(() => {
-            // Refused or unreachable: the session ends at its expiry.
+          .catch((err: unknown) => {
+            // Refused or unreachable: the session ends at its expiry (saying why when the account has a delegate).
+            if (err instanceof ApiError && err.accountHasDelegate) renewalRefusedFor.current = current.token;
           });
       }
     }, 15_000);
@@ -328,7 +333,14 @@ export function ShellProvider(props: {
         const opened = await api.openAdminSession(acct);
         dispatch({ type: "admin-opened", admin: opened });
       } catch (err) {
-        const error = err instanceof ApiError && err.mfaRequired ? ADMIN_MFA_REQUIRED : isRefusal(err) ? null : message(err);
+        const error =
+          err instanceof ApiError && err.mfaRequired
+            ? ADMIN_MFA_REQUIRED
+            : err instanceof ApiError && err.accountHasDelegate
+              ? ADMIN_HAS_DELEGATE
+              : isRefusal(err)
+                ? null
+                : message(err);
         dispatch({ type: "admin-refused", error });
       }
     },
@@ -445,7 +457,7 @@ export function ShellProvider(props: {
       try {
         await stepUpWith(acct);
       } catch (err) {
-        setStepUpError(message(err));
+        setStepUpError(err instanceof ApiError && err.accountHasDelegate ? ADMIN_HAS_DELEGATE : message(err));
         return;
       }
       prompt?.resolve();

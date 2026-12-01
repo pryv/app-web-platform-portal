@@ -32,6 +32,9 @@
     "noRoleHint": "If you were given an administrator code, enter it while signed in with the account that should receive the role.",
     "enterCode": "Enter an administrator code",
     "adminMfaRequired": "Administrators sign in with their second factor on this platform. Set up a second factor for {{username}}, sign out, then sign in again with it.",
+    "adminHasDelegate": "The account {{username}} has a delegate (or a pending delegation request): an account with a delegate is not used for administration, whatever its roles.",
+    "adminHasDelegateHint": "To administer with it, detach its delegates (or cancel the request) from a sign-in of the account itself, then sign out and sign in here again. An account holding an administrator role cannot ask for a delegate.",
+    "hasDelegateEnded": "Your administrator session ended: this account now has a delegate (or a pending delegation request), so its session could not be renewed. Detach its delegates from a sign-in of the account, then sign in again.",
     "idle": "You were signed out after a period of inactivity.",
     "sessionEnded": "Your session ended. Sign in again.",
     "register": {
@@ -88,7 +91,8 @@
     "continue": "Continue to the administration",
     "unknown": "This code is unknown, expired or already used.",
     "tooMany": "Too many attempts for this account: try again later.",
-    "mfaRequired": "Administrators sign in with their second factor on this platform: sign out, then sign in again with it."
+    "mfaRequired": "Administrators sign in with their second factor on this platform: sign out, then sign in again with it.",
+    "hasDelegate": "This account has a delegate (or a pending delegation request): an account with a delegate holds no administrator role. The code was not used: detach the account's delegates (or cancel the request) from a sign-in of the account, then enter the code again."
   },
   "myRoles": {
     "title": "My roles",
@@ -122,7 +126,8 @@
   "stepUp": {
     "title": "Confirm your sign-in",
     "intro": "This act needs a recent sign-in. Enter the password of {{username}} (and then your second-factor code, if you have one).",
-    "submit": "Confirm"
+    "submit": "Confirm",
+    "hasDelegate": "Your sign-in cannot be confirmed for the administration: this account now has a delegate (or a pending delegation request). Detach its delegates from a sign-in of the account, then sign in again."
   },
   "afterSetup": {
     "title": "After setup: what to review next",

@@ -30,7 +30,8 @@ import {
  * Accounts: `owner` (every permission, second factor on), `support` (reads
  * users; without `cores:read` it works on its home core only), `developer`
  * (no admin role; a delegate of the group account `acme`). The home core of
- * every account is the first core.
+ * every account is the first core. `acme` has a delegate: the core refuses it
+ * every administrator session act (`withDelegate`).
  *
  * Delegation: `listControlled` and `delegateToken` answer as the core does
  * after the HTTP client's mapping; a delegate token is the same for every
@@ -69,6 +70,12 @@ export interface MockScenario {
   setupCode: string;
   /** Accounts each account controls as a delegate, by the delegate's username (`active` or `stale`). */
   delegations: Record<string, MockDelegation[]>;
+  /**
+   * Accounts that have a delegate (or a pending delegation request): the core
+   * refuses them every administrator session act, a role claim and the first
+   * administrator step (400 `invalid-operation`, `data.id: account-has-delegate`).
+   */
+  withDelegate: string[];
 }
 
 export interface MockDelegation {
@@ -122,6 +129,7 @@ export function defaultScenario(): MockScenario {
     setupCode: MOCK_SETUP_CODE,
     // `developer` is a delegate of the group account `acme`: the developer space can act for it.
     delegations: { developer: [{ relId: MOCK_DELEGATION_REL_ID, username: "acme", hostSlug: "mock-test", status: "active" }] },
+    withDelegate: ["acme"],
   };
 }
 
@@ -273,8 +281,26 @@ export class MockPortalApi implements PortalApi {
     this.actingTokens.clear();
   }
 
+  /**
+   * As the core checks the personal token of an administrator route (before
+   * its method): a delegate token is refused as an unknown one (404), an
+   * account with a delegate is refused 400 `account-has-delegate`.
+   */
+  private checkPersonal(account: AccountSession): void {
+    if (this.actingTokens.has(account.token)) throw notFound();
+    if (this.scenario.withDelegate.includes(account.username)) {
+      throw new ApiError(
+        400,
+        "invalid-operation",
+        "This account has a delegate (or a pending delegation request): an account with a delegate is not used for administration. Detach its delegates (or cancel the request) with a sign-in of the account, then repeat the request.",
+        { id: "account-has-delegate" },
+      );
+    }
+  }
+
   async openAdminSession(account: AccountSession): Promise<AdminSession> {
     this.calls.push("openAdminSession");
+    this.checkPersonal(account);
     if (this.scenario.setup === "pending") throw new ApiError(400, "invalid-operation", "Setup is not finished");
     const home = this.home();
     const granted = this.scenario.permissions[account.username];
@@ -302,6 +328,7 @@ export class MockPortalApi implements PortalApi {
     this.calls.push(opts.stepUp === true ? "stepUpAdminSession" : "renewAdminSession");
     const s = this.sessionOf(session);
     if (s.username !== account.username || !this.signIns.has(account.token)) throw notFound();
+    this.checkPersonal(account);
     const now = this.now();
     if (opts.stepUp !== true) return { ...session, expiresAt: now + SESSION_TTL_MS };
     const factorAt = this.factorTime(account.token);
@@ -362,6 +389,8 @@ export class MockPortalApi implements PortalApi {
   async claimRole(account: AccountSession, code: string): Promise<{ grants: RoleGrantView[] }> {
     this.calls.push("claimRole");
     if (!this.signIns.has(account.token)) throw notFound();
+    // Before the method: the code is not used.
+    this.checkPersonal(account);
     if (this.scenario.adminMfaRequired && this.factorTime(account.token) == null) {
       throw new ApiError(403, "forbidden", "Administrators sign in with their second factor", { mfaRequired: true });
     }
@@ -406,6 +435,7 @@ export class MockPortalApi implements PortalApi {
   async setupFirstAdmin<T>(setup: SetupSession, account: AccountSession): Promise<T> {
     this.calls.push("setupFirstAdmin");
     if (this.scenario.setup !== "pending" || !this.setupTokens.has(setup.token) || !this.signIns.has(account.token)) throw notFound();
+    this.checkPersonal(account);
     this.addGrant(account.username, grant("owner"));
     return { role: { userId: `id-${account.username}`, grants: this.scenario.grants[account.username], updatedAt: this.now() } } as T;
   }

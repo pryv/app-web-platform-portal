@@ -40,6 +40,13 @@ export const SIGNED_OUT: SessionState = { status: "signed-out", error: null };
 /** `admin-refused` error: the platform wants administrators signed in with their second factor. */
 export const ADMIN_MFA_REQUIRED = "admin-mfa-required";
 
+/**
+ * The core refused the administrator session because the account has a
+ * delegate (`account-has-delegate`): the `admin-refused` error, the step-up
+ * prompt's error, and the sign-out reason when a renewal was refused so.
+ */
+export const ADMIN_HAS_DELEGATE = "admin-has-delegate";
+
 export function sessionReducer(state: SessionState, event: SessionEvent): SessionState {
   switch (event.type) {
     case "mfa-required":

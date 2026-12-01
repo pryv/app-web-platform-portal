@@ -8,6 +8,7 @@
   "stepUpNeeded": "This act needs you to confirm your sign-in.",
   "notHere": "Your roles do not allow this on this core.",
   "tooMany": "Too many attempts: try again later.",
+  "hasDelegate": "This account has a delegate (or a pending delegation request): it gets no administrator role until it detaches its delegates (or cancels the request) from a sign-in of its own. Nothing was granted.",
   "list": {
     "caption": "Grants",
     "empty": "No grant.",

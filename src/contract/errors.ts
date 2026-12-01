@@ -34,6 +34,31 @@ export class ApiError extends Error {
     return this.flag("mfaRequired");
   }
 
+  private operation(id: string): boolean {
+    const data = this.data as Record<string, unknown> | null;
+    return this.status === 400 && typeof data === "object" && data !== null && data.id === id;
+  }
+
+  /**
+   * The account has a delegate, or a pending delegation request (400
+   * `invalid-operation`, data `{ id: "account-has-delegate" }`): it opens,
+   * renews or confirms no administrator session, claims no role, does not
+   * become the first administrator and is granted no role, until it detaches
+   * its delegates with a sign-in of its own.
+   */
+  get accountHasDelegate(): boolean {
+    return this.operation("account-has-delegate");
+  }
+
+  /**
+   * The account holds an administrator role, so it asks for no delegate (400
+   * `invalid-operation`, data `{ id: "account-holds-admin-role" }`, on a
+   * delegation request): its roles are revoked first.
+   */
+  get accountHoldsAdminRole(): boolean {
+    return this.operation("account-holds-admin-role");
+  }
+
   /**
    * The core refuses this administrator here: no such route, permission not
    * held on this core, session not valid there (the admin gate answers 404

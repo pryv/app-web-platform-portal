@@ -76,6 +76,7 @@ export default function ClaimPage() {
 function claimError(err: unknown, t: (key: string) => string): string {
   if (err instanceof ApiError) {
     if (err.mfaRequired) return t("claim.mfaRequired");
+    if (err.accountHasDelegate) return t("claim.hasDelegate");
     if (err.status === 404) return t("claim.unknown");
     if (err.status === 429) return t("claim.tooMany");
     return err.message;

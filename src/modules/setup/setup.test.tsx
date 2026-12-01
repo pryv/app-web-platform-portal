@@ -169,6 +169,18 @@ describe("[PBST] setup steps", () => {
     expect(api.scenario.grants["first-admin"].map((g) => g.role)).toEqual(["owner"]);
   });
 
+  it("[PBST11] an account with a delegate does not become the first administrator: the step says why, nothing is granted", async () => {
+    const api = new MockPortalApi({ setup: "pending", mfa: [], withDelegate: ["developer"] });
+    await onFirstAdminStep(api);
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "developer" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Make developer the first administrator" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Make it the owner" }));
+    expect(await screen.findByText(/an account with a delegate does not become an administrator/)).toBeTruthy();
+    expect(api.scenario.grants.developer).toBeUndefined();
+  });
+
   it("[PBST9] a refused registration says why and keeps the form; nothing is signed in", async () => {
     const api = new MockPortalApi({ setup: "pending", mfa: [] });
     await onFirstAdminStep(api);

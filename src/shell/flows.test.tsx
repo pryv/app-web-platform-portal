@@ -127,6 +127,23 @@ describe("[FLOW] shell flows against the mock API", () => {
     expect(api.ended).not.toContain(current);
   });
 
+  it("[FLOW11] step-up once the account has a delegate: the prompt says why; the act is not run", async () => {
+    const api = new MockPortalApi({ mfa: [] }, { mocks: [probeMock] });
+    renderShell({ path: "/probe", modules: [callProbe("admin/x-probe/delete", { method: "POST" })], api });
+    await signIn("owner");
+    await screen.findByRole("button", { name: "Run" });
+    api.expireStepUp();
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    const dialog = await screen.findByRole("dialog", { name: "Confirm your sign-in" });
+    api.scenario.withDelegate.push("owner");
+    fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: "any-password" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    expect(await within(dialog).findByText(/Your sign-in cannot be confirmed for the administration: this account now has a delegate/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.getByTestId("probe-out").textContent).toBe("refused 0 step-up-cancelled false"));
+    expect(api.calls.filter((c) => c === "admin core-a admin/x-probe/delete")).toHaveLength(1);
+  });
+
   it("[FLOW10] account and setup calls refused before any request reject, as admin calls do", async () => {
     class Throwing extends MockPortalApi {
       override accountCall<T>(): Promise<T> {

@@ -7,13 +7,14 @@ import { SCOPE_RE, type Grant, type RoleEntry } from "./api";
  * Mock routes of the roles module (`npm run dev:mock`, tests), with the
  * server's shapes and refusals: role rows are platform-wide, a username is
  * known on its home core only, a grant is written by the account's home core
- * only (404 elsewhere), the last lasting owner grant cannot go.
+ * only (404 elsewhere) and never to an account with a delegate (400
+ * `account-has-delegate`), the last lasting owner grant cannot go.
  */
 
 interface State {
   rows: Array<{ userId: string; grants: Grant[]; updatedAt: number; sessionsRevokedAt: number | null }>;
-  /** Accounts by username: their id and home core. */
-  accounts: Record<string, { userId: string; home: string }>;
+  /** Accounts by username: their id, home core, and whether they have a delegate (or a pending delegation request). */
+  accounts: Record<string, { userId: string; home: string; delegated?: boolean }>;
   minted: number;
 }
 
@@ -69,6 +70,8 @@ export default defineMock({
         support: { userId: "id-support", home: "core-a" },
         developer: { userId: "id-developer", home: "core-a" },
         carol: { userId: "id-carol", home: "core-b" },
+        // The group account `developer` acts for: it has a delegate.
+        acme: { userId: "id-acme", home: "core-a", delegated: true },
       },
       minted: 0,
     }) satisfies State as unknown as Record<string, unknown>,
@@ -117,6 +120,12 @@ export default defineMock({
         // A core grants roles to its own accounts only (another core answers 404, nothing written).
         const account = Object.values(s.accounts).find((a) => a.userId === call.params.userId);
         if (account == null || account.home !== call.core?.id) throw new ApiError(404, "unknown-resource", "Unknown user");
+        // No administration while delegated: nothing written.
+        if (account.delegated === true) {
+          throw new ApiError(400, "invalid-operation", "This account has a delegate (or a pending delegation request): it gets no administrator role until it detaches its delegates.", {
+            id: "account-has-delegate",
+          });
+        }
         let row = s.rows.find((r) => r.userId === call.params.userId);
         if (row == null) {
           row = { userId: call.params.userId, grants: [], updatedAt: Date.now(), sessionsRevokedAt: null };

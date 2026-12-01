@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { Button, Notice, Table } from "../../contract";
+import { ApiError, Button, Notice, Table } from "../../contract";
 import type { AdminSessionInfo, RoleGrantView } from "../api/types";
 import { useShell } from "../shellContext";
 import { Card } from "./parts";
@@ -105,7 +105,9 @@ function MyRoles() {
                   shell
                     .requestStepUp()
                     .then(() => setRound((r) => r + 1))
-                    .catch((err: unknown) => setStepUpError(err instanceof Error ? err.message : String(err)));
+                    .catch((err: unknown) =>
+                      setStepUpError(err instanceof ApiError && err.accountHasDelegate ? t("stepUp.hasDelegate") : err instanceof Error ? err.message : String(err)),
+                    );
                 }}
               >
                 {t("myRoles.stepUpNow")}

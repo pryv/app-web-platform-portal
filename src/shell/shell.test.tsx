@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { defineModule, usePortal, type PortalModule } from "../contract";
 import { MODULES } from "../modules";
 import App from "./App";
@@ -227,6 +227,62 @@ describe("[SHELL] portal shell against the mock API", () => {
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
     expect(await screen.findByLabelText(/Administrator code/)).toBeTruthy();
     expect(screen.queryByText(refusal)).toBeNull();
+  });
+
+  it("[SHELL20] an account with a delegate: the admin session is refused, the page says why and offers no code", async () => {
+    const api = renderShell({ path: "/", scenario: { mfa: [], withDelegate: ["owner"] } });
+    await signIn("owner");
+    expect(await screen.findByText(/The account owner has a delegate \(or a pending delegation request\)/)).toBeTruthy();
+    expect(screen.getByText(/detach its delegates \(or cancel the request\) from a sign-in of the account itself/)).toBeTruthy();
+    expect(screen.queryByText(/holds no administrator role/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Enter an administrator code" })).toBeNull();
+    expect(api.calls).toContain("openAdminSession");
+  });
+
+  it("[SHELL21] claim with an account that has a delegate: refused, said so, the code is not used", async () => {
+    const api = renderShell({ path: "/claim", scenario: { mfa: [], withDelegate: ["developer"] } });
+    await signIn("developer");
+    fireEvent.change(await screen.findByLabelText(/Administrator code/), { target: { value: "MOCK-CODE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Redeem the code" }));
+    expect(await screen.findByText(/an account with a delegate holds no administrator role\. The code was not used/)).toBeTruthy();
+    expect(api.scenario.claimCodes["MOCK-CODE"]).toBeTruthy();
+    expect(api.scenario.grants.developer).toBeUndefined();
+  });
+
+  it("[SHELL22] a renewal refused because the account now has a delegate: at its end, the sign-in page says why", async () => {
+    let at = 1_700_000_000_000;
+    const now = () => at;
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const api = new MockPortalApi({ mfa: [] }, { now });
+      render(
+        <MemoryRouter initialEntries={["/my-roles"]}>
+          <ShellProvider api={api} apiRoot="https://reg.mock.test/" local={DEFAULT_LOCAL_SETTINGS} modules={MODULES} now={now}>
+            <App modules={MODULES} />
+          </ShellProvider>
+        </MemoryRouter>,
+      );
+      await signIn("owner");
+      expect(await screen.findByRole("heading", { name: "My roles" })).toBeTruthy();
+      api.scenario.withDelegate.push("owner");
+      // Active, four minutes before the end: the renewal is refused.
+      at += 56 * 60_000;
+      fireEvent.keyDown(window);
+      await act(async () => {
+        vi.advanceTimersByTime(15_000);
+      });
+      await waitFor(() => expect(api.calls).toContain("renewAdminSession"));
+      // Active until the end.
+      at += 4 * 60_000 + 1;
+      fireEvent.keyDown(window);
+      await act(async () => {
+        vi.advanceTimersByTime(15_000);
+      });
+      expect(await screen.findByText(/Your administrator session ended: this account now has a delegate/)).toBeTruthy();
+      expect(screen.queryByText("Your session ended. Sign in again.")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("[SHELL15] a failing module shows an error card, the shell stays up", async () => {

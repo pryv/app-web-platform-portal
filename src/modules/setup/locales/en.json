@@ -55,6 +55,7 @@
     "sessionEnded": "The setup session ended or the setup is no longer pending: enter the setup code again.",
     "mfaRequired": "Administrators sign in with a second factor on this platform: enable it on this account, sign out, sign in again with it, then repeat this step.",
     "tooMany": "Too many attempts: wait a few minutes, then try again.",
+    "hasDelegate": "This account has a delegate (or a pending delegation request): an account with a delegate does not become an administrator. Detach its delegates (or cancel the request) from a sign-in of the account, or use another account, then repeat this step.",
     "other": "The core refused: {{message}}"
   }
 }

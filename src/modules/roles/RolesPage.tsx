@@ -24,6 +24,7 @@ function refusal(err: unknown, t: Translate): string {
   if (err instanceof ApiError) {
     if (err.stepUpRequired || err.id === "step-up-cancelled") return t("stepUpNeeded");
     if (err.notHere) return t("notHere");
+    if (err.accountHasDelegate) return t("hasDelegate");
     if (err.status === 429) return t("tooMany");
   }
   return err instanceof Error ? err.message : String(err);

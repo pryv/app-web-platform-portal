@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, FormField, Modal, Notice, TextInput } from "../../contract";
+import { ADMIN_HAS_DELEGATE } from "../session";
 import { useShell } from "../shellContext";
 
 /**
@@ -46,7 +47,7 @@ export default function StepUpDialog() {
         }
       >
         <p className="mb-3 text-muted">{t("stepUp.intro", { username: stepUp.username })}</p>
-        {stepUp.error != null && <Notice tone="danger">{stepUp.error}</Notice>}
+        {stepUp.error != null && <Notice tone="danger">{stepUp.error === ADMIN_HAS_DELEGATE ? t("stepUp.hasDelegate") : stepUp.error}</Notice>}
         {stepUp.mfa ? (
           <FormField label={t("signIn.mfaCode")}>
             <TextInput value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" inputMode="numeric" required />
