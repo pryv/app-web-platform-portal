@@ -325,6 +325,13 @@ function homeOf(call: MockCall, userId: string): string | undefined {
   return stateOf(call).homeCores[userId] ?? call.cores[0]?.id;
 }
 
+/** The core's wording of each conflict reason (in its message). */
+const CONFLICT_TEXT: Record<string, string> = {
+  "own-account": "the reviewing administrator's account is the owner",
+  "delegate-of-owner": "the reviewing administrator's account is an active delegate of the owner",
+  "delegation-unverified": "a delegate of the owner could not be told apart from the reviewing administrator's account",
+};
+
 /**
  * Separation of duties, as the core checks it for an administrator session
  * (every caller of the mock is one): the reviewer's own account (decided on
@@ -333,19 +340,24 @@ function homeOf(call: MockCall, userId: string): string | undefined {
  * 'review-conflict'`), having written nothing; a home core that cannot read
  * the delegation records answers 503 `review-conflict-unavailable`.
  */
-function reviewConflict(call: MockCall, ownerId: string | undefined, data: Record<string, string>): void {
-  if (call.username == null || ownerId == null) return;
+function reviewConflict(call: MockCall, ownerId: string | undefined, data: Record<string, string>, subject: string, developer = false): void {
+  if (call.username == null) return;
   const s = stateOf(call);
   const reviewer = `id-${call.username}`;
-  const refuse = (reason: string) => {
-    throw new ApiError(403, "review-conflict-of-interest", `This review act is refused (reason ${reason}). Another reviewer decides.`, { ...data, reason });
+  const refuse = (reason: string): never => {
+    throw new ApiError(403, "review-conflict-of-interest", `This review act is refused: ${CONFLICT_TEXT[reason] ?? reason} (reason ${reason}). Another reviewer decides.`, { ...data, reason });
   };
+  // A developer's client always names its owner: one that does not is never cleared.
+  if (ownerId == null || ownerId === "") {
+    if (developer) refuse("delegation-unverified");
+    return;
+  }
   if (reviewer === ownerId) refuse("own-account");
   if (call.core?.id !== homeOf(call, ownerId)) {
-    throw new ApiError(421, "not-home-core", "The account this act is about is not on this core: its home core decides; send the request there.", { ...data, check: "review-conflict" });
+    throw new ApiError(421, "not-home-core", `The account that owns ${subject} is not on this core: its home core serves this request.`, { ...data, check: "review-conflict" });
   }
   if ((s.checkUnavailable ?? []).includes(ownerId)) {
-    throw new ApiError(503, "review-conflict-unavailable", "The delegation records of the account could not be read: nothing was done, try again.", data);
+    throw new ApiError(503, "review-conflict-unavailable", `Whether the reviewing administrator acts for the owner of ${subject} could not be checked: nothing was done, retry later.`, { ...data, check: "review-conflict" });
   }
   if ((s.delegates?.[ownerId] ?? []).includes(reviewer)) refuse("delegate-of-owner");
   if ((s.unverified ?? []).includes(ownerId)) refuse("delegation-unverified");
@@ -362,7 +374,7 @@ function act(
     const body = bodyOf(call);
     unknownParams(call, ["reason", ...known], body);
     const row = clientOr404(call);
-    if (separation) reviewConflict(call, row.owner?.userId, { clientId: row.clientId });
+    if (separation) reviewConflict(call, row.owner?.userId, { clientId: row.clientId }, "this application", row.origin === "developer");
     const note = reasonOf(body, required);
     const next = decide(row, call, note, body);
     const state = stateOf(call);
@@ -434,7 +446,7 @@ export default defineMock({
         if (status != null && !STATUSES.includes(status)) throw badParams(`\`status\` must be one of: ${STATUSES.join(", ")}.`, { status });
         if (level != null && !LEVELS.includes(level)) throw badParams(`\`level\` must be one of: ${LEVELS.join(", ")}.`, { level });
         if (region != null && !(region === "-" || /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(region))) {
-          throw badParams("`region` must be a region key, or `-` for the clients listing none.", { region });
+          throw badParams("`region` must be a region key, or `-` for the clients listing no region.", { region });
         }
         if (owner != null && !/^[A-Za-z0-9.~-]{1,64}$/.test(owner)) throw badParams("`owner` must be an account id.", { owner });
         const rows = Object.values(state.clients)
@@ -609,7 +621,7 @@ export default defineMock({
         const body = bodyOf(call);
         unknownParams(call, ["reason", "digest"], body);
         const row = clientOr404(call);
-        reviewConflict(call, row.owner?.userId, { clientId: row.clientId });
+        reviewConflict(call, row.owner?.userId, { clientId: row.clientId }, "this application", row.origin === "developer");
         const note = reasonOf(body, true);
         if (row.origin !== "developer") throw notApplicable(row);
         if (row.pending == null) throw new ApiError(409, "no-submission", `The client "${row.clientId}" has no submission waiting for a reviewer.`, { clientId: row.clientId });
@@ -665,7 +677,7 @@ export default defineMock({
         unknownParams(call, ["status", "displayName", "regions", "reason"], body);
         const userId = call.params.userId;
         if (!/^[A-Za-z0-9.~-]{1,64}$/.test(userId)) throw badParams("The publisher id (an account id) must be 1 to 64 of A-Z a-z 0-9 . ~ -.");
-        reviewConflict(call, userId, { publisherUserId: userId });
+        reviewConflict(call, userId, { publisherUserId: userId }, "the publisher row");
         if (!PUBLISHER_STATUSES.includes(body.status as string)) throw badParams(`\`status\` must be one of: ${PUBLISHER_STATUSES.join(", ")}.`);
         if (body.displayName != null && (typeof body.displayName !== "string" || body.displayName.trim() === "" || body.displayName.length > 128)) {
           throw badParams("displayName must be a non-empty text of at most 128 characters.");

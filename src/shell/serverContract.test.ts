@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { methodStepUps, parseServerSources, patternMatches } from "../../scripts/server-contract.mjs";
+import { methodStepUps, parseServerSources, patternMatches, withoutComments } from "../../scripts/server-contract.mjs";
 import type { MockRoute } from "../contract/mock";
 import { MODULES } from "../modules";
 import { MODULE_MOCKS } from "./api/mock";
@@ -55,7 +55,8 @@ const ROLES_AREA = `export const ROLE_ROUTES: readonly SystemRouteEntry[] = Obje
 const COMMON = "export const SESSION_ONLY = ['session'] as const;";
 const PERMISSIONS = `export const PERMISSIONS = Object.freeze([
   'users:read',
-  'roles:grant',
+  // The account's own name ('x') and [brackets] in a comment are not names.
+  'roles:grant', /* nor 'this' */
   'setup:write'
 ] as const);
 export const STEP_UP_PERMISSIONS: ReadonlySet<AdminPermission> = new Set<AdminPermission>([
@@ -72,6 +73,7 @@ const ROLES = `export const ROLES = Object.freeze(['owner', 'support'] as const)
 export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly AdminPermission[]>> = Object.freeze({
   owner: PERMISSIONS,
   support: Object.freeze([
+    // Support's 'read' names, see https://example.org/x
     'users:read'
   ] as const)
 });`;
@@ -94,10 +96,10 @@ const ALWAYS_STEP_UP: readonly string[] = METHOD_STEP_UP.filter((id) => STEP_UP_
 
 /**
  * Permissions of planned mock routes that a core release after the snapshot
- * adds: `users:erase` (`POST /system/admin/users/erase`, owners). Kept out of
- * the snapshot until that release is on the core's default branch.
+ * adds, kept out of the snapshot until that release is on the core's default
+ * branch. None at the moment.
  */
-const PLANNED_PERMISSIONS: readonly string[] = ["users:erase"];
+const PLANNED_PERMISSIONS: readonly string[] = [];
 
 describe("[SRV] the server's administration contract", () => {
   it("[SRV1] the snapshot parser reads the route table, the names and the role bundles", () => {
@@ -129,6 +131,9 @@ describe("[SRV] the server's administration contract", () => {
     expect(c.roleBundles).toEqual({ owner: ["users:read", "roles:grant", "setup:write"], support: ["users:read"] });
     expect(c.neverLockedCapabilities).toEqual(["setup", "roles"]);
     expect(c.methodStepUp).toEqual([]);
+    // Comments are dropped, the `//` of a quoted URL is kept.
+    expect(withoutComments("['a', // it's\n  'b' /* 'c' */]")).toBe("['a', \n  'b' ]");
+    expect(withoutComments("const u = 'https://x.org';")).toBe("const u = 'https://x.org';");
     // A layout the parser does not know is an error, not an empty contract.
     expect(() => parseServerSources({ table: "", areas: {}, permissions: "", capabilities: "", roles: "", lockdown: "" })).toThrow();
   });

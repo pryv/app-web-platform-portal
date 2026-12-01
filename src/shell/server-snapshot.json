@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "pryv/open-pryv.io",
-    "commit": "78ab63c68b8227feb0f31527a744573a64e809b2"
+    "commit": "55c0b22033a7844d98dbbe4cb541c9e270ec3542"
   },
   "routes": [
     {
@@ -766,6 +766,15 @@
       "permission": "dns:write",
       "breakGlass": false,
       "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/users/erase",
+      "methodId": "system.users.erase",
+      "auth": "admin",
+      "permission": "users:erase",
+      "breakGlass": false,
+      "accepts": null
     }
   ],
   "permissions": [
@@ -778,6 +787,7 @@
     "users:write",
     "users:delete",
     "users:resetMfa",
+    "users:erase",
     "invitations:read",
     "invitations:write",
     "cores:read",
@@ -833,7 +843,8 @@
     "roles:grant",
     "setup:write",
     "delegation:write",
-    "bootstrap:issue"
+    "bootstrap:issue",
+    "users:erase"
   ],
   "regionScopedPermissions": [
     "oauthClients:read",
@@ -956,6 +967,7 @@
       "users:write",
       "users:delete",
       "users:resetMfa",
+      "users:erase",
       "invitations:read",
       "invitations:write",
       "cores:read",
@@ -1071,6 +1083,7 @@
     "system.dnsRecords.set",
     "system.observability.set",
     "system.platformConfig.delete",
-    "system.platformConfig.set"
+    "system.platformConfig.set",
+    "system.users.erase"
   ]
 }

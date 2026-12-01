@@ -6,7 +6,7 @@ import { MODULES } from "../../modules";
 import App from "../../shell/App";
 import { MockPortalApi, type MockScenario } from "../../shell/api/mock";
 import type { AdminSession } from "../../shell/api/types";
-import { homeCoreUrlOf, isUnknownExtId } from "./api";
+import { erasureRefusal, homeCoreUrlOf, isUnknownExtId } from "./api";
 import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
 import { SERVER_PERMISSIONS } from "../../shell/serverNames";
 import { ShellProvider } from "../../shell/ShellProvider";
@@ -56,9 +56,9 @@ class Recording extends MockPortalApi {
   }
 }
 
-/** An owner holding `users:erase` (a permission of a core release after the snapshot). */
+/** An owner holding every permission (`users:erase` included), the calls recorded. */
 function renderErase(path: string, refuse?: (path: string, body: Record<string, unknown> | null) => ApiError | null) {
-  const all = [...SERVER_PERMISSIONS, "users:erase"];
+  const all = [...SERVER_PERMISSIONS];
   const api = new Recording({ mfa: [], permissions: { owner: { "core-a": all, "core-b": all } } });
   if (refuse != null) api.refuse = refuse;
   render(
@@ -250,7 +250,8 @@ describe("[USRS] accounts module", () => {
   });
 
   it("[USRS15] erase: hidden without users:erase; a cancelled step-up erases nothing", async () => {
-    renderShell("/users/account#core=core-a&username=bobby");
+    const noErase = SERVER_PERMISSIONS.filter((p) => p !== "users:erase");
+    renderShell("/users/account#core=core-a&username=bobby", { permissions: { owner: { "core-a": noErase, "core-b": noErase } } });
     await signIn();
     await screen.findByRole("region", { name: "Platform registration" });
     expect(screen.queryByRole("region", { name: "Erase account" })).toBeNull();
@@ -317,6 +318,21 @@ describe("[USRS] accounts module", () => {
     expect(isUnknownExtId(new ApiError(404, "unknown-resource", "Unknown resource"))).toBe(false);
     expect(homeCoreUrlOf(new ApiError(400, "invalid-operation", "x", { homeCoreUrl: "https://core-b.mock.test/" }))).toBe("https://core-b.mock.test/");
     expect(homeCoreUrlOf(new ApiError(400, "invalid-parameters-format", "x", { homeCoreUrl: "https://core-b.mock.test/" }))).toBeNull();
+  });
+
+  it("[USRS19] erase refusals are read in the core's shapes", () => {
+    const op = (data: Record<string, unknown>) => new ApiError(400, "invalid-operation", "m", data);
+    expect(erasureRefusal(op({ id: "account-changed" }))).toEqual({ kind: "account-changed" });
+    expect(erasureRefusal(op({ id: "administrator-account" }))).toEqual({ kind: "administrator-account" });
+    // An erasure already running (a dry run), or a running one withdrawn meanwhile: the account id only.
+    expect(erasureRefusal(op({ userId: "u1" }))).toEqual({ kind: "in-progress" });
+    expect(erasureRefusal(op({ id: "last-owner", guard: "admin-last-owner" }))).toMatchObject({ kind: "guard", id: "last-owner", guard: "admin-last-owner", unavailable: false });
+    // A guard that could not decide names itself, without an id.
+    expect(erasureRefusal(op({ guard: "cmc-controlled", unavailable: true }))).toMatchObject({ kind: "guard", id: null, guard: "cmc-controlled", unavailable: true });
+    expect(erasureRefusal(new ApiError(403, "forbidden", "m", { setting: "user-account.delete" }))).toEqual({ kind: "switched-off" });
+    // The step-up refusal and a home-core redirection are not erasure refusals.
+    expect(erasureRefusal(new ApiError(403, "forbidden", "m", { stepUp: true }))).toBeNull();
+    expect(erasureRefusal(op({ homeCoreUrl: "https://core-b.mock.test/" }))).toBeNull();
   });
 
   it("[USRS12] external id release: a core whose admin gate refuses is said to need a local grant, not 'not held'", async () => {

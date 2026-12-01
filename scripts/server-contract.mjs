@@ -45,14 +45,24 @@ export function methodStepUps(files) {
   return [...out].sort();
 }
 
+/**
+ * The text without its comments: block comments, and line comments that
+ * start a line or follow a separator (`// x` after `,`, `[`, `(` or a space;
+ * never the `//` of a quoted URL). A comment inside a list (an apostrophe,
+ * a bracket) would otherwise be read as names.
+ */
+export function withoutComments(text) {
+  return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[\s,[(])\/\/[^\n]*/gm, "$1");
+}
+
 function quoted(text) {
-  return [...text.matchAll(/'([^']*)'/g)].map((m) => m[1]);
+  return [...withoutComments(text).matchAll(/'([^']*)'/g)].map((m) => m[1]);
 }
 
 /** The quoted names of `export const <name> ... ([ ... ])` (an array or a Set). */
 export function namedList(source, name) {
   const re = new RegExp(`export const ${name}\\b[^=]*=\\s*(?:Object\\.freeze\\(\\[|new Set(?:<[^>]*>)?\\(\\[)([\\s\\S]*?)\\]`);
-  const m = re.exec(source);
+  const m = re.exec(withoutComments(source));
   if (m == null) throw new Error(`${name} not found`);
   return quoted(m[1]);
 }
@@ -109,7 +119,7 @@ export function capabilityList(source) {
 /** ROLES and ROLE_PERMISSIONS of roles.ts (`owner: PERMISSIONS` expands to every permission). */
 export function roleBundles(source, permissions) {
   const roles = namedList(source, "ROLES");
-  const m = /export const ROLE_PERMISSIONS[^=]*=\s*Object\.freeze\(\{([\s\S]*?)\n\}\);/.exec(source);
+  const m = /export const ROLE_PERMISSIONS[^=]*=\s*Object\.freeze\(\{([\s\S]*?)\n\}\);/.exec(withoutComments(source));
   if (m == null) throw new Error("ROLE_PERMISSIONS not found");
   const out = {};
   for (const x of m[1].matchAll(/(?:'([\w-]+)'|([\w]+)):\s*(PERMISSIONS|Object\.freeze\(\[([\s\S]*?)\]\s*as const\))/g)) {

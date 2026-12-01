@@ -26,6 +26,8 @@ interface State {
   administrators?: string[];
   /** Erasure: `user-account.delete` does not list `adminToken` on the cores. */
   deletionsOff?: boolean;
+  /** Erasure: an erasure of these accounts is already running (a dry run says so). */
+  inProgress?: string[];
 }
 
 function account(username: string, schedule: Account["schedule"] = "none"): Account {
@@ -128,11 +130,9 @@ export default defineMock({
       },
     },
     {
-      // Served by a core release after the snapshot (its permission `users:erase` too): the shapes of that release.
       method: "POST",
       path: "admin/users/erase",
       permission: "users:erase",
-      planned: true,
       // The core's method asks for it on every call, dry runs included.
       stepUp: true,
       check: (call) => {
@@ -142,8 +142,10 @@ export default defineMock({
         if (typeof body.username !== "string" || body.username === "" || body.username.length > 100) {
           throw new ApiError(400, "invalid-parameters-format", "`username` must be the name of the account to erase.");
         }
-        if (body.userId != null && typeof body.userId !== "string") throw new ApiError(400, "invalid-parameters-format", "`userId`, when given, must be the id of the account to erase.");
-        if (body.dryRun != null && typeof body.dryRun !== "boolean") throw new ApiError(400, "invalid-parameters-format", "`dryRun` must be true or false.");
+        if (body.userId != null && (typeof body.userId !== "string" || body.userId === "" || body.userId.length > 128)) {
+          throw new ApiError(400, "invalid-parameters-format", "`userId`, when given, must be the id of the account to erase (as a dry run answers it).");
+        }
+        if (body.dryRun != null && typeof body.dryRun !== "boolean") throw new ApiError(400, "invalid-parameters-format", "`dryRun` must be true or false.", { dryRun: body.dryRun });
         if (state(call).deletionsOff === true) {
           throw new ApiError(403, "forbidden", "Account deletion by an administrator is switched off on this core: `user-account.delete` does not list adminToken.", { setting: "user-account.delete" });
         }
@@ -162,11 +164,19 @@ export default defineMock({
         }
         const roleGrants = (s.administrators ?? []).includes(a.username) ? [{ role: "support", scope: "platform" }] : [];
         if (roleGrants.length > 0 && !call.permissions.includes("roles:grant")) {
-          throw new ApiError(400, "invalid-operation", "This account holds an administrator role: revoke its roles first.", { id: "administrator-account" });
+          throw new ApiError(400, "invalid-operation", "This account holds an administrator role: only an administrator who can revoke roles (a platform owner) erases it; revoke its roles first.", { id: "administrator-account" });
+        }
+        if (body.dryRun === true && (s.inProgress ?? []).includes(a.username)) {
+          throw new ApiError(400, "invalid-operation", "An erasure of this account is already in progress.", { userId: a.id });
         }
         const objection = s.guards?.[a.username];
         if (objection != null) {
-          throw new ApiError(400, "invalid-operation", objection.unavailable === true ? "A deletion guard could not answer." : "This account is the last owner of the platform.", objection);
+          // The core's shapes: an objection names its guard; a guard that could not decide has no id.
+          const data = objection.unavailable === true ? { guard: objection.guard, unavailable: true } : { id: objection.id, guard: objection.guard };
+          const message = objection.unavailable === true
+            ? `the deletion check "${objection.guard}" could not be done (see the server log)`
+            : "This account holds the last owner role of the platform: grant the owner role to another account first.";
+          throw new ApiError(400, "invalid-operation", message, data);
         }
         const erasure = { userId: a.id, username: a.username, dryRun: body.dryRun === true, roleGrants };
         if (body.dryRun === true) return { erasure };
