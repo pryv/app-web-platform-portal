@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { Button, FormField, Notice, TextArea, useConfirm, usePortal } from "../../contract";
-import { appName, listApps, type App, type ValidationLevel } from "./devApi";
+import { ApiError, Button, FormField, Notice, TextArea, useConfirm, usePortal } from "../../contract";
+import { appName, byLabel, DELEGATE_TAG, listApps, listDelegates, type App, type ValidationLevel } from "./devApi";
 import { devErrorText, NS, paths, useLoad } from "./logic";
 
 /**
@@ -34,6 +34,50 @@ export function DeveloperGate(props: { children: ReactNode }) {
     );
   }
   return <>{props.children}</>;
+}
+
+/**
+ * In a confirmation, while the signed-in account acts for another account:
+ * whose account the act changes, and in whose name it is recorded.
+ */
+export function ActingNote() {
+  const { t } = useTranslation(NS);
+  const { publisher } = usePortal();
+  if (publisher?.acting == null) return null;
+  return (
+    <p className="mt-2 font-medium" data-testid="acting-confirm">
+      {t("acting.confirm", { account: publisher.username, delegate: publisher.acting.delegateUsername })}
+    </p>
+  );
+}
+
+/** An application the core does not know here: it may be another publisher's, when the signed-in account acts for others. */
+export function OtherPublisherHint(props: { error: unknown }) {
+  const { t } = useTranslation(NS);
+  const { publisher } = usePortal();
+  if (!(props.error instanceof ApiError) || props.error.status !== 404 || publisher?.canSwitch !== true) return null;
+  return (
+    <p className="mb-2 text-sm text-muted" data-testid="other-publisher-hint">
+      {t("acting.otherPublisher", { account: publisher.username })}
+    </p>
+  );
+}
+
+/** Who submitted the waiting request, as the core recorded it (`pending.by`). */
+export function SubmittedBy(props: { by: string }) {
+  const { t } = useTranslation(NS);
+  const { api, publisher } = usePortal();
+  // The delegates are read only to name another delegate (the reader's own relationship needs no call).
+  const own = publisher?.acting != null && props.by === `${DELEGATE_TAG}${publisher.acting.relId}`;
+  const needs = props.by.startsWith(DELEGATE_TAG) && !own;
+  const delegates = useLoad(() => (needs ? listDelegates(api) : Promise.resolve([])), [needs]);
+  const label = byLabel(props.by, publisher, delegates.data ?? []);
+  if (label == null) return null;
+  return (
+    <p className="mb-2 text-sm" data-testid="submitted-by">
+      {t(`pending.submittedBy.${label.kind}`, { username: label.kind === "delegate" ? label.username : "" })}
+    </p>
+  );
 }
 
 /** Said when a stream held more events of a type than the page read (`EventWindow.full`). */

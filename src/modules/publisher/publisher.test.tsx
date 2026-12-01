@@ -111,6 +111,35 @@ describe("[PDPB] publisher", () => {
     expect(within(form).getByText(/gives no https address for them/)).toBeTruthy();
   });
 
+  it("[PDPB9] acting for a group account: the request and the terms name the account and the delegate; not acting: how to add a delegate", async () => {
+    const publisher = { username: "acme", acting: { delegateUsername: "developer", relId: "rel-developer-acme" }, canSwitch: true };
+    const h = renderDevPages({ mock, routes: ROUTES, publisher, state: seeded((s) => (s.publisher = null)) });
+    const form = await screen.findByRole("form", { name: "Ask for a validation" });
+    expect(within(form).getByTestId("acting-request").textContent).toBe(
+      "You ask for this validation for the account acme, as its delegate developer: the request is recorded on acme's account in your name.",
+    );
+    expect(within(form).getByTestId("acting-terms").textContent).toBe("You accept these terms for acme; the acceptance is recorded as made by its delegate developer.");
+    expect(screen.queryByTestId("delegate-hint")).toBeNull();
+    fireEvent.click(within(form).getByLabelText("I accept the developer terms, version 2"));
+    fireEvent.click(within(form).getByRole("button", { name: "Ask for a validation" }));
+    expect(await screen.findByText("Request sent: a reviewer will decide.")).toBeTruthy();
+    expect(h.bodies.at(-1)).toEqual({ termsVersion: "2" });
+    cleanup();
+    // New terms on a validated publisher, acting: the terms sentence.
+    renderDevPages({ mock, routes: ROUTES, publisher, state: seeded((s) => (s.terms = { url: "https://terms.mock.test/v3", version: "3" })) });
+    const terms = await screen.findByRole("form", { name: "Ask for a validation" });
+    expect(within(terms).getByTestId("acting-request").textContent).toMatch(/^You accept the new terms for the account acme, as its delegate developer/);
+    cleanup();
+    // Not acting: no such sentence, and how to let another account manage this publisher.
+    renderDevPages({ mock, routes: ROUTES, state: seeded((s) => (s.publisher = null)) });
+    const own = await screen.findByRole("form", { name: "Ask for a validation" });
+    expect(within(own).queryByTestId("acting-request")).toBeNull();
+    expect(within(own).queryByTestId("acting-terms")).toBeNull();
+    expect(screen.getByTestId("delegate-hint").textContent).toBe(
+      "To let another account manage this publisher's applications, make it a delegate of this account (account settings).",
+    );
+  });
+
   it("[PDPB5] not delegated: not available, nothing called", async () => {
     const h = renderDevPages({ mock, routes: ROUTES, developer: { registration: "curated", whoMayRegister: "anyAccount" } });
     expect(await screen.findByTestId("developer-unavailable")).toBeTruthy();

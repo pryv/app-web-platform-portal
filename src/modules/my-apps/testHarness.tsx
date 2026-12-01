@@ -1,7 +1,16 @@
 import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { ApiError, ModuleContext, type CoreRef, type DeveloperPolicy, type ModuleApi, type PortalContext, type PortalModuleContext } from "../../contract";
+import {
+  ApiError,
+  ModuleContext,
+  type CoreRef,
+  type DeveloperPolicy,
+  type ModuleApi,
+  type PortalContext,
+  type PortalModuleContext,
+  type PublisherContext,
+} from "../../contract";
 import { matchPattern, type MockCall, type MockMethod, type MockRoute, type ModuleMock } from "../../contract/mock";
 
 /**
@@ -23,6 +32,12 @@ export interface DevHarnessOptions {
   /** Default: delegated, any account. */
   developer?: DeveloperPolicy | null;
   username?: string;
+  /**
+   * Developer space: the publisher account (`usePortal().publisher`). With
+   * `acting`, account routes answer as that account (the account acted for).
+   * Default: none (the signed-in account itself).
+   */
+  publisher?: PublisherContext | null;
   /** Admin space: the administrator's permissions on every core. */
   permissions?: string[];
   cores?: CoreRef[];
@@ -63,7 +78,8 @@ export function renderDevPages(opts: DevHarnessOptions): DevHarness {
       const params = matchPattern(route.path, bare);
       if (params == null) continue;
       if (kind === "admin" && route.permission != null && !permissions.includes(route.permission)) throw new ApiError(404, "unknown-resource", "Not found");
-      const call: MockCall = { method, path: bare, params, query: new URLSearchParams(query), body, core, cores, username, permissions, state };
+      const caller = kind === "account" && opts.publisher?.acting != null ? opts.publisher.username : username;
+      const call: MockCall = { method, path: bare, params, query: new URLSearchParams(query), body, core, cores, username: caller, permissions, state };
       route.check?.(call);
       return await route.handle(call);
     }
@@ -104,6 +120,7 @@ export function renderDevPages(opts: DevHarnessOptions): DevHarness {
     readOnly: opts.readOnly ?? false,
     setup: null,
     developer: opts.developer === undefined ? DELEGATED : opts.developer,
+    publisher: opts.publisher ?? null,
     api,
   };
   render(

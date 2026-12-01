@@ -1,10 +1,11 @@
-import { ApiError, type ModuleApi } from "../../contract";
+import { ApiError, type ModuleApi, type PublisherContext } from "../../contract";
 
 /**
- * The developer API of the signed-in account (`/<username>/oauth-apps`,
- * `/<username>/oauth-publisher`, called with `api.account()`), and the events
- * of the developer space in that account (drafts, tester proposals, thread
- * messages, decision notices), read and written with the events API.
+ * The developer API of the publisher account (`/<username>/oauth-apps`,
+ * `/<username>/oauth-publisher`, called with `api.account()`: the signed-in
+ * account, or the account it acts for as a delegate), and the events of the
+ * developer space in that account (drafts, tester proposals, thread messages,
+ * decision notices), read and written with the events API.
  *
  * Shared by the developer modules (`my-apps`, `app-team`, `publisher`,
  * `review-thread`): they import it from this folder.
@@ -379,6 +380,56 @@ export async function getPublisher(api: ModuleApi): Promise<PublisherAnswer> {
 
 export async function requestPublisher(api: ModuleApi, params: { displayName?: string; termsVersion?: string }): Promise<PublisherAnswer> {
   return parsePublisherAnswer(await api.account("oauth-publisher/request", json("POST", params)));
+}
+
+/** A delegate of the publisher account, as `delegations.listDelegates` names it. */
+export interface DelegateRef {
+  relId: string;
+  username: string;
+}
+
+/**
+ * The publisher account's delegates (`GET delegations/delegates`, answered to
+ * the owner and to a delegate), to name who submitted. Any refusal: none
+ * known (the pages then say "a delegate").
+ */
+export async function listDelegates(api: ModuleApi): Promise<DelegateRef[]> {
+  try {
+    const body = await api.account<{ delegates?: unknown }>("delegations/delegates");
+    return (Array.isArray(body?.delegates) ? body.delegates : []).flatMap((d: unknown) => {
+      if (!isObject(d) || typeof d.relId !== "string" || !isObject(d.delegate) || typeof d.delegate.username !== "string") return [];
+      return [{ relId: d.relId, username: d.delegate.username }];
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** Who made an act the core recorded as `by` (an account id, or `delegate:<relationship id>`), as the page says it. */
+export type ByLabel =
+  | { kind: "you" }
+  | { kind: "youDelegate" }
+  | { kind: "delegate"; username: string }
+  | { kind: "aDelegate" }
+  | { kind: "owner" };
+
+export const DELEGATE_TAG = "delegate:";
+
+/**
+ * `by` for the reader: the signed-in account acting as a delegate sees its own
+ * relationship as "you (as delegate)"; another delegate is named when the
+ * publisher's delegates list it; anything else that is not a delegate's is
+ * the account owner (the reader itself when not acting).
+ */
+export function byLabel(by: string, publisher: PublisherContext | null | undefined, delegates: readonly DelegateRef[]): ByLabel | null {
+  if (by === "") return null;
+  if (by.startsWith(DELEGATE_TAG)) {
+    const relId = by.slice(DELEGATE_TAG.length);
+    if (publisher?.acting != null && publisher.acting.relId === relId) return { kind: "youDelegate" };
+    const known = delegates.find((d) => d.relId === relId);
+    return known != null ? { kind: "delegate", username: known.username } : { kind: "aDelegate" };
+  }
+  return publisher?.acting != null ? { kind: "owner" } : { kind: "you" };
 }
 
 /** The id of the access this portal calls with (`access-info`), or null when the core does not say. */

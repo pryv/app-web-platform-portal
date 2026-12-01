@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { Button, FormField, Notice, TextArea, usePortal, useSelection } from "../../contract";
 import { appName, appStreamId, createEvent, ensureAppStream, EVENT_TYPES, getApp, streamEvents, type App } from "../my-apps/devApi";
 import { devErrorText, formatTime, NS as DEV, paths, useLoad } from "../my-apps/logic";
-import { AppPicker, DeveloperGate, DevError, LevelBadge, Loading, WindowFull } from "../my-apps/parts";
+import { AppPicker, DeveloperGate, DevError, LevelBadge, Loading, OtherPublisherHint, WindowFull } from "../my-apps/parts";
 import { threadOf, type ThreadEntry as Entry } from "./thread";
 
 /**
@@ -43,7 +43,14 @@ function Thread(props: { id: string }) {
   const messages = useLoad(() => streamEvents(api, appStreamId(props.id), EVENT_TYPES.message), [props.id]);
   const decisions = useLoad(() => streamEvents(api, appStreamId(props.id), EVENT_TYPES.decision), [props.id]);
   if (app.loading) return <Loading />;
-  if (app.error != null) return <DevError error={app.error} />;
+  if (app.error != null) {
+    return (
+      <>
+        <DevError error={app.error} />
+        <OtherPublisherHint error={app.error} />
+      </>
+    );
+  }
   const a = app.data as App;
   const events = {
     loading: messages.loading || decisions.loading,

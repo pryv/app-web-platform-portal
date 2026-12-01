@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { Button, Notice, Table, useConfirm, usePortal, useSelection, type Column } from "../../contract";
 import { appName, appStreamId, ensureAppStream, getApp, type App } from "../my-apps/devApi";
 import { devErrorText, formatTime, NS as DEV, paths, useLoad } from "../my-apps/logic";
-import { AppPicker, DeveloperGate, DevError, Loading } from "../my-apps/parts";
+import { ActingNote, AppPicker, DeveloperGate, DevError, Loading, OtherPublisherHint } from "../my-apps/parts";
 import { appStreamExists, endMembership, listMembers, memberLabel, type TeamMember } from "./team";
 
 /**
@@ -36,7 +36,9 @@ export default function AppTeamPage() {
 function Team(props: { id: string }) {
   const { t } = useTranslation(NS);
   const dev = useTranslation(DEV);
-  const { api, username } = usePortal();
+  const { api, username, publisher } = usePortal();
+  // The group account the team belongs to: the one acted for, else the signed-in account.
+  const account = publisher?.username ?? username ?? "";
   const streamId = appStreamId(props.id);
   const app = useLoad(() => getApp(api, props.id), [props.id]);
   const exists = useLoad(() => appStreamExists(api, streamId), [streamId]);
@@ -46,7 +48,14 @@ function Team(props: { id: string }) {
   const [dialog, confirm] = useConfirm();
 
   if (app.loading) return <Loading />;
-  if (app.error != null) return <DevError error={app.error} />;
+  if (app.error != null) {
+    return (
+      <>
+        <DevError error={app.error} />
+        <OtherPublisherHint error={app.error} />
+      </>
+    );
+  }
   const a = app.data as App;
 
   async function act(run: () => Promise<void>, done: string) {
@@ -68,7 +77,12 @@ function Team(props: { id: string }) {
     const who = memberLabel(m, t("members.unknown"));
     const ok = await confirm({
       title: t("members.endTitle", { member: who }),
-      message: <p>{m.teams.length > 1 ? t("members.endBodyTeams", { count: m.teams.length }) : t("members.endBody")}</p>,
+      message: (
+        <>
+          <p>{m.teams.length > 1 ? t("members.endBodyTeams", { count: m.teams.length }) : t("members.endBody")}</p>
+          <ActingNote />
+        </>
+      ),
       confirmLabel: t("members.end"),
       tone: "danger",
     });
@@ -143,7 +157,7 @@ function Team(props: { id: string }) {
 
       <h2 className="mb-2 mt-4 text-lg font-medium">{t("join.title")}</h2>
       <ol className="mb-3 list-decimal pl-6">
-        <li>{t("join.step1", { account: username ?? "", team: streamId })}</li>
+        <li>{t("join.step1", { account, team: streamId })}</li>
         <li>{t("join.step2")}</li>
         <li>{t("join.step3")}</li>
       </ol>

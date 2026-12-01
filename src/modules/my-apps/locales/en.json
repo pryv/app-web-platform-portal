@@ -54,6 +54,7 @@
     "noAppArea": "This account has no area for applications' data (the CMC apps stream): the app's stream could not be created.",
     "streamNameTaken": "Other streams of this account hold the names the stream {{id}} could take: rename them, then try again.",
     "forbidden": "This session cannot use the developer API: sign in with the account's own password.",
+    "ownerOnly": "Only the account's owner can do this: a delegate's token may not.",
     "notFound": "Not found: this account has no such application.",
     "unreachable": "The platform could not be reached: {{message}}",
     "other": "The platform refused it: {{message}}"
@@ -191,7 +192,18 @@
     "withdrawTitle": "Withdraw the review request of {{name}}?",
     "withdrawBody": "Only the request is taken back: nothing already applied is rolled back.",
     "withdrawn": "Review request withdrawn.",
-    "nothing": "No review request was waiting."
+    "nothing": "No review request was waiting.",
+    "submittedBy": {
+      "you": "Submitted by you.",
+      "youDelegate": "Submitted by you, as a delegate of this account.",
+      "delegate": "Submitted by {{username}}, a delegate of this account.",
+      "aDelegate": "Submitted by a delegate of this account.",
+      "owner": "Submitted by the account's owner."
+    }
+  },
+  "acting": {
+    "confirm": "This acts on the account {{account}}, as its delegate {{delegate}}: the platform records it in your name.",
+    "otherPublisher": "This application is not one of {{account}}'s: it may belong to another publisher account you act for. Pick that account in the header."
   },
   "credentials": {
     "title": "Credentials",

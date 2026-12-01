@@ -1,5 +1,6 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { ApiError } from "../../contract";
 import mock, { type DevMockState } from "../my-apps/mock";
 import { renderDevPages } from "../my-apps/testHarness";
 import AppTeamPage from "./AppTeamPage";
@@ -41,6 +42,41 @@ describe("[PDAT] app team", () => {
     expect(await screen.findByText("Stream created.")).toBeTruthy();
     expect(stateOf(h).streams.some((x) => x.id === ":_cmc:apps:pryv-platform-portal:dev-sleep-diary")).toBe(true);
     expect(screen.queryByRole("button", { name: "Create the stream" })).toBeNull();
+  });
+
+  it("[PDAT6] acting for the group: ending a membership names the account; joining names the group acted for", async () => {
+    const publisher = { username: "acme", acting: { delegateUsername: "developer", relId: "rel-developer-acme" }, canSwitch: true };
+    const h = renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/team#id=dev-step-counter", publisher });
+    expect(await screen.findByText(`The person signs in to the group-member app with their own account and asks to join the group acme, team ${STEPS}.`)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "End the membership of bob@mock.test" }));
+    const dialog = await screen.findByRole("dialog", { name: "End the membership of bob@mock.test?" });
+    expect(within(dialog).getByTestId("acting-confirm").textContent).toBe("This acts on the account acme, as its delegate developer: the platform records it in your name.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "End membership" }));
+    expect(await screen.findByText("Membership of bob@mock.test ended: the platform removes its accesses.")).toBeTruthy();
+    expect(stateOf(h).accesses.some((a) => a.id === "acc-member-bob")).toBe(false);
+  });
+
+  it("[PDAT7] a core that keeps ending a membership to the owner (delegate refused) is told so", async () => {
+    renderDevPages({
+      mock,
+      routes: ROUTES,
+      path: "/developer/apps/team#id=dev-step-counter",
+      publisher: { username: "acme", acting: { delegateUsername: "developer", relId: "rel-developer-acme" }, canSwitch: true },
+      refuse: (kind, method, path) =>
+        kind === "account" && method === "POST" && path === "events"
+          ? new ApiError(400, "delegation-grant-requires-owner", "Writing \"consent/revoke-cmc\" with a token obtained through account delegation is not allowed")
+          : null,
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "End the membership of bob@mock.test" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "End membership" }));
+    expect(await screen.findByText("Only the account's owner can do this: a delegate's token may not.")).toBeTruthy();
+  });
+
+  it("[PDAT8] not acting: the confirmation carries no acting sentence", async () => {
+    renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/team#id=dev-step-counter" });
+    fireEvent.click(await screen.findByRole("button", { name: "End the membership of bob@mock.test" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByTestId("acting-confirm")).toBeNull();
   });
 
   it("[PDAT4] a member is an access with the cmc member role holding the app's stream", () => {

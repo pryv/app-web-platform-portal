@@ -76,6 +76,8 @@ export function devErrorText(t: TFunction, err: unknown): string {
       return t("errors.streamNameTaken", { id: typeof data.id === "string" ? data.id : "" });
     case "forbidden":
       return t("errors.forbidden");
+    case "delegation-grant-requires-owner":
+      return t("errors.ownerOnly");
   }
   if (err.status === 404) return t("errors.notFound");
   if (err.status === 0) return t("errors.unreachable", { message: err.message });

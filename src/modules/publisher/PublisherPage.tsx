@@ -27,7 +27,7 @@ export default function PublisherPage() {
 
 function Publisher() {
   const { t } = useTranslation(NS);
-  const { api } = usePortal();
+  const { api, publisher } = usePortal();
   const loaded = useLoad(() => getPublisher(api), []);
   const notices = useLoad(() => streamEvents(api, SPACE_STREAM_ID, EVENT_TYPES.publisherDecision), []);
   const [done, setDone] = useState<string | null>(null);
@@ -47,6 +47,11 @@ function Publisher() {
     <section>
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
       <p className="mb-3 text-muted">{t("intro")}</p>
+      {publisher?.acting == null && (
+        <p className="mb-3 text-sm text-muted" data-testid="delegate-hint">
+          {t("delegateHint")}
+        </p>
+      )}
       {done != null && <Notice tone="success">{done}</Notice>}
       <dl className="mb-4 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
         <dt className="font-medium">{t("status.label")}</dt>
@@ -83,7 +88,8 @@ function Publisher() {
 function RequestForm(props: { answer: PublisherAnswer; onDone: (text: string) => void }) {
   const { t } = useTranslation(NS);
   const dev = useTranslation(DEV);
-  const { api } = usePortal();
+  const { api, publisher } = usePortal();
+  const acting = publisher?.acting != null ? { account: publisher.username, delegate: publisher.acting.delegateUsername } : null;
   const { publisher: p, terms } = props.answer;
   const validated = p.status === "validated";
   const acceptedCurrent = terms == null || p.agreement?.version === terms.version;
@@ -119,6 +125,11 @@ function RequestForm(props: { answer: PublisherAnswer; onDone: (text: string) =>
     <form aria-label={t("request.title")} onSubmit={submit} className="mb-4 rounded border border-divider bg-card p-4">
       <h2 className="mb-2 text-lg font-medium">{t(validated ? "request.titleTerms" : "request.title")}</h2>
       <p className="mb-3 text-sm text-muted">{t(validated ? "request.introTerms" : "request.intro")}</p>
+      {acting != null && (
+        <p className="mb-3 font-medium" data-testid="acting-request">
+          {t(validated ? "request.actingTerms" : "request.acting", acting)}
+        </p>
+      )}
       {error != null && <Notice tone="danger">{error}</Notice>}
       {!validated && (
         <FormField label={t("request.name")} hint={t("request.nameHint")} error={nameProblem ?? undefined}>
@@ -137,6 +148,11 @@ function RequestForm(props: { answer: PublisherAnswer; onDone: (text: string) =>
               <span className="text-muted">{t("request.noTermsLink")}</span>
             )}
           </p>
+          {acting != null && (
+            <p className="mb-1 text-sm" data-testid="acting-terms">
+              {t("request.acceptActing", acting)}
+            </p>
+          )}
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} disabled={busy} />
             <span>{t("request.accept", { version: terms.version })}</span>

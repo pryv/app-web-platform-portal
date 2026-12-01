@@ -26,7 +26,7 @@ import {
   type Registration,
 } from "./devApi";
 import { devErrorText, formatTime, NS, paths, proposedUsernames, useLoad } from "./logic";
-import { DeveloperGate, DevError, LevelBadge, Loading, SecretPanel, ShownValue, WindowFull } from "./parts";
+import { ActingNote, DeveloperGate, DevError, LevelBadge, Loading, OtherPublisherHint, SecretPanel, ShownValue, SubmittedBy, WindowFull } from "./parts";
 import { AUTH_METHODS, changedFields, formOf, formProblems, registrationFromForm } from "./registration";
 import RegistrationFields from "./RegistrationFields";
 
@@ -84,7 +84,14 @@ function AppView(props: { id: string }) {
       <>
         {panel}
         {outcome != null && <Notice tone={outcome.tone}>{outcome.text}</Notice>}
-        {loaded.error != null ? <DevError error={loaded.error} /> : <Loading />}
+        {loaded.error != null ? (
+          <>
+            <DevError error={loaded.error} />
+            <OtherPublisherHint error={loaded.error} />
+          </>
+        ) : (
+          <Loading />
+        )}
       </>
     );
   }
@@ -109,7 +116,13 @@ function AppView(props: { id: string }) {
   }
 
   async function withdraw() {
-    if (!(await confirm({ title: t("pending.withdrawTitle", { name }), message: t("pending.withdrawBody"), confirmLabel: t("pending.withdraw") }))) return;
+    const message = (
+      <>
+        <p>{t("pending.withdrawBody")}</p>
+        <ActingNote />
+      </>
+    );
+    if (!(await confirm({ title: t("pending.withdrawTitle", { name }), message, confirmLabel: t("pending.withdraw") }))) return;
     await run(async () => {
       const r = await withdrawApp(api, app.clientId);
       return { tone: r.withdrawn ? "success" : "warning", text: t(r.withdrawn ? "pending.withdrawn" : "pending.nothing") };
@@ -119,7 +132,12 @@ function AppView(props: { id: string }) {
   async function remove() {
     const ok = await confirm({
       title: t("delete.title", { name }),
-      message: t("delete.body"),
+      message: (
+        <>
+          <p>{t("delete.body")}</p>
+          <ActingNote />
+        </>
+      ),
       confirmLabel: t("delete.confirm"),
       tone: "danger",
       typeToConfirm: app.clientId,
@@ -160,6 +178,7 @@ function AppView(props: { id: string }) {
       {app.pending != null ? (
         <div className="mb-3">
           <p className="mb-2">{t("pending.waiting", { when: formatTime(app.pending.submittedAt) })}</p>
+          <SubmittedBy by={app.pending.by} />
           <p className="mb-2 text-sm text-muted">{t(app.reviewStands ? "pending.heldHint" : "pending.appliedHint")}</p>
           <Button variant="secondary" disabled={busy} onClick={withdraw}>
             {t("pending.withdraw")}
@@ -280,6 +299,7 @@ function RotateDialog(props: { name: string; onClose: () => void; onRotate: (kee
       }
     >
       <p className="mb-3">{t("credentials.rotateBody")}</p>
+      <ActingNote />
       <FormField label={t("credentials.keep")}>
         <Select value={keep} onChange={(e) => setKeep(e.target.value)}>
           {[0, 3600, 86400, 604800].map((s) => (
@@ -376,6 +396,7 @@ function DraftEditor(props: {
           <p className="mb-2">{t(app.reviewStands ? "draft.submitHeld" : ask ? "draft.submitApplyReview" : "draft.submitApply")}</p>
           <DraftAuthor draft={draft} ownAccess={props.ownAccess} />
           {changes.length > 0 ? <DraftChanges live={app.registration} draft={draftRegistration} fields={changes} /> : <p className="text-sm">{t("draft.same")}</p>}
+          <ActingNote />
         </>
       ),
       confirmLabel: t("draft.submit"),
@@ -448,7 +469,12 @@ function Testers(props: { app: App; proposals: DevEvent[]; full: boolean; busy: 
   async function save() {
     const ok = await props.confirm({
       title: t("testers.confirmTitle"),
-      message: <p>{names.length > 0 ? t("testers.confirmBody", { names: names.join(", ") }) : t("testers.confirmEmpty")}</p>,
+      message: (
+        <>
+          <p>{names.length > 0 ? t("testers.confirmBody", { names: names.join(", ") }) : t("testers.confirmEmpty")}</p>
+          <ActingNote />
+        </>
+      ),
       confirmLabel: t("testers.save"),
     });
     if (!ok) return;

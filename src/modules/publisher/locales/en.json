@@ -2,6 +2,7 @@
   "nav": "Publisher",
   "title": "Publisher",
   "intro": "This account publishes its applications. The platform's reviewers may validate it as a publisher: its applications then show its name at consent.",
+  "delegateHint": "To let another account manage this publisher's applications, make it a delegate of this account (account settings).",
   "status": {
     "label": "Validation",
     "none": "Not validated",
@@ -42,6 +43,9 @@
     "readTerms": "Read them",
     "noTermsLink": "(the platform gives no https address for them: ask its operator)",
     "accept": "I accept the developer terms, version {{version}}",
+    "acting": "You ask for this validation for the account {{account}}, as its delegate {{delegate}}: the request is recorded on {{account}}'s account in your name.",
+    "actingTerms": "You accept the new terms for the account {{account}}, as its delegate {{delegate}}: the acceptance is recorded on {{account}}'s account in your name.",
+    "acceptActing": "You accept these terms for {{account}}; the acceptance is recorded as made by its delegate {{delegate}}.",
     "submit": "Ask for a validation",
     "submitTerms": "Accept the terms",
     "done": "Request sent: a reviewer will decide.",

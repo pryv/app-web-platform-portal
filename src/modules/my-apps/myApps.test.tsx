@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useNavigate } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "../../contract";
+import { ApiError, type PublisherContext } from "../../contract";
 import { MODULES } from "../../modules";
 import App from "../../shell/App";
 import { MockPortalApi } from "../../shell/api/mock";
@@ -9,7 +9,7 @@ import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
 import { ShellProvider } from "../../shell/ShellProvider";
 import AppPage from "./AppPage";
 import AppsPage from "./AppsPage";
-import { parseApp } from "./devApi";
+import { byLabel, parseApp } from "./devApi";
 import mock, { MOCK_MEMBER_ACCESS_ID, type DevMockState, type MockEvent } from "./mock";
 import { changedFields, emptyForm, formProblems, redirectUriProblem, registrationFromForm } from "./registration";
 import { renderDevPages } from "./testHarness";
@@ -535,6 +535,102 @@ describe("[PDMF] my apps: review fixes", () => {
     expect(await screen.findByText(/The draft changed since this page read it \(a team member may have saved it\): nothing was saved/)).toBeTruthy();
     expect((draft.content as { scope: string[] }).scope).toEqual(["read:member"]);
     await waitFor(() => expect((screen.getByLabelText(/^Scope/) as HTMLInputElement).value).toBe("read:member"));
+  });
+});
+
+const ACTING: PublisherContext = { username: "acme", acting: { delegateUsername: "developer", relId: "rel-developer-acme" }, canSwitch: true };
+const NOTE = "This acts on the account acme, as its delegate developer: the platform records it in your name.";
+
+/** Opens a confirmation, returns its acting sentence (or null), then cancels it. */
+async function confirmNote(open: () => void, title: string, cancel = "Cancel"): Promise<string | null> {
+  open();
+  const dialog = await screen.findByRole("dialog", { name: title });
+  const note = within(dialog).queryByTestId("acting-confirm")?.textContent ?? null;
+  fireEvent.click(within(dialog).getByRole("button", { name: cancel }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  return note;
+}
+
+describe("[PDMD] my apps, acting for a publisher account", () => {
+  it("[PDMD1] each act that changes the account names it in its confirmation: withdraw, replace the secret, testers, submit, delete", async () => {
+    const h = renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/app#id=dev-step-counter", publisher: ACTING });
+    await screen.findByRole("button", { name: "Withdraw the request" });
+    const click = (name: string) => () => fireEvent.click(screen.getByRole("button", { name }));
+    expect(await confirmNote(click("Withdraw the request"), "Withdraw the review request of Step counter?")).toBe(NOTE);
+    expect(await confirmNote(click("Replace the secret"), "Replace the secret of Step counter?")).toBe(NOTE);
+    fireEvent.change(screen.getByLabelText(/^Testers/), { target: { value: "carol\ndave" } });
+    expect(await confirmNote(click("Save the testers"), "Replace the testers?")).toBe(NOTE);
+    expect(await confirmNote(click("Submit"), "Submit the draft of Step counter?")).toBe(NOTE);
+    expect(await confirmNote(click("Delete the application"), "Delete Step counter?")).toBe(NOTE);
+    // Nothing was done: every confirmation was cancelled.
+    expect(h.calls.filter((c) => !c.startsWith("account GET"))).toEqual([]);
+    cleanup();
+    // Not acting: the same confirmations carry no such sentence.
+    renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/app#id=dev-step-counter" });
+    await screen.findByRole("button", { name: "Withdraw the request" });
+    expect(await confirmNote(click("Withdraw the request"), "Withdraw the review request of Step counter?")).toBeNull();
+    expect(await confirmNote(click("Delete the application"), "Delete Step counter?")).toBeNull();
+  });
+
+  it("[PDMD2] who submitted: you as delegate, another delegate by name, an unknown delegate, the owner; the delegates read only when needed", async () => {
+    const withBy = (by: string) =>
+      seeded((s) => {
+        const p = s.apps["dev-step-counter"].pending;
+        if (p != null) p.by = by;
+      });
+    const DELEGATES = "account GET delegations/delegates";
+    /** The page for a submission by `by`; once the delegates were read (when they are), the line it shows. */
+    const open = async (by: string, publisher: PublisherContext | null, refuse?: Parameters<typeof renderDevPages>[0]["refuse"]) => {
+      cleanup();
+      const h = renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/app#id=dev-step-counter", publisher, state: withBy(by), refuse });
+      await screen.findByTestId("submitted-by");
+      if (by.startsWith("delegate:") && by !== "delegate:rel-developer-acme") {
+        await waitFor(() => expect(h.calls).toContain(DELEGATES));
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      return { h, text: screen.getByTestId("submitted-by").textContent };
+    };
+    let r = await open("delegate:rel-developer-acme", ACTING);
+    expect(r.text).toBe("Submitted by you, as a delegate of this account.");
+    expect(r.h.calls).not.toContain(DELEGATES);
+    r = await open("delegate:rel-dana", ACTING);
+    expect(await screen.findByText("Submitted by dana, a delegate of this account.")).toBeTruthy();
+    r = await open("delegate:rel-gone", ACTING);
+    expect(r.text).toBe("Submitted by a delegate of this account.");
+    r = await open("id-acme", ACTING);
+    expect(r.text).toBe("Submitted by the account's owner.");
+    // The owner, not acting: its own submission, and a delegate's by name.
+    r = await open("id-developer", null);
+    expect(r.text).toBe("Submitted by you.");
+    expect(r.h.calls).not.toContain(DELEGATES);
+    r = await open("delegate:rel-dana", null);
+    expect(await screen.findByText("Submitted by dana, a delegate of this account.")).toBeTruthy();
+    // The delegates cannot be read: "a delegate", the page works.
+    r = await open("delegate:rel-dana", ACTING, (_k, _m, path) => (path === "delegations/delegates" ? new ApiError(403, "forbidden", "no") : null));
+    expect(r.text).toBe("Submitted by a delegate of this account.");
+  });
+
+  it("[PDMD3] an application the core does not know here: when other publishers can be picked, the page says it may be another one's", async () => {
+    renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/app#id=dev-nope", publisher: ACTING });
+    expect((await screen.findByTestId("other-publisher-hint")).textContent).toBe(
+      "This application is not one of acme's: it may belong to another publisher account you act for. Pick that account in the header.",
+    );
+    cleanup();
+    renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/app#id=dev-nope", publisher: { username: "developer", acting: null, canSwitch: false } });
+    expect(await screen.findByText("Not found: this account has no such application.")).toBeTruthy();
+    expect(screen.queryByTestId("other-publisher-hint")).toBeNull();
+  });
+
+  it("[PDMD4] byLabel: the core's `by` for the reader", () => {
+    const delegates = [{ relId: "r-dana", username: "dana" }];
+    expect(byLabel("", ACTING, delegates)).toBeNull();
+    expect(byLabel("delegate:rel-developer-acme", ACTING, delegates)).toEqual({ kind: "youDelegate" });
+    expect(byLabel("delegate:r-dana", ACTING, delegates)).toEqual({ kind: "delegate", username: "dana" });
+    expect(byLabel("delegate:r-x", ACTING, delegates)).toEqual({ kind: "aDelegate" });
+    expect(byLabel("u-acme", ACTING, delegates)).toEqual({ kind: "owner" });
+    expect(byLabel("u-me", null, delegates)).toEqual({ kind: "you" });
+    // Not acting, a delegate's relationship is never "you".
+    expect(byLabel("delegate:rel-developer-acme", null, delegates)).toEqual({ kind: "aDelegate" });
   });
 });
 
