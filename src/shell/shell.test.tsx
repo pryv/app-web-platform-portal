@@ -213,6 +213,22 @@ describe("[SHELL] portal shell against the mock API", () => {
     expect(await screen.findByRole("heading", { name: "Platform overview" })).toBeTruthy();
   });
 
+  it("[SHELL19] claim: the 'second factor' refusal of a sign-in is gone once the account signs in again with its factor", async () => {
+    const api = renderShell({ path: "/claim", scenario: { mfa: [], adminMfaRequired: true } });
+    await signIn("developer");
+    fireEvent.change(await screen.findByLabelText(/Administrator code/), { target: { value: "MOCK-CODE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Redeem the code" }));
+    const refusal = /Administrators sign in with their second factor on this platform: sign out/;
+    expect(await screen.findByText(refusal)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    api.scenario.mfa.push("developer");
+    await signIn("developer");
+    fireEvent.change(await screen.findByLabelText("Code"), { target: { value: MOCK_MFA_CODE } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    expect(await screen.findByLabelText(/Administrator code/)).toBeTruthy();
+    expect(screen.queryByText(refusal)).toBeNull();
+  });
+
   it("[SHELL15] a failing module shows an error card, the shell stays up", async () => {
     function Broken(): never {
       throw new Error("module bug");

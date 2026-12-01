@@ -17,7 +17,8 @@ export default function ClaimPage() {
   const shell = useShell();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // A refusal belongs to the sign-in it was answered for: signing in again (with the second factor) clears it.
+  const [refusal, setRefusal] = useState<{ token: string; text: string } | null>(null);
   const [granted, setGranted] = useState<RoleGrantView[] | null>(null);
 
   if (shell.boot.status !== "ready") return <Loading />;
@@ -25,16 +26,18 @@ export default function ClaimPage() {
   if (shell.boot.setup === "pending") return <NotAvailable reason="setup" />;
   const account = shell.session.status === "account" || shell.session.status === "admin" ? shell.session.account : null;
   if (account == null) return <SignIn space="admin" />;
+  const error = refusal != null && refusal.token === account.token ? refusal.text : null;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    const token = account.token;
     setBusy(true);
-    setError(null);
+    setRefusal(null);
     try {
       setGranted(await shell.claim(code));
       setCode("");
     } catch (err) {
-      setError(claimError(err, t));
+      setRefusal({ token, text: claimError(err, t) });
     } finally {
       setBusy(false);
     }

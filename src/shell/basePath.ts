@@ -31,6 +31,19 @@ export function detectBasePath(
   return baseFromAssetUrl(moduleUrl) ?? (devBase.startsWith("/") ? devBase : "/");
 }
 
+/**
+ * The page's icon links (`./favicon.svg`, `../favicon.svg` on a route page)
+ * resolve against the address of the page as loaded. The router then changes
+ * the address without a load, and a browser that fetches the icon again
+ * resolves the relative link against the new one (`/admin/setup/favicon.svg`,
+ * a 404): each link is pinned to the URL it had at load.
+ */
+export function pinIconLinks(doc: Document = document): void {
+  for (const link of doc.querySelectorAll<HTMLLinkElement>('link[rel~="icon"][href]')) {
+    if (link.href !== "") link.setAttribute("href", link.href);
+  }
+}
+
 /** React Router's `basename`: the base path without its trailing slash (`/` stays `/`). */
 export function routerBasename(basePath: string): string {
   return basePath === "/" ? "/" : basePath.replace(/\/$/, "");

@@ -1,8 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { baseFromAssetUrl, detectBasePath, routerBasename } from "./basePath";
+import { baseFromAssetUrl, detectBasePath, pinIconLinks, routerBasename } from "./basePath";
 import { apiEndpointFor, homeCoreRoot, isPlatformUrl, resolvePlatform } from "./platform";
 
 describe("[BASE] base path at run time", () => {
+  it("[BASE5] the icon link keeps the address it had at load when the router changes the page address", () => {
+    window.history.replaceState(null, "", "/admin/");
+    const link = document.createElement("link");
+    link.rel = "icon";
+    link.setAttribute("href", "./favicon.svg");
+    document.head.append(link);
+    try {
+      pinIconLinks();
+      window.history.pushState(null, "", "/admin/setup/first-admin");
+      expect(link.href).toBe(`${window.location.origin}/admin/favicon.svg`);
+    } finally {
+      link.remove();
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("[BASE1] the folder above assets/, whatever the address", () => {
     expect(baseFromAssetUrl("https://admin.example.com/assets/index-a1.js")).toBe("/");
     expect(baseFromAssetUrl("https://core.example.com/admin/assets/index-a1.js")).toBe("/admin/");

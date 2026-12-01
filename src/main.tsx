@@ -6,7 +6,7 @@ import { registerModuleLocales } from "./i18n";
 import { MODULES } from "./modules";
 import { createPortalApi } from "./shell/api";
 import App from "./shell/App";
-import { detectBasePath, routerBasename } from "./shell/basePath";
+import { detectBasePath, pinIconLinks, routerBasename } from "./shell/basePath";
 import { applyTheme, loadLocalSettings } from "./shell/localSettings";
 import { resolvePlatform } from "./shell/platform";
 import { assertValidModules } from "./shell/registry";
@@ -16,6 +16,7 @@ assertValidModules(MODULES);
 registerModuleLocales(MODULES);
 
 const basePath = detectBasePath();
+pinIconLinks();
 
 void (async () => {
   const local = await loadLocalSettings(basePath);
