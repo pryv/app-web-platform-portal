@@ -49,7 +49,8 @@
     "confirmMessage": "{{name}} gets the role {{role}} at scope {{scope}}, until {{at}}.",
     "done": "{{name}} holds {{role}} at scope {{scope}}.",
     "unknown": "No account {{name}}, or your roles do not allow reading it here.",
-    "homeNotListed": "This account's home core is not one of the cores you can reach."
+    "homeNotListed": "This account's home core is not one of the cores you can reach.",
+    "notOnCore": "The account {{name}} is not on core {{core}}: nothing was granted. Look it up again."
   },
   "field": {
     "role": "Role the code gives",
