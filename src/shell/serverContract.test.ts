@@ -41,8 +41,9 @@ const SHELL_CALLS: ReadonlyArray<[string, string]> = [
 const TABLE = `
 const MAIN_ROUTES: readonly SystemRouteEntry[] = Object.freeze([
   { method: 'GET', path: '/system/admin/users', methodId: 'system.listUsers', rule: { auth: 'admin', permission: 'users:read' } },
+  // The session's own route: it's { auth: 'admin' } too, see [the gate].
   { method: 'GET', path: '/system/admin/session', methodId: 'system.adminSession.get', rule: { auth: 'admin', permission: null, accepts: SESSION_ONLY } },
-  { method: 'POST', path: '/system/setup/finish', methodId: 'system.setup.setReady', rule: { auth: 'admin', permission: 'setup:write', accepts: ['key', 'setup'] } },
+  { method: 'POST', path: '/system/setup/finish', methodId: 'system.setup.setReady', rule: { auth: 'admin', permission: 'setup:write', accepts: ['key', /* the admin key's */ 'setup'] } },
   { method: 'GET', path: '/system/setup/status', methodId: 'system.setup.getStatus', rule: { auth: 'public' } }
 ] as SystemRouteEntry[]);
 export const SYSTEM_ROUTES: readonly SystemRouteEntry[] = Object.freeze([
@@ -52,12 +53,12 @@ export const SYSTEM_ROUTES: readonly SystemRouteEntry[] = Object.freeze([
 const ROLES_AREA = `export const ROLE_ROUTES: readonly SystemRouteEntry[] = Object.freeze([
   { method: 'PUT', path: '/system/admin/roles/:userId', methodId: 'system.roles.set', rule: { auth: 'admin', permission: 'roles:grant', breakGlass: true } }
 ] as SystemRouteEntry[]);`;
-const COMMON = "export const SESSION_ONLY = ['session'] as const;";
+const COMMON = "export const SESSION_ONLY = ['session'/* a session's only */] as const;";
 const PERMISSIONS = `export const PERMISSIONS = Object.freeze([
   'users:read',
   // The account's own name ('x') and [brackets] in a comment are not names.
   'roles:grant', /* nor 'this' */
-  'setup:write'
+  'setup:write'// owner's, no space before the comment
 ] as const);
 export const STEP_UP_PERMISSIONS: ReadonlySet<AdminPermission> = new Set<AdminPermission>([
   'roles:grant'
@@ -131,11 +132,31 @@ describe("[SRV] the server's administration contract", () => {
     expect(c.roleBundles).toEqual({ owner: ["users:read", "roles:grant", "setup:write"], support: ["users:read"] });
     expect(c.neverLockedCapabilities).toEqual(["setup", "roles"]);
     expect(c.methodStepUp).toEqual([]);
-    // Comments are dropped, the `//` of a quoted URL is kept.
-    expect(withoutComments("['a', // it's\n  'b' /* 'c' */]")).toBe("['a', \n  'b' ]");
-    expect(withoutComments("const u = 'https://x.org';")).toBe("const u = 'https://x.org';");
+    // Comments are dropped (line breaks kept); a `//` or `/*` inside a string or a regular expression is text.
+    expect(withoutComments("['a', // it's\n  'b' /* 'c'\n */]")).toBe("['a', \n  'b' \n]");
+    expect(withoutComments("['a',// x\n'b']")).toBe("['a',\n'b']");
+    expect(withoutComments("const u = 'https://x.org'; const g = \"a/*b\"; const s = `*/`;")).toBe("const u = 'https://x.org'; const g = \"a/*b\"; const s = `*/`;");
+    expect(withoutComments("const r = /'([^']*)'/g; // it's\nconst q = 'q';")).toBe("const r = /'([^']*)'/g; \nconst q = 'q';");
+    expect(withoutComments("return /a\\/\\/b/.test(x); // done")).toBe("return /a\\/\\/b/.test(x); ");
+    expect(withoutComments("const half = a / 2; // it's")).toBe("const half = a / 2; ");
     // A layout the parser does not know is an error, not an empty contract.
     expect(() => parseServerSources({ table: "", areas: {}, permissions: "", capabilities: "", roles: "", lockdown: "" })).toThrow();
+  });
+
+  it("[SRV1c] a name without its kind's shape, or a permission not listed, stops the snapshot", () => {
+    const base = { table: TABLE, areas: { "x/systemRoutes/roles.ts": ROLES_AREA, "x/systemRoutes/common.ts": COMMON }, permissions: PERMISSIONS, capabilities: CAPABILITIES, roles: ROLES, lockdown: LOCKDOWN };
+    expect(() => parseServerSources(base)).not.toThrow();
+    // A string that is not a permission name (as a mis-read comment would give).
+    expect(() => parseServerSources({ ...base, permissions: PERMISSIONS.replace("'setup:write'", "'setup:write', 's method (x.ts).\\n  '") })).toThrow(/not a permission name/);
+    // A route naming a permission the list lacks.
+    expect(() => parseServerSources({ ...base, areas: { ...base.areas, "x/systemRoutes/roles.ts": ROLES_AREA.replace("'roles:grant'", "'roles:give'") } })).toThrow(/not in PERMISSIONS: roles:give/);
+    // A role bundle naming a permission the list lacks.
+    expect(() => parseServerSources({ ...base, roles: ROLES.replace("'users:read'", "'users:reed'") })).toThrow(/ROLE_PERMISSIONS\.support: not in PERMISSIONS/);
+    // A method file refusing with { stepUp: true } where no method of it is found.
+    const odd = "export default function (api) {\n    api.register('system.x.set', go);\n}\nfunction go () { return errors.forbidden(M, { stepUp: true }); }\n";
+    expect(() => parseServerSources({ ...base, methods: { "m/odd.ts": odd.replace("function go", "  // moved\nconst go = () => null;\nfunction other") } })).toThrow(/no method of it was found/);
+    // A { stepUp: true } in a comment is not a refusal.
+    expect(parseServerSources({ ...base, methods: { "m/c.ts": "// errors.forbidden(M, { stepUp: true })\nexport default 1;\n" } }).methodStepUp).toEqual([]);
   });
 
   it("[SRV1b] the method parser finds the methods that refuse with { stepUp: true }, inline or through a helper of their file", () => {

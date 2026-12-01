@@ -24,6 +24,7 @@ export interface ServerContract {
 export const SERVER_FILES: Readonly<Record<"table" | "routesDir" | "permissions" | "capabilities" | "roles" | "lockdown" | "methodsDir", string>>;
 export function methodStepUps(files: Record<string, string>): string[];
 export function withoutComments(text: string): string;
+export const NAME_SHAPES: Readonly<Record<"permission" | "capability" | "role" | "methodId" | "path" | "accept", RegExp>>;
 export function namedList(source: string, name: string): string[];
 export function acceptLists(source: string): Record<string, string[]>;
 export function routeEntries(source: string, accepts: Record<string, string[]>): ServerRoute[];

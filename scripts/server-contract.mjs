@@ -46,23 +46,64 @@ export function methodStepUps(files) {
 }
 
 /**
- * The text without its comments: block comments, and line comments that
- * start a line or follow a separator (`// x` after `,`, `[`, `(` or a space;
- * never the `//` of a quoted URL). A comment inside a list (an apostrophe,
- * a bracket) would otherwise be read as names.
+ * The text without its comments (`// ...` to the end of the line, `/* ... *\/`),
+ * read as the language does: a `//` or `/*` inside a quoted or template string
+ * is text, not a comment. Line breaks are kept (a block comment keeps its
+ * line breaks), so line-based patterns still see the same lines. A comment
+ * inside a list (an apostrophe, a bracket) would otherwise be read as names.
  */
+/** Whether a `/` after `before` starts a regular expression literal (an expression starts there), not a division. */
+function startsExpression(before) {
+  const prev = before.slice(-200).trimEnd();
+  return prev === "" || /[(,=:[!&|?{};+\-*%<>~^]$/.test(prev) || /\b(?:return|typeof|case|in|of|void|delete|throw|new|else|do|yield|await)$/.test(prev);
+}
+
 export function withoutComments(text) {
-  return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[\s,[(])\/\/[^\n]*/gm, "$1");
+  let out = "";
+  let quote = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote != null) {
+      out += ch;
+      if (ch === "\\" && i + 1 < text.length) out += text[++i];
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") {
+      quote = ch;
+      out += ch;
+    } else if (ch === "/" && text[i + 1] === "/") {
+      while (i + 1 < text.length && text[i + 1] !== "\n") i++;
+    } else if (ch === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      const stop = end < 0 ? text.length : end + 2;
+      out += text.slice(i, stop).replace(/[^\n]/g, "");
+      i = stop - 1;
+    } else if (ch === "/" && startsExpression(out)) {
+      // A regular expression literal (where an expression starts): copied as is, quotes in it are not strings.
+      let j = i + 1;
+      let inClass = false;
+      for (; j < text.length && text[j] !== "\n"; j++) {
+        if (text[j] === "\\") j++;
+        else if (text[j] === "[") inClass = true;
+        else if (text[j] === "]") inClass = false;
+        else if (text[j] === "/" && !inClass) break;
+      }
+      out += text.slice(i, j + 1);
+      i = j;
+    } else out += ch;
+  }
+  return out;
 }
 
 function quoted(text) {
-  return [...withoutComments(text).matchAll(/'([^']*)'/g)].map((m) => m[1]);
+  return [...text.matchAll(/'([^']*)'/g)].map((m) => m[1]);
 }
 
-/** The quoted names of `export const <name> ... ([ ... ])` (an array or a Set). */
+/** The quoted names of `export const <name> ... ([ ... ])` (an array or a Set); `source` without comments. */
 export function namedList(source, name) {
   const re = new RegExp(`export const ${name}\\b[^=]*=\\s*(?:Object\\.freeze\\(\\[|new Set(?:<[^>]*>)?\\(\\[)([\\s\\S]*?)\\]`);
-  const m = re.exec(withoutComments(source));
+  const m = re.exec(source);
   if (m == null) throw new Error(`${name} not found`);
   return quoted(m[1]);
 }
@@ -119,7 +160,7 @@ export function capabilityList(source) {
 /** ROLES and ROLE_PERMISSIONS of roles.ts (`owner: PERMISSIONS` expands to every permission). */
 export function roleBundles(source, permissions) {
   const roles = namedList(source, "ROLES");
-  const m = /export const ROLE_PERMISSIONS[^=]*=\s*Object\.freeze\(\{([\s\S]*?)\n\}\);/.exec(withoutComments(source));
+  const m = /export const ROLE_PERMISSIONS[^=]*=\s*Object\.freeze\(\{([\s\S]*?)\n\}\);/.exec(source);
   if (m == null) throw new Error("ROLE_PERMISSIONS not found");
   const out = {};
   for (const x of m[1].matchAll(/(?:'([\w-]+)'|([\w]+)):\s*(PERMISSIONS|Object\.freeze\(\[([\s\S]*?)\]\s*as const\))/g)) {
@@ -130,12 +171,61 @@ export function roleBundles(source, permissions) {
   return { roles, bundles: out };
 }
 
+/** The shape of each kind of name: a name that does not match is a parse error, never a snapshot entry. */
+export const NAME_SHAPES = Object.freeze({
+  permission: /^[a-z][A-Za-z0-9]*:[a-z][A-Za-z0-9]*$/,
+  capability: /^[a-z][A-Za-z0-9-]*$/,
+  role: /^[a-z][a-z0-9-]*$/,
+  methodId: /^[a-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)+$/,
+  path: /^\/[A-Za-z0-9/:._-]+$/,
+  accept: /^[a-z]+$/,
+});
+
+function checkShape(kind, names, where) {
+  const bad = names.filter((n) => typeof n !== "string" || !NAME_SHAPES[kind].test(n));
+  if (bad.length > 0) throw new Error(`${where}: not a ${kind} name: ${bad.map((n) => JSON.stringify(n)).join(", ")}`);
+}
+
+function checkKnown(names, known, where) {
+  const unknown = names.filter((n) => !known.includes(n));
+  if (unknown.length > 0) throw new Error(`${where}: not in PERMISSIONS: ${unknown.join(", ")}`);
+}
+
+/** Every name of the contract has its kind's shape, and every permission used is a listed one. */
+function checkContract(c) {
+  checkShape("permission", c.permissions, "PERMISSIONS");
+  for (const k of ["stepUpPermissions", "platformOnlyWrites", "ownerOnlyPermissions", "regionScopedPermissions"]) checkKnown(c[k], c.permissions, k);
+  checkShape("capability", c.capabilities.map((x) => x.name), "CAPABILITIES");
+  checkShape("capability", c.neverLockedCapabilities, "NEVER_LOCKED_CAPABILITIES");
+  checkShape("role", c.roles, "ROLES");
+  for (const [role, perms] of Object.entries(c.roleBundles)) checkKnown(perms, c.permissions, `ROLE_PERMISSIONS.${role}`);
+  checkShape("path", c.routes.map((r) => r.path), "route table");
+  checkShape("methodId", c.routes.filter((r) => r.methodId != null).map((r) => r.methodId), "route table");
+  checkKnown(c.routes.filter((r) => r.permission != null).map((r) => r.permission), c.permissions, "route table");
+  checkShape("accept", c.routes.flatMap((r) => r.accepts ?? []), "route table");
+  checkShape("methodId", c.methodStepUp, "methods");
+}
+
 /**
  * The contract from the source texts: `{ table, areas: { path: text },
- * permissions, capabilities, roles, lockdown }`. Area lists are matched to
- * their export name, in the order the table joins them.
+ * permissions, capabilities, roles, lockdown, methods? }`, each read without
+ * its comments. Area lists are matched to their export name, in the order the
+ * table joins them. Throws when a name does not have its kind's shape, when a
+ * permission used is not listed, and when a method file refuses with
+ * `{ stepUp: true }` but no method id of it was found (a layout the parser
+ * does not follow).
  */
-export function parseServerSources(sources) {
+export function parseServerSources(raw) {
+  const strip = (o) => Object.fromEntries(Object.entries(o ?? {}).map(([p, text]) => [p, withoutComments(text)]));
+  const sources = {
+    table: withoutComments(raw.table),
+    areas: strip(raw.areas),
+    permissions: withoutComments(raw.permissions),
+    capabilities: withoutComments(raw.capabilities),
+    roles: withoutComments(raw.roles),
+    lockdown: withoutComments(raw.lockdown),
+    methods: strip(raw.methods),
+  };
   const common = Object.entries(sources.areas).find(([p]) => p.endsWith("/common.ts"))?.[1] ?? "";
   const accepts = acceptLists(common);
   const byList = { MAIN_ROUTES: routeEntries(/const MAIN_ROUTES[\s\S]*?\]\s*as SystemRouteEntry\[\]\)/.exec(sources.table)?.[0] ?? "", accepts) };
@@ -148,9 +238,14 @@ export function parseServerSources(sources) {
     if (byList[name] == null) throw new Error(`route list ${name} not found`);
     routes.push(...byList[name]);
   }
+  for (const [path, text] of Object.entries(sources.methods)) {
+    if (STEP_UP.test(text) && methodStepUps({ [path]: text }).length === 0) {
+      throw new Error(`${path}: refuses with { stepUp: true } but no method of it was found asking for it`);
+    }
+  }
   const permissions = namedList(sources.permissions, "PERMISSIONS");
   const { roles, bundles } = roleBundles(sources.roles, permissions);
-  return {
+  const contract = {
     routes,
     permissions,
     stepUpPermissions: namedList(sources.permissions, "STEP_UP_PERMISSIONS"),
@@ -161,8 +256,10 @@ export function parseServerSources(sources) {
     neverLockedCapabilities: namedList(sources.lockdown, "NEVER_LOCKED_CAPABILITIES"),
     roles,
     roleBundles: bundles,
-    methodStepUp: methodStepUps(sources.methods ?? {}),
+    methodStepUp: methodStepUps(sources.methods),
   };
+  checkContract(contract);
+  return contract;
 }
 
 /**
