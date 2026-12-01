@@ -367,6 +367,8 @@ class ActingLedger extends MockPortalApi {
   forgeAccessInfo = false;
   /** Make `access-info` of a delegate token answer 404 (the controlled endpoint's host does not serve it). */
   accessInfoMissing = false;
+  /** Every call with a delegate token is refused as an unknown token (a token issued without a live session). */
+  refuseDelegateTokens = false;
   /** The next list read fails (unreachable). */
   failListOnce = false;
   /** The next token asked for this account waits for `gate` (a slow core). */
@@ -415,6 +417,9 @@ class ActingLedger extends MockPortalApi {
       const gate = this.holdActingCall;
       this.holdActingCall = null;
       await gate;
+    }
+    if (this.refuseDelegateTokens && this.delegateTokens.includes(account.token)) {
+      throw new ApiError(403, "invalid-access-token", "Cannot find access from token.");
     }
     if (this.accessInfoMissing && path === "access-info" && this.delegateTokens.includes(account.token)) {
       throw new ApiError(404, "unknown-resource", "Not found");
@@ -879,6 +884,21 @@ describe("[ACTF] acting for a publisher account in the developer space", () => {
     expect((await screen.findByTestId("acting-notice")).textContent).toContain("acme could not be opened");
     await waitFor(() => expect(screen.queryByTestId("acting-banner")).toBeNull());
     expect(sessionStorage.getItem("platform-portal.publisher")).toBeNull();
+  });
+
+  it("[ACTF18] a renewed token the core refuses too ends acting, told, without asking again", async () => {
+    const api = new ActingLedger(acmeForOwner());
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    await signIn("owner");
+    await actFor("acme");
+    const asked = api.calls.filter((c) => c === "delegateToken acme").length;
+    api.refuseDelegateTokens = true;
+    fireEvent.click(screen.getByRole("button", { name: "Who" }));
+    expect((await screen.findByTestId("acting-notice")).textContent).toContain("acme could not be opened");
+    await waitFor(() => expect(screen.queryByTestId("acting-banner")).toBeNull());
+    expect(sessionStorage.getItem("platform-portal.publisher")).toBeNull();
+    expect(api.calls.filter((c) => c === "delegateToken acme").length).toBe(asked + 1);
+    expect(await who()).toBe("as owner");
   });
 
   it("[ACTF15] the list could not be read: the header says so and offers to read it again", async () => {

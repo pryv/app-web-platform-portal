@@ -31,9 +31,9 @@
     pages wait while a publisher opens, and a page left can no longer call (`publisher-changed`).
   - A call the core answers 401 or 403 `invalid-access-token` gets one new token and one retry, for the same
     signed-in account and the same account only (a renewal is never shared with, nor repeated on, another
-    account); a renewed token that fails the check ends acting, told. Only a 404 or 410 of the token route ends
-    acting ("your delegation for X ended"); any other failure, the `access-info` check included, is told and
-    changes nothing. A list that cannot be read says so and offers to read it again. Two relationships with one
+    account); a renewed token that fails the check, or that the core refuses as well, ends acting, told (no
+    loop of new tokens). Only a 404 or 410 of the token route ends acting ("your delegation for X ended"); any
+    other failure, the `access-info` check included, is told and changes nothing. A list that cannot be read says so and offers to read it again. Two relationships with one
     username (on two hosts) are told apart.
   - Picking another publisher replaces the developer page at once (what was typed and not saved is lost).
   - Confirmations (withdraw, replace the secret, testers, submit, delete, end membership) name the account

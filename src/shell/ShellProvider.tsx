@@ -578,7 +578,14 @@ export function ShellProvider(props: {
         throw err;
       }
       const opened: ActingSession = { username: row.username, relId: row.relId, apiEndpoint: creds.apiEndpoint, token: creds.token };
-      const info = await api.accountCall<unknown>(asAccount(opened), "access-info");
+      let info: unknown;
+      try {
+        info = await api.accountCall<unknown>(asAccount(opened), "access-info");
+      } catch (err) {
+        // The core refuses the token it has just issued: asking again gives the same, so acting cannot go on with it.
+        if (invalidToken(err)) throw new ApiError(0, "acting-not-verified", "the platform refused the token it issued for this account");
+        throw err;
+      }
       if (!verifyActing(info, { controlled: row.username, signedIn: acct.username, relId: row.relId })) {
         throw new ApiError(0, "acting-not-verified", "the token the platform issued is not a delegate token of this account for the signed-in account");
       }
