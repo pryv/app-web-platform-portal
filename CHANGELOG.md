@@ -139,6 +139,16 @@ with a later core release).
   current core, the filters run in the browser). The delegate refusals come with a later core release; an older
   core does not refuse an account with a delegate.
 
+## 0.3.1 - 2026-12-01
+
+### Fixed
+
+- Roles: granting a role to an account of another core. The grant form read the account on its home core but sent
+  the grant to the core serving the portal, which now writes a grant for its own accounts only and answers 404
+  for any other. The grant is now sent to the core that answered the lookup, and a 404 there says the account is
+  not on that core. Single-core platforms are unchanged. Needs open-pryv.io 2.0.0-rc.95 or later for the server
+  side of the rule; works with earlier cores as before.
+
 ## 0.3.0 - 2026-11-30
 
 The developer space (apps, team, publisher, review thread) and the review of developers' submissions, with
