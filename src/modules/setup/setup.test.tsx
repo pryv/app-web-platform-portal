@@ -169,6 +169,23 @@ describe("[PBST] setup steps", () => {
     expect(api.scenario.grants["first-admin"].map((g) => g.role)).toEqual(["owner"]);
   });
 
+  it("[PBST12] created but the sign-in after it failed: the creation form is closed and says so; the sign-in above shows why", async () => {
+    class LoginFails extends MockPortalApi {
+      override async login(): Promise<never> {
+        this.calls.push("login");
+        throw new ApiError(503, "unavailable", "The core is restarting");
+      }
+    }
+    const api = new LoginFails({ setup: "pending", mfa: [] });
+    await onFirstAdminStep(api);
+    fireEvent.click(await screen.findByRole("button", { name: "Create the account here" }));
+    fillAccount("first-admin");
+    expect(await screen.findByText("The account first-admin was created. If it is not signed in yet, sign in with it above.")).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "Create the first administrator's account" })).toBeNull();
+    expect(screen.getByText("The core is restarting")).toBeTruthy();
+    expect(api.registered).toEqual(["first-admin"]);
+  });
+
   it("[PBST11] an account with a delegate does not become the first administrator: the step says why, nothing is granted", async () => {
     const api = new MockPortalApi({ setup: "pending", mfa: [], withDelegate: ["developer"] });
     await onFirstAdminStep(api);

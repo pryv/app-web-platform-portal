@@ -411,16 +411,26 @@ function EraseAccount(props: { core: CoreRef; username: string; locked: boolean 
     if (!ok) return;
     setBusy(true);
     setNotice(null);
-    try {
+    const init: RequestInit = {
+      method: "POST",
+      headers: { "content-type": "application/json" },
       // The dry run's account id: the core refuses if the name now names another account.
-      const { answer } = await send(checked.core, { username: checked.username, userId: checked.userId });
-      if (answer?.erasure?.dryRun !== false) throw new ApiError(0, "invalid-answer", t("erase.badAnswer"));
-      setErased(answer.userDeletion?.username ?? checked.username);
+      body: JSON.stringify({ username: checked.username, userId: checked.userId }),
+    };
+    try {
+      // Only to the core the check named (the dialog said so): a core naming another home core now means a new check.
+      const answer = await api.adminOn<ErasureAnswer>(checked.core, "admin/users/erase", init);
       setChecked(null);
+      if (answer?.erasure?.dryRun !== false) {
+        // A 2xx that does not confirm: the account may be erased.
+        setNotice({ tone: "warning", text: t("erase.unconfirmed", { username: checked.username, core: checked.core.id }) });
+        return;
+      }
+      setErased(answer.userDeletion?.username ?? checked.username);
     } catch (err) {
       // Whatever the refusal, the next erasure starts from a new dry run.
       setChecked(null);
-      setNotice(told(err));
+      setNotice(homeCoreUrlOf(err) != null ? { tone: "danger", text: t("erase.movedRecheck", { core: checked.core.id }) } : told(err));
     } finally {
       setBusy(false);
     }

@@ -114,6 +114,8 @@
     "confirmMessage": "The account {{username}} (id {{userId}}) and everything it holds are erased on core {{core}}. This cannot be undone. If the name now names another account, nothing is erased.",
     "done": "The account {{username}} is erased.",
     "badAnswer": "The core's answer does not name the account: nothing more is sent.",
+    "unconfirmed": "Core {{core}} answered without confirming the erasure of {{username}}: it may be done. Open the account again to check before anything else.",
+    "movedRecheck": "Core {{core}} no longer serves this account (it names another home core): nothing was erased. Check the erasure again.",
     "homeNotListed": "This account's home core is not one of the cores you reach: the erasure is done there only.",
     "notHere": "Refused on this core: your roles do not allow erasing accounts here (it needs the owner role on this core), or the account is not on this core.",
     "guard": "Blocked by a deletion guard ({{guard}}):",

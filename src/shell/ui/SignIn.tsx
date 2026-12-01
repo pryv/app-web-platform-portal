@@ -102,6 +102,15 @@ function SetupRegister() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Created: the form is done (a second submit would answer "taken"); a sign-in that failed says so above.
+  const [created, setCreated] = useState<string | null>(null);
+  if (created != null) {
+    return (
+      <p role="status" className="mt-4 border-t border-divider pt-3">
+        {t("signIn.register.created", { username: created })}
+      </p>
+    );
+  }
   if (!open) {
     return (
       <p className="mt-4 border-t border-divider pt-3">
@@ -122,6 +131,7 @@ function SetupRegister() {
         setError(null);
         try {
           await shell.setupRegister({ username, email, password });
+          setCreated(username.trim().toLowerCase());
         } catch (err) {
           setError(registerError(err, t));
         } finally {

@@ -45,6 +45,7 @@
       "email": "Email",
       "password": "Password",
       "submit": "Create the account and sign in",
+      "created": "The account {{username}} was created. If it is not signed in yet, sign in with it above.",
       "taken": "An account with this name (or this email) already exists: sign in with it above, or choose another name.",
       "refused": "The platform refused the account: {{message}} It may require more than this form asks for (extra account fields, an invitation token or a proved email): then create the account with the admin key (POST /system/create-user on a core) and sign in with it above."
     }

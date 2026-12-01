@@ -310,7 +310,14 @@ export function ShellProvider(props: {
       if (at - lastActivity.current > local.idleMinutes * 60_000) signOutRef.current("idle");
       else if (current != null && current.expiresAt <= at) {
         signOutRef.current(renewalRefusedFor.current === current.token ? ADMIN_HAS_DELEGATE : "session-ended");
-      } else if (acct != null && current != null && current.expiresAt - at < RENEW_BEFORE_MS && at - lastRenewal.current >= RENEW_RETRY_MS) {
+      } else if (
+        acct != null &&
+        current != null &&
+        // A renewal refused because the account has a delegate is not asked again for that session (each would be a refused call).
+        renewalRefusedFor.current !== current.token &&
+        current.expiresAt - at < RENEW_BEFORE_MS &&
+        at - lastRenewal.current >= RENEW_RETRY_MS
+      ) {
         lastRenewal.current = at;
         api
           .renewAdminSession(acct, current)

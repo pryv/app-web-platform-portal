@@ -272,8 +272,15 @@ describe("[SHELL] portal shell against the mock API", () => {
         vi.advanceTimersByTime(15_000);
       });
       await waitFor(() => expect(api.calls).toContain("renewAdminSession"));
+      // A minute later, still active: not asked again (it would be refused again).
+      at += 61_000;
+      fireEvent.keyDown(window);
+      await act(async () => {
+        vi.advanceTimersByTime(15_000);
+      });
+      expect(api.calls.filter((c) => c === "renewAdminSession")).toHaveLength(1);
       // Active until the end.
-      at += 4 * 60_000 + 1;
+      at += 3 * 60_000;
       fireEvent.keyDown(window);
       await act(async () => {
         vi.advanceTimersByTime(15_000);

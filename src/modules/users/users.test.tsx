@@ -40,6 +40,8 @@ class Recording extends MockPortalApi {
   refuse: (path: string, body: Record<string, unknown> | null) => ApiError | null = () => null;
   /** The account named by the checked id is no longer the one the name names. */
   renameAccount: { from: string; to: string } | null = null;
+  /** An answer a test sends instead of the mock's (undefined: the mock answers). */
+  answer: (path: string, body: Record<string, unknown> | null) => unknown = () => undefined;
   override async adminCall<T>(session: AdminSession, core: CoreRef, path: string, init?: RequestInit): Promise<T> {
     const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : null;
     if (body != null) this.bodies.push(body);
@@ -47,6 +49,11 @@ class Recording extends MockPortalApi {
     if (refusal != null) {
       this.calls.push(`admin ${core.id} ${path}`);
       throw refusal;
+    }
+    const answered = this.answer(path, body);
+    if (answered !== undefined) {
+      this.calls.push(`admin ${core.id} ${path}`);
+      return answered as T;
     }
     if (path === "admin/users/erase" && this.renameAccount != null && body?.userId === this.renameAccount.from) {
       this.calls.push(`admin ${core.id} ${path}`);
@@ -318,6 +325,31 @@ describe("[USRS] accounts module", () => {
     expect(isUnknownExtId(new ApiError(404, "unknown-resource", "Unknown resource"))).toBe(false);
     expect(homeCoreUrlOf(new ApiError(400, "invalid-operation", "x", { homeCoreUrl: "https://core-b.mock.test/" }))).toBe("https://core-b.mock.test/");
     expect(homeCoreUrlOf(new ApiError(400, "invalid-parameters-format", "x", { homeCoreUrl: "https://core-b.mock.test/" }))).toBeNull();
+  });
+
+  it("[USRS20] the erasure itself goes to the checked core only: a core naming another home core now means a new check; an unconfirmed 2xx says to check", async () => {
+    const api = renderErase("/users/account#core=core-a&username=bobby", (path, body) =>
+      path === "admin/users/erase" && body?.dryRun !== true && body?.userId != null && api.refusals.length > 0 ? (api.refusals.shift() ?? null) : null,
+    );
+    api.refusals.push(new ApiError(400, "invalid-operation", "This account's home core answers this request: send it there.", { homeCoreUrl: "https://core-b.mock.test/" }));
+    await signIn();
+    const box = await screen.findByRole("region", { name: "Erase account" });
+    const eraseOnce = async () => {
+      fireEvent.click(within(box).getByRole("button", { name: "Check the erasure" }));
+      await within(box).findByText(/names the account id-bobby/);
+      fireEvent.click(within(box).getByRole("button", { name: "Erase the account" }));
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(within(dialog).getByLabelText("Type bobby to confirm"), { target: { value: "bobby" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Erase the account" }));
+    };
+    await eraseOnce();
+    expect(await within(box).findByText(/no longer serves this account \(it names another home core\): nothing was erased/)).toBeTruthy();
+    expect(api.calls.filter((c) => c.endsWith("admin/users/erase"))).toEqual(["admin core-a admin/users/erase", "admin core-a admin/users/erase"]);
+    // A 2xx without the erasure's confirmation: the account may be erased.
+    api.answer = (path, body) => (path === "admin/users/erase" && body?.userId != null ? { ok: true } : undefined);
+    await eraseOnce();
+    expect(await within(box).findByText(/answered without confirming the erasure of bobby: it may be done/)).toBeTruthy();
+    expect(within(box).queryByText(/nothing more is sent/)).toBeNull();
   });
 
   it("[USRS19] erase refusals are read in the core's shapes", () => {
