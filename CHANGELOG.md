@@ -1,14 +1,14 @@
 # Changelog
 
-## 0.4.0 - Unreleased
+## 0.4.0 - 2026-12-01
 
 Publishing for a group account as its delegate, and the administration follow-ups of 0.3.0: an account erasure
 card, the review acts decided on the home core of the account they are about (with the separation of duties the
 core enforces), the client list filtered and counted by the core, the first administrator's account created from
 the setup step, the refusals of an account that has a delegate, and a server snapshot that fails instead of
 guessing. Checked against the core's default branch with the mock API and the contract test; the two-core
-home-core search and the delegate refusals were not exercised against a live core (the delegate refusals ship
-with a later core release).
+home-core search and the delegate refusals were not exercised against a live core (the core refuses an
+account with a delegate since 2.0.0-rc.95). The default entry of core 2.0.0-rc.96.
 
 ### Added
 
