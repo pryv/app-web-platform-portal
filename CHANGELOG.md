@@ -1,5 +1,50 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Developer space: act for a publisher account as its delegate. When the signed-in account is an active delegate
+  of other accounts (a group account, for example), the header offers a "Publisher" choice
+  (`GET <apiEndpoint>delegations/controlled`, read on the first entry into the developer space; a core that
+  answers 404 shows no choice). Picking an account asks the core for a delegate token on it
+  (`POST <apiEndpoint>delegations/controlled/<username>/token`); the developer pages then work on that account.
+  - The token is owner-equivalent on the account acted for and shared with the delegate's other clients: it is
+    held in memory only (never `sessionStorage`, `localStorage`, a URL, a log line or an error message), obtained
+    again after a reload, and never logged out (sign-out, the idle lock and an ended session drop it; the
+    personal token is logged out as before). Only the choice (the signed-in and acted-for usernames) is kept in
+    this tab's `sessionStorage`, restored for the same signed-in account only, removed at sign-out.
+  - The answer's endpoint is parsed, its user-info part dropped, and refused unless it is a host of the platform;
+    the token used is the answer's `token` only. Before anything else is sent with it, `access-info` must answer a
+    personal access whose `delegation` names the account picked and the signed-in account as its delegate.
+  - While acting, the developer modules' `api.account()` sends the developer paths only (`oauth-apps...`,
+    `oauth-publisher`, `oauth-publisher/request`, `events`, `streams`, `accesses` read, `access-info`,
+    `delegations/delegates` read, each with its methods) and refuses anything else before a request
+    (`acting-path-refused`). The admin space and the setup steps always call the signed-in account.
+  - A banner on every developer page names the account acted for and the delegate, with "Back to my account".
+    A switch remounts the developer pages (a secret shown once, a loaded draft or a form never crosses accounts),
+    pages wait while a publisher opens, and a page left can no longer call (`publisher-changed`).
+  - A call the core answers 401 or 403 `invalid-access-token` gets one new token and one retry; 410 or 404 from
+    the token route ends acting with a notice ("your delegation for X ended").
+  - Confirmations (withdraw, replace the secret, testers, submit, delete, end membership) name the account
+    acted for and the delegate; the publisher page says the validation request and the terms acceptance are made
+    for that account and recorded in the delegate's name, and, when not acting, how to let another account manage
+    the publisher (make it a delegate). A waiting submission says who submitted it (you, you as a delegate,
+    another delegate by name from `GET delegations/delegates`, a delegate, the account's owner). An application
+    the core does not know says it may belong to another publisher account when the header offers one.
+  - A core that refuses a delegate's revoke of a membership (`delegation-grant-requires-owner`) is told as an
+    owner-only act.
+- Contract: `usePortal().publisher` (`{ username, acting: { delegateUsername, relId } | null, canSwitch }`,
+  developer space only, optional and additive; the contract version is unchanged).
+- Mock API: the default scenario's `developer` is a delegate of the group account `acme`; delegate tokens act as
+  the controlled account on its endpoint only, with the core's `access-info` shape; the account's delegates route.
+
+### Known limits
+
+- A group account's team members (a membership access) still cannot act for it from the portal: the core refuses
+  them the developer API (403), and they draft with the events API on the group's account.
+- The header choice is a plain list (no search past a few dozen accounts).
+
 ## 0.3.0 - 2026-11-30
 
 The developer space (apps, team, publisher, review thread) and the review of developers' submissions, with

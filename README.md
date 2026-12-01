@@ -14,9 +14,11 @@ Stack: React, TypeScript, Vite, Tailwind, React Router (history routing). Licens
 > developers' submissions with their diff, publishers), invitation tokens, observability and DNS records. The
 > developer space is written too: my apps, publisher, app team, review thread. Its modules work when the core's
 > portal settings say app registration is `delegated`; otherwise they stay in the navigation and each page says
-> "not available on this platform" without calling anything. They act on the signed-in account only: **a group
-> account's delegates and members cannot act for it from the portal yet** (they sign in as the group account
-> itself, or use the account's own tools). The audiences an application may list are offered as choices when the
+> "not available on this platform" without calling anything. They act on the signed-in account, or on an account
+> it is an active delegate of (a group account, picked in the header: see "Acting for a publisher account"
+> below): **a group account's delegates can act for it from the portal; its team members cannot yet** (the core
+> refuses a membership access the developer API, so they draft with the events API on the group's account). The
+> audiences an application may list are offered as choices when the
 > core answers them (`oauthPublisher.get` `audiences`); a core that does not answer them gets a free-text field,
 > and the developer asks the platform's operator for the list. It follows the administration routes of the
 > core's current development line (see [Server contract](#server-contract)); some are not in a released core
@@ -156,7 +158,8 @@ with a release tarball whose checksum they verified (see [Publishing](#publishin
 
 **Tokens.** The admin session token and the account token live in memory and in this tab's `sessionStorage`,
 never in `localStorage`, never in a URL. No cookie is used: every call carries a bearer header, and only goes
-to the platform's API root, the signed-in account's API endpoint, and the cores it lists (or the home core a
+to the platform's API root, the signed-in account's API endpoint (or that of an account it acts for as a
+delegate, see below), and the cores it lists (or the home core a
 core names when it refuses to open an admin session) when they are on the platform's hosts: the API root's
 origin, or `https:` under the API root's parent domain (`reg.example.com` -> `*.example.com`). Signing out,
 the idle lock and an ended admin session close the admin session and end the personal session
@@ -165,6 +168,31 @@ the idle lock and an ended admin session close the admin session and end the per
 lives until its expiry (it cannot be renewed without the personal token), the personal session until the
 platform's session length, and some browsers restore a closed tab's `sessionStorage`. Sign out before
 closing.
+
+**Acting for a publisher account.** In the developer space, an account that is an active delegate of other
+accounts (made a delegate in the account settings of the other account, for example a group account) picks the
+publisher in the header. The portal then asks the account's core for a **delegate token** on the account picked
+(`delegations.getToken`, with the personal token), and the developer pages work on that account; a banner on
+every developer page names it. What is held where:
+
+| What | Where |
+|---|---|
+| The delegate token | memory only (never `sessionStorage`, `localStorage`, a URL, a log line or an error); obtained again after a reload |
+| The choice (signed-in username, account acted for) | this tab's `sessionStorage` (`platform-portal.publisher`), no credential; restored only for the same signed-in account; removed at sign-out |
+
+The delegate token is **owner-equivalent** on the account acted for (the delegation model has no narrower token),
+and it is the same token every client of that delegate holds (the account app's "act as" included). So the
+portal never logs it out: signing out, the idle lock and an ended session drop it from memory and log out the
+personal token only. It is sent only to a host of the platform (the endpoint the core answers is checked, its
+user-info part dropped), checked with `access-info` before any other use (a personal access whose `delegation`
+names the account picked and the signed-in account as its delegate), and, while acting, only for the developer
+paths (`oauth-apps...`, `oauth-publisher`, `oauth-publisher/request`, `events`, `streams`, `accesses` read,
+`access-info`, `delegations/delegates` read): any other call of a developer module is refused before a request.
+The admin space and the setup steps always use the signed-in account. When the relationship ends (the account's
+owner detaches the delegate), the next call fails, the token route answers 410, and the portal goes back to the
+signed-in account with a notice. Every act is recorded on the account acted for in the delegate's name (its trail,
+and `delegate:<relationship id>` in the platform's client and publisher rows). A group account's team members
+(membership accesses) cannot act from the portal: the core refuses them the developer API.
 
 ## Publishing
 
@@ -289,9 +317,9 @@ Everything a module imports comes from `src/contract/` (`import { ... } from "..
 
 | Export | What |
 |---|---|
-| `usePortal()` | `space`, `username`, `core`, `cores`, `context` (see below), `readOnly`, `setup` (setup steps), `developer` (the platform's app-registration policy, or null), `api` |
+| `usePortal()` | `space`, `username` (the signed-in account), `core`, `cores`, `context` (see below), `readOnly`, `setup` (setup steps), `developer` (the platform's app-registration policy, or null), `publisher` (developer space: `{ username, acting, canSwitch }`, the account `api.account()` goes to; `acting` is `{ delegateUsername, relId }` while the signed-in account acts for it as its delegate, else null), `api` |
 | `api.admin(path, init)`, `api.adminOn(core, path, init)` | admin calls on `<core>/system/<path>`; step-up handled by the shell |
-| `api.account(path, init)` | call on the signed-in account's API endpoint |
+| `api.account(path, init)` | call on an account's API endpoint: the signed-in account, except in the developer space, where it is the publisher account (`usePortal().publisher`). While acting, only the developer paths are sent; any other is refused before a request (`ApiError` id `acting-path-refused`), and a page left after a switch of publisher is refused too (`publisher-changed`) |
 | `api.setup(path, init)`, `api.setupFirstAdmin()` | setup steps: calls with the setup session; the first administrator is the signed-in account |
 | `ApiError` | `status`, `id`, `data`, `stepUpRequired`, `mfaRequired`, `notHere` (404: the admin gate refuses this administrator on that core); status 0 with id `redirected` when the server answered a redirect (never followed unless the call sets `redirect` itself) |
 | `selectionPath(path, selection)`, `useSelection()` | what a page is about, in the URL fragment of the portal's own page (never its query string): see [Serving](#serving) |
@@ -363,12 +391,15 @@ also carry the API's `meta`; the shell maps them in `src/shell/api/wire.ts`.
 | `GET <home>system/admin/cores` | admin session with `cores:read` | `{ cores: [{ id, url, hosting, available, userCount }] }`; a core whose `url` is not on the platform's hosts is left out. Without `cores:read` (404) the shell works on the home core only |
 | `GET <core>system/admin/portal/context` | admin session | `{ portalContext: { core: { id, url }, setup: { state }, subject: { kind, userId, permissions: [], denied: [{ permission, reason }] }, capabilities: [], portal: { url, setupPageUrl }, adminSession: { ttlMinutes, stepUpMinutes, mfaRequired }, lockdown?: { capabilities: { <name>: "readonly" \| "hidden" }, platformConfig: { readonly: [keys] } }, localPolicy?: { acceptReplicatedGrants, requireLocalScope, localRoles } } }`, mapped to the modules' `PortalContext` (`permissions` and `denied` from `subject`, `hosting` from the core list, `lockdown` from `lockdown.capabilities`, `lockdownKeys` from `lockdown.platformConfig.readonly`; `lockdown` and `localPolicy` are absent when the core locks nothing and has the default policy) |
 | module calls `<core>system/<path>` | admin session | as the route defines |
-| `GET <apiEndpoint>access-info` | personal token | `{ id, type, name, ... }`: the developer pages compare a draft's `modifiedBy` with `id` to say who last saved it |
-| `GET \| POST <apiEndpoint>oauth-apps`, `GET \| DELETE <apiEndpoint>oauth-apps/<clientId>`, `POST .../submit` `{ draftEventId, draftModified, requestReview }`, `POST .../withdraw`, `POST .../rotate-secret` `{ keepPreviousSeconds }`, `PUT .../testers` `{ testers }` | personal token (a delegate's token is accepted by the core; the portal does not hold one) | `{ apps }` or `{ app }`, plus `clientSecret` (answered once) on a creation and a rotation, `applied` / `pending` on a submit, `withdrawn` on a withdrawal; 451 `unavailable-method` unless registration is `delegated` |
-| `GET <apiEndpoint>oauth-publisher`, `POST <apiEndpoint>oauth-publisher/request` `{ displayName?, termsVersion? }` | personal token | `{ publisher, terms, policy, limits, audiences? }`; without `audiences` (an older core) the form takes them as free text |
-| `GET <apiEndpoint>events?streams[]=<id>&types[]=<type>&limit=200&skip=<n>`, `GET <apiEndpoint>events/<id>`, `POST <apiEndpoint>events`, `PUT <apiEndpoint>events/<id>` | personal token | the developer space's events (`oauth-app/draft`, `oauth-app/tester-proposal`, `oauth-app/message`, the core's `oauth-app/decision` and `oauth-publisher/decision` notices), one type per query, at most five pages |
-| `GET <apiEndpoint>streams?parentId=<id>`, `POST <apiEndpoint>streams` `{ id, name, parentId }` | personal token | the developer space stream `:_cmc:apps:pryv-platform-portal` and one stream per app below it, named by the client id; 409 `item-already-exists` with `data.id` (the stream is there) or `data.name` (a sibling holds the name: tried again under another name) |
-| `GET <apiEndpoint>accesses` | personal token | the account's accesses: the app team's members are the ones with `clientData.cmc.role: member`; `clientData.cmc.membership.approvedBy` is null when the owner approved, `{ delegate: { username, hostSlug? }, relId }` when a delegate did |
+| `GET <apiEndpoint>delegations/controlled` | personal token | `{ controlled: [{ relId, controlled: { username, hostSlug }, status, origin, requestedAt, activatedAt }] }`: the accounts the signed-in account is a delegate of; the `active` ones are offered in the developer space's header. 404 (delegation switched off, or a core without it): no choice |
+| `POST <apiEndpoint>delegations/controlled/<username>/token` | personal token | `{ token, apiEndpoint }`: a delegate token on that account (owner-equivalent, shared with the delegate's other clients, never logged out by the portal). The endpoint's user-info part is dropped and the endpoint refused unless it is a host of the platform; the token is the `token` field only. 404 `delegation-not-found`, 410 `delegation-not-active` (acting ends), 503 `delegation-delivery-failed` (told, acting unchanged) |
+| `GET <apiEndpoint>access-info` | personal token, or the delegate token | `{ id, type, name, ... }`: the developer pages compare a draft's `modifiedBy` with `id` to say who last saved it. With a delegate token the shell first requires `type: "personal"` and `delegation: { isDelegatedAccess: true, controlledUsername: <account picked>, delegate: { username: <signed-in account> } }` |
+| `GET \| POST <apiEndpoint>oauth-apps`, `GET \| DELETE <apiEndpoint>oauth-apps/<clientId>`, `POST .../submit` `{ draftEventId, draftModified, requestReview }`, `POST .../withdraw`, `POST .../rotate-secret` `{ keepPreviousSeconds }`, `PUT .../testers` `{ testers }` | personal token, or the delegate token of the account acted for | `{ apps }` or `{ app }`, plus `clientSecret` (answered once) on a creation and a rotation, `applied` / `pending` on a submit (`pending.by`: an account id, or `delegate:<relId>` for a delegate's), `withdrawn` on a withdrawal; 451 `unavailable-method` unless registration is `delegated`; 403 for a membership or app access |
+| `GET <apiEndpoint>oauth-publisher`, `POST <apiEndpoint>oauth-publisher/request` `{ displayName?, termsVersion? }` | personal token, or the delegate token | `{ publisher, terms, policy, limits, audiences? }`; without `audiences` (an older core) the form takes them as free text. A delegate's acceptance of the terms is recorded as the delegate's |
+| `GET <apiEndpoint>events?streams[]=<id>&types[]=<type>&limit=200&skip=<n>`, `GET <apiEndpoint>events/<id>`, `POST <apiEndpoint>events`, `PUT <apiEndpoint>events/<id>` | personal token, or the delegate token | the developer space's events (`oauth-app/draft`, `oauth-app/tester-proposal`, `oauth-app/message`, the core's `oauth-app/decision` and `oauth-publisher/decision` notices), one type per query, at most five pages |
+| `GET <apiEndpoint>streams?parentId=<id>`, `POST <apiEndpoint>streams` `{ id, name, parentId }` | personal token, or the delegate token | the developer space stream `:_cmc:apps:pryv-platform-portal` and one stream per app below it, named by the client id; 409 `item-already-exists` with `data.id` (the stream is there) or `data.name` (a sibling holds the name: tried again under another name) |
+| `GET <apiEndpoint>accesses` | personal token, or the delegate token | the account's accesses: the app team's members are the ones with `clientData.cmc.role: member`; `clientData.cmc.membership.approvedBy` is null when the owner approved, `{ delegate: { username, hostSlug? }, relId }` when a delegate did |
+| `GET <apiEndpoint>delegations/delegates` | personal token, or the delegate token | `{ delegates: [{ relId, delegate: { username, hostSlug }, status, ... }] }`: names the delegate behind a `delegate:<relId>` submission; any refusal: "a delegate" |
 | `GET <core>system/admin/oauth/clients/<clientId>/submission`, `POST .../submission/approve` `{ digest, reason? }`, `POST .../submission/reject` `{ digest, reason }` | admin session with `oauthClients:read` / `oauthClients:review` | served by the owner's home core only; another core answers 421 `not-home-core` without naming it, so the page asks the cores it reaches (the one that answered before for that client first, remembered in memory for the life of the page, never stored). **A core that is not the home core records each such read as a refused read in its platform trail**: a `not-home-core` refusal of a submission read there is the portal looking for the owner's core, not a probe |
 
 Errors are Pryv errors `{ error: { id, message, data? } }`. Every refusal of the admin gate (unknown route,
@@ -395,7 +426,8 @@ A fork adapts the portal by replacing a few files; each keeps a stable interface
 ```bash
 npm install
 npm run dev:mock    # dev server against the in-memory mock (accounts: owner, support, developer; any password;
-                    # second factor 000000; setup code MOCK-SETUP; administrator code MOCK-CODE)
+                    # second factor 000000; setup code MOCK-SETUP; administrator code MOCK-CODE;
+                    # developer is a delegate of the group account acme)
 npm run dev         # dev server against a real platform (set platform.apiRoot in public/settings.json)
 npm test            # unit and component tests
 npm run lint        # oxlint
