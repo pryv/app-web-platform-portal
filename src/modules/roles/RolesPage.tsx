@@ -231,7 +231,7 @@ function InviteForm(props: { confirm: (options: ConfirmOptions) => Promise<boole
  */
 function GrantForm(props: { onGranted: () => void; confirm: (options: ConfirmOptions) => Promise<boolean> }) {
   const { t } = useTranslation("roles");
-  const { api, cores } = usePortal();
+  const { api, core, cores } = usePortal();
   const [username, setUsername] = useState("");
   const [role, setRole] = useState("viewer");
   const [scope, setScope] = useState("platform");
@@ -243,16 +243,18 @@ function GrantForm(props: { onGranted: () => void; confirm: (options: ConfirmOpt
   // In the future: checked at submit (and by the core).
   const expiresOk = expiresAt == null || Number.isFinite(expiresAt);
 
-  async function lookUp(name: string): Promise<RoleEntry> {
+  /** The account's role row, read on its home core, and that core. */
+  async function lookUp(name: string): Promise<{ entry: RoleEntry; home: CoreRef }> {
     const path = `admin/roles/by-username/${encodeURIComponent(name)}`;
+    if (core == null) throw new ApiError(0, "signed-out", "no core");
     try {
-      return (await api.admin<{ role: RoleEntry }>(path)).role;
+      return { entry: (await api.adminOn<{ role: RoleEntry }>(core, path)).role, home: core };
     } catch (err) {
       const url = homeCoreUrlOf(err);
       if (url == null) throw err;
       const home: CoreRef | undefined = cores.find((c) => c.url.replace(/\/?$/, "/") === url.replace(/\/?$/, "/"));
       if (home == null) throw new ApiError(0, "foreign-core", t("grant.homeNotListed"));
-      return (await api.adminOn<{ role: RoleEntry }>(home, path)).role;
+      return { entry: (await api.adminOn<{ role: RoleEntry }>(home, path)).role, home };
     }
   }
 
@@ -271,9 +273,11 @@ function GrantForm(props: { onGranted: () => void; confirm: (options: ConfirmOpt
     });
     if (!ok) return;
     setBusy(true);
+    let looked: { entry: RoleEntry; home: CoreRef } | null = null;
     try {
-      const entry = await lookUp(name);
-      await api.admin<{ role: RoleEntry }>(`admin/roles/${encodeURIComponent(entry.userId)}`, {
+      looked = await lookUp(name);
+      // The core writing a grant must hold the account: the one that answered the lookup.
+      await api.adminOn<{ role: RoleEntry }>(looked.home, `admin/roles/${encodeURIComponent(looked.entry.userId)}`, {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ role, scope: scope.trim(), expiresAt }),
@@ -281,7 +285,10 @@ function GrantForm(props: { onGranted: () => void; confirm: (options: ConfirmOpt
       setNotice({ tone: "success", text: t("grant.done", { role, scope: scope.trim(), name }) });
       props.onGranted();
     } catch (err) {
-      setNotice({ tone: "danger", text: err instanceof ApiError && err.notHere ? t("grant.unknown", { name }) : refusal(err, t) });
+      let text: string;
+      if (err instanceof ApiError && err.notHere) text = looked == null ? t("grant.unknown", { name }) : t("grant.notOnCore", { name, core: looked.home.id });
+      else text = refusal(err, t);
+      setNotice({ tone: "danger", text });
     } finally {
       setBusy(false);
     }

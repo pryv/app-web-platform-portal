@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
+import { ApiError, type CoreRef } from "../../contract";
 import { MODULES } from "../../modules";
+import type { AdminSession } from "../../shell/api/types";
 import App from "../../shell/App";
 import { MockPortalApi, type MockScenario } from "../../shell/api/mock";
 import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
@@ -94,7 +96,7 @@ describe("[ROLE] administrators module", () => {
     expect(api.calls).not.toContain("admin core-a admin/claim-codes");
   });
 
-  it("[ROLE5] granting to an account of another core reads its id on its home core, then grants", async () => {
+  it("[ROLE5] granting to an account of another core reads its id on its home core, then grants there (a core grants its own accounts only)", async () => {
     const api = renderShell();
     await signIn();
     const form = (await screen.findByRole("heading", { name: "Grant a role to an account" })).closest("form") as HTMLElement;
@@ -103,13 +105,38 @@ describe("[ROLE] administrators module", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Grant" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Grant operator to carol?" })).getByRole("button", { name: "Grant" }));
     expect(await screen.findByText("carol holds operator at scope platform.")).toBeTruthy();
-    expect(api.calls).toEqual(
-      expect.arrayContaining([
-        "admin core-a admin/roles/by-username/carol",
-        "admin core-b admin/roles/by-username/carol",
-        "admin core-a admin/roles/id-carol",
-      ]),
+    expect(api.calls.filter((c) => c.includes("admin/roles/"))).toEqual([
+      "admin core-a admin/roles/by-username/carol",
+      "admin core-b admin/roles/by-username/carol",
+      "admin core-b admin/roles/id-carol",
+    ]);
+  });
+
+  it("[ROLE7] a core refusing the grant (404: the account is not on that core) says so, not 'unknown account'", async () => {
+    class MovedAway extends MockPortalApi {
+      override async adminCall<T>(session: AdminSession, core: CoreRef, path: string, init?: RequestInit): Promise<T> {
+        if (init?.method === "PUT" && path === "admin/roles/id-developer") {
+          this.calls.push(`admin ${core.id} ${path}`);
+          throw new ApiError(404, "unknown-resource", "Unknown user");
+        }
+        return await super.adminCall<T>(session, core, path, init);
+      }
+    }
+    const api = new MovedAway({ mfa: [] });
+    render(
+      <MemoryRouter initialEntries={["/roles"]}>
+        <ShellProvider api={api} apiRoot="https://reg.mock.test/" local={DEFAULT_LOCAL_SETTINGS} modules={MODULES}>
+          <App modules={MODULES} />
+        </ShellProvider>
+      </MemoryRouter>,
     );
+    await signIn();
+    const form = (await screen.findByRole("heading", { name: "Grant a role to an account" })).closest("form") as HTMLElement;
+    fireEvent.change(within(form).getByLabelText("Username"), { target: { value: "developer" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Grant" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Grant" }));
+    expect(await screen.findByText("The account developer is not on core core-a: nothing was granted. Look it up again.")).toBeTruthy();
+    expect(screen.queryByText(/No account developer/)).toBeNull();
   });
 
   it("[ROLE6] without roles:grant and claimCodes:mint: the list only", async () => {

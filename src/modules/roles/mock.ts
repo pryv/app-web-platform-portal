@@ -6,7 +6,8 @@ import { SCOPE_RE, type Grant, type RoleEntry } from "./api";
 /**
  * Mock routes of the roles module (`npm run dev:mock`, tests), with the
  * server's shapes and refusals: role rows are platform-wide, a username is
- * known on its home core only, the last lasting owner grant cannot go.
+ * known on its home core only, a grant is written by the account's home core
+ * only (404 elsewhere), the last lasting owner grant cannot go.
  */
 
 interface State {
@@ -113,6 +114,9 @@ export default defineMock({
         const s = state(call);
         const { role, scope, expiresAt } = (call.body ?? {}) as { role?: unknown; scope?: unknown; expiresAt?: number | null };
         check(role, scope);
+        // A core grants roles to its own accounts only (another core answers 404, nothing written).
+        const account = Object.values(s.accounts).find((a) => a.userId === call.params.userId);
+        if (account == null || account.home !== call.core?.id) throw new ApiError(404, "unknown-resource", "Unknown user");
         let row = s.rows.find((r) => r.userId === call.params.userId);
         if (row == null) {
           row = { userId: call.params.userId, grants: [], updatedAt: Date.now(), sessionsRevokedAt: null };
