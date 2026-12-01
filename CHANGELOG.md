@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 - Unreleased
+
+Publishing for a group account as its delegate, and the administration follow-ups of 0.3.0: an account erasure
+card, the review acts decided on the home core of the account they are about (with the separation of duties the
+core enforces), the client list filtered and counted by the core, the first administrator's account created from
+the setup step, the refusals of an account that has a delegate, and a server snapshot that fails instead of
+guessing. Checked against the core's default branch with the mock API and the contract test; the two-core
+home-core search and the delegate refusals were not exercised against a live core (the delegate refusals ship
+with a later core release).
 
 ### Added
 
@@ -52,8 +60,8 @@
   is pending (the default), the step's sign-in offers to create the account with the setup session
   (`POST <root>users`, `Authorization: SetupSession`), then signs it in; the token in the registration answer is
   never read.
-- Accounts: an "Erase account" card for holders of `users:erase` (`POST /system/admin/users/erase`): a dry run names the account (canonical name and id), the erasure needs that name
-  typed and carries the dry run's `userId`; step-up through the shell, home core named by the core asked once,
+- Accounts: an "Erase account" card for holders of `users:erase` (`POST /system/admin/users/erase`): a dry run
+  names the account (canonical name and id), the erasure needs that name typed and carries the dry run's `userId`; step-up through the shell, home core named by the core asked once,
   deletion guard objections said with how to lift them, administrator deletions switched off said as such.
 - Apps review: the client list sends the `level`, `region` and `owner` filters to the core and shows its `total`;
   an older core refusing them is filtered in the browser as before. A metadata-document client is listed, opened
@@ -73,13 +81,24 @@
 
 ### Changed
 
-- Apps review: approve, withdraw, resume, submission reject and publisher decisions are sent to the home core of
-  the account they are about (a core answering 421 `not-home-core` with `data.check: review-conflict` is never
-  asked again for it); 403 `review-conflict-of-interest` says why (own account, delegate of the owner, unverified
-  delegate); 503 `review-conflict-unavailable` is a retryable error, never a pass. Suspend stays on the current
-  core.
+- Apps review: approve, withdraw, resume, submission approve and reject and publisher decisions are sent to the
+  home core of the account they are about. A core answering 421 `not-home-core` is not asked again for that
+  client or publisher while the page is open; the home core is remembered once an answer proves it (a success,
+  a stale row, a conflict refusal other than `own-account`, a 503 `review-conflict-unavailable`) and forgotten
+  only when it answers 421 or cannot be reached. A 404 from a core other than the current one (the roles do not
+  reach it) moves the search on and is named at the end, instead of "gone". 403 `review-conflict-of-interest`
+  says why (own account, delegate of the owner, unverified delegate); 503 `review-conflict-unavailable` is a
+  retryable error, never a pass. Suspend stays on the current core.
+- Apps review: an act whose core failed (a server error, a network failure) says that its outcome is not known
+  and to reload and check, never "nothing was changed".
 - Administrators: a role grant is written by the core that answered the account lookup (the account's home
-  core); a 404 there says the account is not on that core.
+  core). Its 404 is read from the answer: the account is not on that core, or the administrator's roles do not
+  allow granting there; an answer that says neither names both.
+- Accounts: the erasure itself is sent only to the core the check named; a core that now names another home core
+  asks for a new check, and a 2xx that does not confirm the erasure says it may be done.
+- Setup: once the first administrator's account is created, its form closes and says so (a sign-in that then
+  fails is told in the sign-in form above).
+- An administrator session whose renewal was refused because the account has a delegate is not renewed again.
 - Configuration: a write always carries the revision read (`ifRev`); the retry without it for an older core is
   gone. A key the core marks `sensitive` is never shown (table, summary, form).
 - Invitation tokens: while new tokens are shown, a portal link asks first (as closing the tab already did).
@@ -92,12 +111,18 @@
 - The icon link no longer 404s after a route change (it was resolved against the new address).
 - Claim page: the "sign in with your second factor" refusal no longer stays after signing in again with it.
 - App team: an ended membership leaves the list at once (the core removes it a moment after the revoke).
-- Apps review: control and direction characters in a client's fields (redirect URIs, names, the registration
-  list, a submission's diff) are shown as `<U+...>`, so a reordered URL cannot pass for another host; the
-  registration list says that an approval covers the review digest fields only.
+- Apps review: characters a reviewer cannot see in a client's fields (redirect URIs, names, the registration
+  list, a submission's diff) are shown as `<U+...>`: controls, every format character (direction marks and
+  overrides, zero-width space and joiners, word joiner, byte order mark, soft hyphen, tag characters), the line
+  and paragraph separators and the filler letters, so a reordered or padded URL cannot pass for another; the
+  registration list says that an approval covers the review digest fields only. A linked URL whose host the text
+  does not show (an international name) shows the link's host next to it. "1 client matches."
 - Audit: the hint about searched names no longer says the core redacts them only "from its next release".
-- Server snapshot: a comment inside a list of the core's sources (an apostrophe, a bracket) is no longer read as
-  names.
+- Server snapshot: every source is read without its comments (as the language reads them: a `//` or `/*` in a
+  string or a regular expression is text), so a comment in a list, the route table or an accept list is never read
+  as names; the snapshot now fails when a name does not have its kind's shape (permission, capability, role,
+  method id, path, accepted credential), when a permission used is not listed, and when a method file refuses with
+  `{ stepUp: true }` but none of its methods is found asking for it.
 - Mocks follow the core's final shapes: the erasure's `userId` bounds, guard objections (a guard that cannot
   decide has no `id`) and an erasure already running; the review conflict's messages, the 503's
   `data.check`, and a developer's client naming no owner refused as `delegation-unverified`.
