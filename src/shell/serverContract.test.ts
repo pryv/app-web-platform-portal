@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseServerSources, patternMatches } from "../../scripts/server-contract.mjs";
+import { methodStepUps, parseServerSources, patternMatches } from "../../scripts/server-contract.mjs";
 import type { MockRoute } from "../contract/mock";
 import { MODULES } from "../modules";
 import { MODULE_MOCKS } from "./api/mock";
@@ -9,6 +9,7 @@ import {
   SERVER_CAPABILITIES,
   SERVER_PERMISSIONS,
   SERVER_ROLES,
+  METHOD_STEP_UP,
   SERVER_ROUTES,
   STEP_UP_PERMISSIONS,
 } from "./serverNames";
@@ -77,17 +78,19 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly AdminPermission[]>
 const LOCKDOWN = "export const NEVER_LOCKED_CAPABILITIES: ReadonlySet<string> = new Set(['setup', 'roles']);";
 
 /**
- * Served routes whose METHOD asks for a recent second factor on every call,
- * beyond the step-up permissions of the route table. The snapshot does not
- * carry this (it is decided inside the methods): the list is read from the
- * core, `components/api-server/src/methods/systemAdminOps.ts`, the methods
- * that refuse with `stepUpMissing()` (`system.observability.set`,
- * `system.dnsRecords.set`, `system.dnsRecords.delete`). The platform
- * configuration asks it per key (`methods/systemPlatformConfig.ts`), not per
- * route, so its routes are not listed. Update it with the snapshot when the
- * core changes which method asks for it.
+ * Methods of the snapshot's `methodStepUp` (a method whose own code may
+ * refuse with `{ stepUp: true }`) that do NOT ask on every call, with why:
+ * their mock route is not flagged `stepUp`. Every other method of that list
+ * asks on every call, and its mock route must say `stepUp: true`.
  */
-const METHOD_STEP_UP: readonly string[] = ["system.observability.set", "system.dnsRecords.set", "system.dnsRecords.delete"];
+const STEP_UP_ON_SOME_CALLS: Readonly<Record<string, string>> = {
+  "system.platformConfig.set": "per key (sensitive or step-up keys): the configuration mock checks `stepUpFresh`",
+  "system.platformConfig.delete": "per key, as set",
+  "system.adminSession.verifyStepUp": "the step-up itself: a shell call, answered by the shell's mock",
+  "system.adminSession.updateExpiry": "the session renewal: a shell call, answered by the shell's mock",
+};
+/** Served methods that ask for a recent second factor on every call (from the snapshot). */
+const ALWAYS_STEP_UP: readonly string[] = METHOD_STEP_UP.filter((id) => STEP_UP_ON_SOME_CALLS[id] == null);
 
 /**
  * Permissions of planned mock routes that a core release after the snapshot
@@ -125,8 +128,37 @@ describe("[SRV] the server's administration contract", () => {
     ]);
     expect(c.roleBundles).toEqual({ owner: ["users:read", "roles:grant", "setup:write"], support: ["users:read"] });
     expect(c.neverLockedCapabilities).toEqual(["setup", "roles"]);
+    expect(c.methodStepUp).toEqual([]);
     // A layout the parser does not know is an error, not an empty contract.
     expect(() => parseServerSources({ table: "", areas: {}, permissions: "", capabilities: "", roles: "", lockdown: "" })).toThrow();
+  });
+
+  it("[SRV1b] the method parser finds the methods that refuse with { stepUp: true }, inline or through a helper of their file", () => {
+    const ops = `export default async function (systemAPI) {
+  function stepUpMissing (subject) {
+    return true;
+  }
+  systemAPI.register('system.a.set',
+    wrap(async (context) => {
+      const bad = check();
+      if (stepUpMissing(context.adminSubject)) return errors.forbidden(M, { stepUp: true });
+    }));
+  systemAPI.register('system.a.get',
+    wrap(async () => { result.stepUp = false; }));
+}`;
+    const erase = `const STEP = 'x';
+export default async function (systemAPI) {
+  const checkRequest = wrap(async (context) => {
+    if (missing(context)) return errors.forbidden(STEP, { stepUp: true });
+  });
+  const other = wrap(async () => null);
+  systemAPI.register('system.b.erase',
+    auditAs('subject'),
+    checkRequest,
+    other);
+  systemAPI.register('system.b.list', other);
+}`;
+    expect(methodStepUps({ "m/ops.ts": ops, "m/erase.ts": erase })).toEqual(["system.a.set", "system.b.erase"]);
   });
 
   it("[SRV2] the snapshot is consistent: route permissions, step-up and role bundles are known names", () => {
@@ -179,8 +211,10 @@ describe("[SRV] the server's administration contract", () => {
   });
 
   it("[SRV9] a served mock route asks for the step-up exactly when the core's method does", () => {
-    // Each listed method is a route of the snapshot (a rename shows here).
+    // Each method of the snapshot's list is a route of the snapshot (a rename shows here), and each exception is in the list.
     expect(METHOD_STEP_UP.filter((id) => !SERVER_ROUTES.some((r) => r.methodId === id))).toEqual([]);
+    expect(Object.keys(STEP_UP_ON_SOME_CALLS).filter((id) => !METHOD_STEP_UP.includes(id))).toEqual([]);
+    expect(ALWAYS_STEP_UP.length).toBeGreaterThan(0);
     const problems: string[] = [];
     const flagged = new Set<string>();
     for (const [id, mock] of MODULE_MOCKS) {
@@ -189,7 +223,7 @@ describe("[SRV] the server's administration contract", () => {
         const server = SERVER_ROUTES.find((r) => patternMatches(route.path, route.method, r.path, r.method));
         if (server == null) continue;
         const methodId = server.methodId ?? "";
-        const byMethod = METHOD_STEP_UP.includes(methodId);
+        const byMethod = ALWAYS_STEP_UP.includes(methodId);
         if (byMethod) flagged.add(methodId);
         if ((route.stepUp === true) !== byMethod) {
           problems.push(`${id}: ${route.method} ${route.path} (${server.methodId}): the mock says stepUp ${route.stepUp === true}, the core's method ${byMethod}`);
@@ -198,7 +232,7 @@ describe("[SRV] the server's administration contract", () => {
     }
     expect(problems).toEqual([]);
     // Each such method has its mock, so its step-up is simulated somewhere.
-    expect(METHOD_STEP_UP.filter((m) => !flagged.has(m))).toEqual([]);
+    expect(ALWAYS_STEP_UP.filter((m) => !flagged.has(m))).toEqual([]);
   });
 
   it("[SRV5] every mock setup route is a server route that accepts the setup session", () => {

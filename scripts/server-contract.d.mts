@@ -18,8 +18,11 @@ export interface ServerContract {
   neverLockedCapabilities: string[];
   roles: string[];
   roleBundles: Record<string, string[]>;
+  /** Method ids whose own code can refuse a call with `{ stepUp: true }`. */
+  methodStepUp: string[];
 }
-export const SERVER_FILES: Readonly<Record<"table" | "routesDir" | "permissions" | "capabilities" | "roles" | "lockdown", string>>;
+export const SERVER_FILES: Readonly<Record<"table" | "routesDir" | "permissions" | "capabilities" | "roles" | "lockdown" | "methodsDir", string>>;
+export function methodStepUps(files: Record<string, string>): string[];
 export function namedList(source: string, name: string): string[];
 export function acceptLists(source: string): Record<string, string[]>;
 export function routeEntries(source: string, accepts: Record<string, string[]>): ServerRoute[];
@@ -32,5 +35,7 @@ export function parseServerSources(sources: {
   capabilities: string;
   roles: string;
   lockdown: string;
+  /** The method files, `{ path: text }` (absent: no method-level step-up read). */
+  methods?: Record<string, string>;
 }): ServerContract;
 export function patternMatches(pattern: string, method: string, serverPattern: string, serverMethod: string): boolean;

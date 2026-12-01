@@ -32,6 +32,9 @@ export const SERVER_CAPABILITIES: readonly string[] = Object.freeze(snapshot.cap
 /** Acts that need a recent second factor, whatever the role (403 with data `{ stepUp: true }` otherwise). */
 export const STEP_UP_PERMISSIONS: readonly string[] = Object.freeze([...snapshot.stepUpPermissions]);
 
+/** Methods whose own code may ask for a recent second factor (always, or on some calls: a sensitive configuration key). */
+export const METHOD_STEP_UP: readonly string[] = Object.freeze([...snapshot.methodStepUp]);
+
 /** Given by a grant at scope `platform` only. */
 export const PLATFORM_ONLY_WRITES: readonly string[] = Object.freeze([...snapshot.platformOnlyWrites]);
 

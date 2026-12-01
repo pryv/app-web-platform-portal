@@ -11,7 +11,39 @@ export const SERVER_FILES = Object.freeze({
   capabilities: "components/business/src/admin/capabilities.ts",
   roles: "components/business/src/admin/roles.ts",
   lockdown: "components/business/src/admin/lockdown.ts",
+  /** The method files (top level): where a method asks for a recent second factor itself. */
+  methodsDir: "components/api-server/src/methods",
 });
+
+/** A top-level definition or a registration of a method file: `function x`, `const x =`, `<api>.register('<id>'`. */
+const MARKER = /^ {0,2}(?:export )?(?:async )?function (\w+)|^ {0,2}(?:export )?const (\w+)\s*[=:]|^ {0,2}\w+\.register\(\s*'([\w.]+)'/gm;
+/** A refusal asking for a recent second factor (`errors.forbidden(..., { stepUp: true })`). */
+const STEP_UP = /\bstepUp:\s*true\b/;
+
+/**
+ * The method ids whose own code can refuse a call with `{ stepUp: true }`:
+ * a registration that holds such a refusal, or that names a helper of its
+ * file (a top-level function or const) holding one. Read per file; a
+ * registration's text runs to the next top-level definition or registration.
+ * `files`: `{ path: text }`.
+ */
+export function methodStepUps(files) {
+  const out = new Set();
+  for (const text of Object.values(files)) {
+    const marks = [...text.matchAll(MARKER)];
+    const helpers = new Set();
+    const registrations = [];
+    marks.forEach((m, i) => {
+      const body = text.slice(m.index, i + 1 < marks.length ? marks[i + 1].index : text.length);
+      if (m[3] != null) registrations.push({ id: m[3], body });
+      else if (STEP_UP.test(body)) helpers.add(m[1] ?? m[2]);
+    });
+    for (const r of registrations) {
+      if (STEP_UP.test(r.body) || [...helpers].some((h) => new RegExp(`\\b${h}\\b`).test(r.body.replace(/^[^,]*,/, "")))) out.add(r.id);
+    }
+  }
+  return [...out].sort();
+}
 
 function quoted(text) {
   return [...text.matchAll(/'([^']*)'/g)].map((m) => m[1]);
@@ -119,6 +151,7 @@ export function parseServerSources(sources) {
     neverLockedCapabilities: namedList(sources.lockdown, "NEVER_LOCKED_CAPABILITIES"),
     roles,
     roleBundles: bundles,
+    methodStepUp: methodStepUps(sources.methods ?? {}),
   };
 }
 

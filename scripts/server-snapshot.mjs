@@ -1,7 +1,8 @@
 // Snapshot of the server's administration contract, read from an open-pryv.io
 // checkout: the `/system` route table (method, path, permission, accepted
 // credentials), the permission and capability names, the step-up and
-// platform-only permissions, and the role bundles. Written to
+// platform-only permissions, the role bundles, and the methods that ask for
+// a recent second factor themselves (`methodStepUp`). Written to
 // src/shell/server-snapshot.json; the tests check the portal against it
 // (src/shell/serverContract.test.ts).
 //
@@ -31,7 +32,11 @@ const routeFiles = git("ls-tree", "--name-only", commit, `${SERVER_FILES.routesD
   .split("\n")
   .filter((p) => p.endsWith(".ts"));
 const read = (path) => git("show", `${commit}:${path}`);
+const methodFiles = git("ls-tree", "--name-only", commit, `${SERVER_FILES.methodsDir}/`)
+  .split("\n")
+  .filter((p) => p.endsWith(".ts"));
 const sources = {
+  methods: Object.fromEntries(methodFiles.map((p) => [p, read(p)])),
   table: read(SERVER_FILES.table),
   areas: Object.fromEntries(routeFiles.map((p) => [p, read(p)])),
   permissions: read(SERVER_FILES.permissions),

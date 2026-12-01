@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "pryv/open-pryv.io",
-    "commit": "cb079b1f1c27d297e315ecd701da5cbf8662f743"
+    "commit": "78ab63c68b8227feb0f31527a744573a64e809b2"
   },
   "routes": [
     {
@@ -1063,5 +1063,14 @@
       "oauthClients:read",
       "publishers:read"
     ]
-  }
+  },
+  "methodStepUp": [
+    "system.adminSession.updateExpiry",
+    "system.adminSession.verifyStepUp",
+    "system.dnsRecords.delete",
+    "system.dnsRecords.set",
+    "system.observability.set",
+    "system.platformConfig.delete",
+    "system.platformConfig.set"
+  ]
 }
