@@ -46,6 +46,8 @@ function Team(props: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
   const [dialog, confirm] = useConfirm();
+  /** Memberships ended from this page (the access id): never listed again here. */
+  const [ended, setEnded] = useState<string[]>([]);
 
   if (app.loading) return <Loading />;
   if (app.error != null) {
@@ -87,7 +89,11 @@ function Team(props: { id: string }) {
       tone: "danger",
     });
     if (!ok) return;
-    await act(() => endMembership(api, m), t("members.ended", { member: who }));
+    await act(async () => {
+      await endMembership(api, m);
+      // The core removes the membership a moment after the revoke: it leaves the list now, not at the next read.
+      setEnded((list) => [...list, m.accessId]);
+    }, t("members.ended", { member: who }));
   }
 
   const columns: Column<TeamMember>[] = [
@@ -153,7 +159,9 @@ function Team(props: { id: string }) {
       <h2 className="mb-2 mt-4 text-lg font-medium">{t("members.title")}</h2>
       {members.loading && <Loading />}
       {members.error != null && <DevError error={members.error} />}
-      {members.data != null && <Table columns={columns} rows={members.data} rowKey={(m) => m.accessId} empty={t("members.none")} />}
+      {members.data != null && (
+        <Table columns={columns} rows={members.data.filter((m) => !ended.includes(m.accessId))} rowKey={(m) => m.accessId} empty={t("members.none")} />
+      )}
 
       <h2 className="mb-2 mt-4 text-lg font-medium">{t("join.title")}</h2>
       <ol className="mb-3 list-decimal pl-6">

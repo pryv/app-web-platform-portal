@@ -460,7 +460,7 @@ function DraftEditor(props: {
 
 function Testers(props: { app: App; proposals: DevEvent[]; full: boolean; busy: boolean; run: Run; confirm: Confirm }) {
   const { t } = useTranslation(NS);
-  const { api } = usePortal();
+  const { api, publisher } = usePortal();
   const [text, setText] = useState(props.app.testers.join("\n"));
   const names = [...new Set(text.split(/[\s,]+/).map((s) => s.trim().toLowerCase()).filter((s) => s !== ""))];
   const changed = names.join(",") !== props.app.testers.join(",");
@@ -488,7 +488,8 @@ function Testers(props: { app: App; proposals: DevEvent[]; full: boolean; busy: 
   return (
     <div className="mb-4">
       <h2 className="mb-2 mt-6 text-lg font-medium">{t("testers.title")}</h2>
-      <p className="mb-2 text-sm text-muted">{t("testers.intro")}</p>
+      {/* The publisher account is always a tester; acting for it, the delegate is not: name the account. */}
+      <p className="mb-2 text-sm text-muted">{publisher?.acting != null ? t("testers.introFor", { account: publisher.username }) : t("testers.intro")}</p>
       <FormField label={t("testers.list")} hint={t("testers.listHint")}>
         <TextArea rows={3} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} disabled={props.busy} />
       </FormField>

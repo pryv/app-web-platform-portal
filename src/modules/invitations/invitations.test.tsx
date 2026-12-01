@@ -31,6 +31,38 @@ afterEach(() => {
 });
 
 describe("[PCIV] invitation tokens", () => {
+  it("[PCIV12] while new tokens are shown, a portal link asks first: kept on the page, or left when confirmed", async () => {
+    const h = renderModulePage(
+      <>
+        <a href="/overview">Overview</a>
+        <InvitationsPage />
+      </>,
+      { mock: invitationsMock, permissions: ALL },
+    );
+    const form = await screen.findByRole("form", { name: "Create invitation tokens" });
+    fireEvent.change(within(form).getByLabelText(/How many/), { target: { value: "1" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Create" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Create" }));
+    await screen.findByRole("region", { name: "1 new token" });
+    const token = stateOf(h).rows.at(-1)?.token ?? "?";
+    // A link outside the panel: held, the dialog asks.
+    const link = screen.getByRole("link", { name: "Overview" });
+    const first = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    link.dispatchEvent(first);
+    expect(first.defaultPrevented).toBe(true);
+    const ask = await screen.findByRole("dialog", { name: "Leave without the new tokens?" });
+    fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect((screen.getByLabelText(/Tokens, one per line/) as HTMLTextAreaElement).value).toBe(token);
+    // Closed: links are free again.
+    fireEvent.click(screen.getByRole("button", { name: "I have copied them, close" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "1 new token" })).toBeNull());
+    const after = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    link.addEventListener("click", (e) => e.preventDefault(), { once: true });
+    link.dispatchEvent(after);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("[PCIV1] lists the tokens by id with their consumed state; no token is on the page", async () => {
     const h = renderModulePage(<InvitationsPage />, { mock: invitationsMock, permissions: ALL });
     const table = await screen.findByRole("table");

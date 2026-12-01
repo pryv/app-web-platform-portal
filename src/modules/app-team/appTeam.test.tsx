@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../../contract";
 import mock, { type DevMockState } from "../my-apps/mock";
@@ -32,6 +32,20 @@ describe("[PDAT] app team", () => {
     expect(h.bodies.at(-1)).toEqual({ streamIds: [":_cmc:apps:pryv-platform-portal"], type: "consent/revoke-cmc", content: { accessId: "acc-member-bob" } });
     expect(await screen.findByText("No member reaches this application yet.")).toBeTruthy();
     expect(stateOf(h).accesses.some((a) => a.id === "acc-member-bob")).toBe(false);
+  });
+
+  it("[PDAT9] the core processes the revoke after answering: the member leaves the list at once, and stays out after a new read", async () => {
+    const s = mock.seed?.() as DevMockState;
+    s.revokeLater = true;
+    const h = renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/team#id=dev-step-counter", state: s as unknown as Record<string, unknown> });
+    fireEvent.click(await screen.findByRole("button", { name: "End the membership of bob@mock.test" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "End membership" }));
+    expect(await screen.findByText("Membership of bob@mock.test ended: the platform removes its accesses.")).toBeTruthy();
+    // The list was read again (the access is still there on the core), and the member is not shown.
+    await waitFor(() => expect(h.calls.filter((c) => c === "account GET accesses").length).toBeGreaterThan(1));
+    expect(stateOf(h).accesses.some((a) => a.id === "acc-member-bob")).toBe(true);
+    expect(await screen.findByText("No member reaches this application yet.")).toBeTruthy();
+    expect(screen.queryByText("bob@mock.test")).toBeNull();
   });
 
   it("[PDAT3] an app without its stream yet: the owner creates it before members ask to join", async () => {

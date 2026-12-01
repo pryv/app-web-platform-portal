@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { ApiError, Button, FormField, Notice, TextArea, useConfirm, usePortal } from "../../contract";
 import { appName, byLabel, DELEGATE_TAG, listApps, listDelegates, type App, type ValidationLevel } from "./devApi";
 import { devErrorText, NS, paths, useLoad } from "./logic";
+import { useLeaveHold } from "./leaveHold";
 
 /**
  * Page parts shared by the developer modules (`my-apps`, `app-team`,
@@ -58,7 +59,7 @@ export function OtherPublisherHint(props: { error: unknown }) {
   if (!(props.error instanceof ApiError) || props.error.status !== 404 || publisher?.canSwitch !== true) return null;
   return (
     <p className="mb-2 text-sm text-muted" data-testid="other-publisher-hint">
-      {t("acting.otherPublisher", { account: publisher.username })}
+      {publisher.acting != null ? t("acting.otherPublisher", { account: publisher.username }) : t("acting.otherPublisherOwn")}
     </p>
   );
 }
@@ -149,64 +150,20 @@ export function AppPicker(props: { to: (clientId: string) => string; title: stri
 }
 
 /**
- * A link click that leaves the page: a plain click on a same-origin link
- * opened in this tab (the portal's own links and navigation), or null.
- */
-function leavingLink(ev: MouseEvent): HTMLAnchorElement | null {
-  if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return null;
-  const target = ev.target instanceof Element ? ev.target : null;
-  const a = target?.closest("a[href]");
-  if (!(a instanceof HTMLAnchorElement)) return null;
-  if ((a.target !== "" && a.target !== "_self") || a.hasAttribute("download")) return null;
-  try {
-    return new URL(a.href, window.location.href).origin === window.location.origin ? a : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
  * A client secret, answered once by the core: shown in this panel only,
  * held in the parent's component state (never storage, a URL or a log
  * line), gone when closed or when the page is left. While it is shown, the
  * browser asks before the tab is closed or reloaded, and a click on a link of
  * the portal (the page's own, the navigation) asks first in the portal's
- * dialog. The browser's back and forward buttons cannot be held: the panel
- * says to close it first.
+ * dialog (`useLeaveHold`). The browser's back and forward buttons cannot be
+ * held: the panel says to close it first.
  */
 export function SecretPanel(props: { clientId: string; secret: string; onClose: () => void }) {
   const { t } = useTranslation(NS);
   const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
   const [dialog, confirm] = useConfirm();
   const panel = useRef<HTMLDivElement>(null);
-  const allowed = useRef(false);
-  useEffect(() => {
-    const warn = (ev: BeforeUnloadEvent) => ev.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, []);
-  // Registered and removed in the commit, so a confirmed click repeated
-  // below, or any click once the panel is gone, passes.
-  useLayoutEffect(() => {
-    const hold = (ev: MouseEvent) => {
-      if (allowed.current) return;
-      const a = leavingLink(ev);
-      if (a == null || panel.current?.contains(a)) return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      void confirm({ title: t("secret.leaveTitle"), message: <p>{t("secret.leaveBody")}</p>, confirmLabel: t("secret.leave"), tone: "danger" }).then((ok) => {
-        if (!ok) return;
-        allowed.current = true;
-        try {
-          a.click();
-        } finally {
-          allowed.current = false;
-        }
-      });
-    };
-    document.addEventListener("click", hold, true);
-    return () => document.removeEventListener("click", hold, true);
-  }, [confirm, t]);
+  useLeaveHold(true, () => confirm({ title: t("secret.leaveTitle"), message: <p>{t("secret.leaveBody")}</p>, confirmLabel: t("secret.leave"), tone: "danger" }), panel);
   const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
   return (
     <div ref={panel} role="region" aria-label={t("secret.title")} className="mb-4 rounded border border-danger bg-card p-4">

@@ -140,6 +140,16 @@ describe("[PDPB] publisher", () => {
     );
   });
 
+  it("[PDPB10] acting: the status hint and the history name the account, never 'your'", async () => {
+    const publisher = { username: "acme", acting: { delegateUsername: "developer", relId: "rel-developer-acme" }, canSwitch: true };
+    renderDevPages({ mock, routes: ROUTES, publisher });
+    const history = (await screen.findByRole("heading", { name: "History" })).nextElementSibling as HTMLElement;
+    expect(within(history).getByText("Request of acme")).toBeTruthy();
+    expect(within(history).queryByText("Your request")).toBeNull();
+    expect(screen.queryByText(/[Yy]our applications/)).toBeNull();
+    expect(screen.getByText(/The applications of acme show as|the applications of acme show as|acme as a publisher|asked for acme/)).toBeTruthy();
+  });
+
   it("[PDPB5] not delegated: not available, nothing called", async () => {
     const h = renderDevPages({ mock, routes: ROUTES, developer: { registration: "curated", whoMayRegister: "anyAccount" } });
     expect(await screen.findByTestId("developer-unavailable")).toBeTruthy();

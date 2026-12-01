@@ -203,7 +203,8 @@
   },
   "acting": {
     "confirm": "This acts on the account {{account}}, as its delegate {{delegate}}: the platform records it in your name.",
-    "otherPublisher": "This application is not one of {{account}}'s: it may belong to another publisher account you act for. Pick that account in the header."
+    "otherPublisher": "This application is not one of {{account}}'s: it may belong to another publisher account you act for. Pick that account in the header.",
+    "otherPublisherOwn": "This application is not one of yours: it may belong to a publisher account you act for. Pick that account in the header."
   },
   "credentials": {
     "title": "Credentials",
@@ -264,6 +265,7 @@
   "testers": {
     "title": "Testers",
     "intro": "Accounts that may consent to this application while the platform lets only testers use applications at its level. You are always a tester.",
+    "introFor": "Accounts that may consent to this application while the platform lets only testers use applications at its level. The account {{account}} is always a tester; you, its delegate, are one only if listed.",
     "list": "Testers",
     "listHint": "Usernames of this platform, one per line, at most 50. Saving replaces the whole list.",
     "save": "Save the testers",

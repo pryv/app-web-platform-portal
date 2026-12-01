@@ -51,7 +51,10 @@
     "copy": "Copy",
     "copied": "Copied to the clipboard.",
     "copyFailed": "The browser refused to copy: select the text above and copy it.",
-    "close": "I have copied them, close"
+    "close": "I have copied them, close",
+    "leaveTitle": "Leave without the new tokens?",
+    "leaveBody": "The new tokens are shown only here, this once. Leaving the page drops them: copy them first.",
+    "leave": "Leave the page"
   },
   "confirm": {
     "createTitle_one": "Create {{count}} invitation token?",

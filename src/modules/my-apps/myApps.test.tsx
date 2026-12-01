@@ -619,6 +619,12 @@ describe("[PDMD] my apps, acting for a publisher account", () => {
     renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/app#id=dev-nope", publisher: { username: "developer", acting: null, canSwitch: false } });
     expect(await screen.findByText("Not found: this account has no such application.")).toBeTruthy();
     expect(screen.queryByTestId("other-publisher-hint")).toBeNull();
+    cleanup();
+    // Not acting, with accounts to act for: the hint says "yours", not the own account's name.
+    renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/app#id=not-an-app", publisher: { username: "developer", acting: null, canSwitch: true } });
+    expect((await screen.findByTestId("other-publisher-hint")).textContent).toBe(
+      "This application is not one of yours: it may belong to a publisher account you act for. Pick that account in the header.",
+    );
   });
 
   it("[PDMD4] byLabel: the core's `by` for the reader", () => {

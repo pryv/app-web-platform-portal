@@ -678,7 +678,8 @@ export default defineMock({
         const streamIds = Array.isArray(body.streamIds) ? body.streamIds.map(String) : [];
         if (streamIds.length === 0 || typeof body.type !== "string") throw fail(400, "invalid-parameters-format", "An event needs streamIds and a type");
         for (const id of streamIds) if (!streamExists(s, id)) throw fail(400, "unknown-referenced-resource", `Unknown referenced stream "${id}"`, { streamIds: [id] });
-        if (body.type === "consent/revoke-cmc") {
+        // As the core, which processes the revoke after answering (`revokeLater`: the access stays listed until a test drops it).
+        if (body.type === "consent/revoke-cmc" && s.revokeLater !== true) {
           const accessId = isObject(body.content) ? body.content.accessId : null;
           s.accesses = s.accesses.filter((a) => a.id !== accessId);
         }

@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, Button, FormField, Notice, Table, TextArea, TextInput, useConfirm, usePortal, type Column } from "../../contract";
+import { useLeaveHold } from "../my-apps/leaveHold";
 import {
   CONSUMER_DELETED,
   createInvitations,
@@ -68,14 +69,9 @@ export default function InvitationsPage() {
   }, [api, key, t]);
   const current = result?.key === key ? result : null;
 
-  // New tokens not put away: the browser asks before the tab is closed or reloaded.
-  const holding = created != null;
-  useEffect(() => {
-    if (!holding) return;
-    const warn = (ev: BeforeUnloadEvent) => ev.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [holding]);
+  // New tokens not put away: the browser asks before the tab is closed or reloaded, and a portal link asks first.
+  const panel = useRef<HTMLDivElement>(null);
+  useLeaveHold(created != null, () => confirm({ title: t("created.leaveTitle"), message: t("created.leaveBody"), confirmLabel: t("created.leave"), tone: "danger" }), panel);
 
   async function remove(row: InvitationRow, id: string) {
     const ok = await confirm({
@@ -134,7 +130,11 @@ export default function InvitationsPage() {
       <p className="mb-3 text-sm text-muted">{t("platformWide", { core: core?.id ?? "" })}</p>
       {readOnly && <Notice tone="warning">{t("readOnly")}</Notice>}
       {!readOnly && !mayWrite && <Notice>{t("noWrite")}</Notice>}
-      {created != null && <NewTokens creation={created} onClose={() => setCreated(null)} />}
+      {created != null && (
+        <div ref={panel}>
+          <NewTokens creation={created} onClose={() => setCreated(null)} />
+        </div>
+      )}
       {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
       {current == null && <p role="status">{t("loading")}</p>}
       {current?.error != null && <Notice tone="danger">{current.error}</Notice>}

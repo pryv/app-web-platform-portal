@@ -63,7 +63,10 @@ function Publisher() {
         <dt className="font-medium">{t("agreement")}</dt>
         <dd>{p.agreement != null ? t("agreementValue", { version: p.agreement.version, when: formatTime(p.agreement.acceptedAt) }) : t("agreementNone")}</dd>
       </dl>
-      <p className="mb-1 text-sm text-muted">{t(`status.hint.${p.status}`)}</p>
+      <p className="mb-1 text-sm text-muted">
+        {/* Acting for another account: its applications, named, never "your". */}
+        {publisher?.acting != null ? t(`status.hintFor.${p.status}`, { account: publisher.username }) : t(`status.hint.${p.status}`)}
+      </p>
 
       <h2 className="mb-2 mt-4 text-lg font-medium">{t("policy.title")}</h2>
       <p className="mb-1">{t(`policy.who.${answer.policy.whoMayRegister}`, { defaultValue: answer.policy.whoMayRegister })}</p>
@@ -168,11 +171,13 @@ function RequestForm(props: { answer: PublisherAnswer; onDone: (text: string) =>
 
 function Decisions(props: { decisions: PublisherAnswer["publisher"]["decisions"] }) {
   const { t } = useTranslation(NS);
+  const { publisher } = usePortal();
+  const request = publisher?.acting != null ? t("decisions.accountRequest", { account: publisher.username }) : t("decisions.yourRequest");
   const rows = [...props.decisions].reverse().map((d, i) => ({ ...d, key: String(i) }));
   const columns: Column<(typeof rows)[number]>[] = [
     { key: "at", header: t("decisions.at"), render: (d) => formatTime(d.at) },
     { key: "change", header: t("decisions.change"), render: (d) => `${t(`status.${d.from}`, { defaultValue: d.from })} -> ${t(`status.${d.to}`, { defaultValue: d.to })}` },
-    { key: "reason", header: t("decisions.reason"), render: (d) => (d.reason === "request" ? t("decisions.yourRequest") : d.reason) },
+    { key: "reason", header: t("decisions.reason"), render: (d) => (d.reason === "request" ? request : d.reason) },
   ];
   return (
     <>

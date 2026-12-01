@@ -15,6 +15,12 @@
       "pending": "A reviewer will decide. You can still change the name you asked for.",
       "validated": "Your applications show as Publisher Validated (or App Validated once reviewed), with your name.",
       "suspended": "A reviewer suspended this publisher: no new application, submission or tester list until it is lifted. Reviewed applications keep their review."
+    },
+    "hintFor": {
+      "none": "Ask for a validation below. Until then the applications of {{account}} show as Non-Validated.",
+      "pending": "A reviewer will decide. You can still change the name asked for {{account}}.",
+      "validated": "The applications of {{account}} show as Publisher Validated (or App Validated once reviewed), with its name.",
+      "suspended": "A reviewer suspended {{account}} as a publisher: no new application, submission or tester list until it is lifted. Reviewed applications keep their review."
     }
   },
   "name": "Name shown",
@@ -59,6 +65,7 @@
     "change": "Validation",
     "reason": "Reason",
     "yourRequest": "Your request",
+    "accountRequest": "Request of {{account}}",
     "empty": "Nothing yet."
   },
   "notices": {
