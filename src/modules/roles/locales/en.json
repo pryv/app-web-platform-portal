@@ -51,7 +51,9 @@
     "done": "{{name}} holds {{role}} at scope {{scope}}.",
     "unknown": "No account {{name}}, or your roles do not allow reading it here.",
     "homeNotListed": "This account's home core is not one of the cores you can reach.",
-    "notOnCore": "The account {{name}} is not on core {{core}}: nothing was granted. Look it up again."
+    "notOnCore": "The account {{name}} is not on core {{core}}: nothing was granted. Look it up again.",
+    "notAllowedOn": "Your roles do not allow granting roles on core {{core}}, which holds the account {{name}} (it needs roles:grant there, for example a grant made in that core's configuration): nothing was granted.",
+    "notOnCoreOrNotAllowed": "Core {{core}} refused the grant: the account {{name}} is not on it, or your roles do not allow granting there. Nothing was granted."
   },
   "field": {
     "role": "Role the code gives",

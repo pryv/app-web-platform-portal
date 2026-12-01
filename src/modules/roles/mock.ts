@@ -119,7 +119,7 @@ export default defineMock({
         check(role, scope);
         // A core grants roles to its own accounts only (another core answers 404, nothing written).
         const account = Object.values(s.accounts).find((a) => a.userId === call.params.userId);
-        if (account == null || account.home !== call.core?.id) throw new ApiError(404, "unknown-resource", "Unknown user");
+        if (account == null || account.home !== call.core?.id) throw new ApiError(404, "unknown-resource", `Unknown account "${call.params.userId}"`);
         // No administration while delegated: nothing written.
         if (account.delegated === true) {
           throw new ApiError(400, "invalid-operation", "This account has a delegate (or a pending delegation request): it gets no administrator role until it detaches its delegates.", {

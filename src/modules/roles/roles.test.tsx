@@ -7,7 +7,9 @@ import type { AdminSession } from "../../shell/api/types";
 import App from "../../shell/App";
 import { MockPortalApi, type MockScenario } from "../../shell/api/mock";
 import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
+import { SERVER_PERMISSIONS } from "../../shell/serverNames";
 import { ShellProvider } from "../../shell/ShellProvider";
+import { grantNotHere } from "./api";
 
 function renderShell(scenario: Partial<MockScenario> = {}) {
   const api = new MockPortalApi({ mfa: [], ...scenario });
@@ -117,7 +119,7 @@ describe("[ROLE] administrators module", () => {
       override async adminCall<T>(session: AdminSession, core: CoreRef, path: string, init?: RequestInit): Promise<T> {
         if (init?.method === "PUT" && path === "admin/roles/id-developer") {
           this.calls.push(`admin ${core.id} ${path}`);
-          throw new ApiError(404, "unknown-resource", "Unknown user");
+          throw new ApiError(404, "unknown-resource", 'Unknown account "id-developer"');
         }
         return await super.adminCall<T>(session, core, path, init);
       }
@@ -137,6 +139,26 @@ describe("[ROLE] administrators module", () => {
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Grant" }));
     expect(await screen.findByText("The account developer is not on core core-a: nothing was granted. Look it up again.")).toBeTruthy();
     expect(screen.queryByText(/No account developer/)).toBeNull();
+  });
+
+  it("[ROLE9] the account's core refusing the administrator (no roles:grant there): said so, not 'not on that core'", async () => {
+    const all = SERVER_PERMISSIONS.filter((p) => p !== "roles:grant");
+    const api = renderShell({ permissions: { owner: { "core-a": [...SERVER_PERMISSIONS], "core-b": all } } });
+    await signIn();
+    const form = (await screen.findByRole("heading", { name: "Grant a role to an account" })).closest("form") as HTMLElement;
+    fireEvent.change(within(form).getByLabelText("Username"), { target: { value: "carol" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Grant" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Grant" }));
+    expect(await screen.findByText(/Your roles do not allow granting roles on core core-b, which holds the account carol/)).toBeTruthy();
+    expect(screen.queryByText(/is not on core/)).toBeNull();
+    expect(api.calls).toContain("admin core-b admin/roles/id-carol");
+  });
+
+  it("[ROLE10] a grant's 404 is read from the core's answer: the account not there, the admin gate, or neither said", () => {
+    expect(grantNotHere(new ApiError(404, "unknown-resource", 'Unknown account "u1"'))).toBe("account");
+    expect(grantNotHere(new ApiError(404, "unknown-resource", "Unknown resource"))).toBe("gate");
+    expect(grantNotHere(new ApiError(404, "unknown-resource", "Unknown user"))).toBeNull();
+    expect(grantNotHere(new ApiError(400, "invalid-operation", "Unknown account"))).toBeNull();
   });
 
   it("[ROLE8] granting to an account with a delegate: the core refuses, the page says why and grants nothing", async () => {

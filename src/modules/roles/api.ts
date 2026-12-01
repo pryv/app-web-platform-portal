@@ -46,6 +46,20 @@ export function homeCoreUrlOf(err: unknown): string | null {
   return typeof url === "string" ? url : null;
 }
 
+/**
+ * Why a core answered a grant (`PUT /system/admin/roles/:userId`) with 404:
+ * `account` when it does not hold the account (the method's `Unknown account
+ * "<id>"`), `gate` when its admin gate refused the administrator (a bare
+ * `Unknown resource`: no `roles:grant` there), null when the answer says
+ * neither (an older core).
+ */
+export function grantNotHere(err: unknown): "account" | "gate" | null {
+  if (!(err instanceof ApiError) || err.status !== 404) return null;
+  if (/^Unknown account\b/.test(err.message)) return "account";
+  if (err.message === "Unknown resource") return "gate";
+  return null;
+}
+
 export function when(ms: number | null | undefined, never: string): string {
   return ms == null ? never : new Date(ms).toISOString().replace("T", " ").slice(0, 16) + " UTC";
 }

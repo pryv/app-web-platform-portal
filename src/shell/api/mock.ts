@@ -518,7 +518,8 @@ export class MockPortalApi implements PortalApi {
         if (route.method !== req.method) continue;
         const params = matchPattern(route.path, req.path);
         if (params == null) continue;
-        if (kind === "admin" && route.permission != null && !who.permissions.includes(route.permission)) throw notFound();
+        // The admin gate's refusal, as the core words it.
+        if (kind === "admin" && route.permission != null && !who.permissions.includes(route.permission)) throw notFound("Unknown resource");
         const call: MockCall = {
           method: req.method,
           path: req.path,

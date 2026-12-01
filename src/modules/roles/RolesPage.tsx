@@ -14,7 +14,7 @@ import {
   type ConfirmOptions,
   type CoreRef,
 } from "../../contract";
-import { SCOPE_RE, homeCoreUrlOf, isLastOwner, when, type ClaimCode, type Grant, type RoleEntry } from "./api";
+import { SCOPE_RE, grantNotHere, homeCoreUrlOf, isLastOwner, when, type ClaimCode, type Grant, type RoleEntry } from "./api";
 
 type Translate = ReturnType<typeof useTranslation>["t"];
 
@@ -287,8 +287,14 @@ function GrantForm(props: { onGranted: () => void; confirm: (options: ConfirmOpt
       props.onGranted();
     } catch (err) {
       let text: string;
-      if (err instanceof ApiError && err.notHere) text = looked == null ? t("grant.unknown", { name }) : t("grant.notOnCore", { name, core: looked.home.id });
-      else text = refusal(err, t);
+      if (err instanceof ApiError && err.notHere) {
+        if (looked == null) text = t("grant.unknown", { name });
+        else {
+          // The core's 404 says which: the account is not one of its own, or its admin gate refused (no `roles:grant` there).
+          const why = grantNotHere(err);
+          text = t(why === "account" ? "grant.notOnCore" : why === "gate" ? "grant.notAllowedOn" : "grant.notOnCoreOrNotAllowed", { name, core: looked.home.id });
+        }
+      } else text = refusal(err, t);
       setNotice({ tone: "danger", text });
     } finally {
       setBusy(false);
