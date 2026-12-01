@@ -15,6 +15,7 @@ import type { ClientLogEntry, ClientRowView, Publisher, PublisherLogEntry } from
 const LIMIT_MAX = 1000;
 const ORIGINS = ["operator", "metadata-document", "developer"];
 const STATUSES = ["active", "suspended", "review"];
+const LEVELS = ["nonValidated", "publisherValidated", "appValidated"];
 const PUBLISHER_STATUSES = ["none", "pending", "validated", "suspended"];
 /** Fields left out of the review digest (the review state itself, the submission waiting, the testers). */
 const NOT_VETTED = new Set(["status", "statusLog", "validation", "pending", "testers", "updatedAt"]);
@@ -59,8 +60,19 @@ export interface OauthMockState {
   homeCores: Record<string, string>;
   /** `oauth.clientRegistration.audiences` of the platform. */
   audiences: string[];
+  /** Answer the list as a core release without the level, region and owner filters (no `total`, no `metadataUrl`). */
+  olderList?: boolean;
+  /** Active delegates (account ids) of each account, as its home core reads its delegation records. */
+  delegates?: Record<string, string[]>;
+  /** Accounts with a delegate recorded by username only that the home core cannot resolve. */
+  unverified?: string[];
+  /** Accounts whose home core cannot read the delegation records now (503). */
+  checkUnavailable?: string[];
   [key: string]: unknown;
 }
+
+/** The row key of the seed's metadata-document client (`url~<40 hex>`, as the core keys it). */
+export const METADATA_CLIENT_KEY = "url~5f0c1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b";
 
 const T0 = 1_760_000_000_000;
 
@@ -155,7 +167,7 @@ function seed(): OauthMockState {
       statusLog: [{ at: T0 + 4000, by: "id-owner", from: "active", to: "suspended", reason: "suspend", note: "Complaint received" }],
     },
     {
-      clientId: "https://agent.example/client.json",
+      clientId: METADATA_CLIENT_KEY,
       kind: "registry",
       origin: "metadata-document",
       name: "Example agent",
@@ -308,12 +320,49 @@ function withEntry(row: ClientRowView, entry: Omit<ClientLogEntry, "at" | "by">,
   return { ...row, statusLog: log.slice(-50) };
 }
 
-/** One act: params checked, the row read, `decide` answers the next row (or null: unchanged). */
-function act(known: string[], required: boolean, decide: (row: ClientRowView, call: MockCall, note: string | null, body: Record<string, unknown>) => ClientRowView | null) {
+/** The home core of an account (absent from `homeCores`: the first core). */
+function homeOf(call: MockCall, userId: string): string | undefined {
+  return stateOf(call).homeCores[userId] ?? call.cores[0]?.id;
+}
+
+/**
+ * Separation of duties, as the core checks it for an administrator session
+ * (every caller of the mock is one): the reviewer's own account (decided on
+ * any core), then, on the owner's home core only, the owner's delegates.
+ * Every other core answers 421 `not-home-core` (`data.check:
+ * 'review-conflict'`), having written nothing; a home core that cannot read
+ * the delegation records answers 503 `review-conflict-unavailable`.
+ */
+function reviewConflict(call: MockCall, ownerId: string | undefined, data: Record<string, string>): void {
+  if (call.username == null || ownerId == null) return;
+  const s = stateOf(call);
+  const reviewer = `id-${call.username}`;
+  const refuse = (reason: string) => {
+    throw new ApiError(403, "review-conflict-of-interest", `This review act is refused (reason ${reason}). Another reviewer decides.`, { ...data, reason });
+  };
+  if (reviewer === ownerId) refuse("own-account");
+  if (call.core?.id !== homeOf(call, ownerId)) {
+    throw new ApiError(421, "not-home-core", "The account this act is about is not on this core: its home core decides; send the request there.", { ...data, check: "review-conflict" });
+  }
+  if ((s.checkUnavailable ?? []).includes(ownerId)) {
+    throw new ApiError(503, "review-conflict-unavailable", "The delegation records of the account could not be read: nothing was done, try again.", data);
+  }
+  if ((s.delegates?.[ownerId] ?? []).includes(reviewer)) refuse("delegate-of-owner");
+  if ((s.unverified ?? []).includes(ownerId)) refuse("delegation-unverified");
+}
+
+/** One act: params checked, the row read, `decide` answers the next row (or null: unchanged). `separation`: checked for a conflict of interest. */
+function act(
+  known: string[],
+  required: boolean,
+  decide: (row: ClientRowView, call: MockCall, note: string | null, body: Record<string, unknown>) => ClientRowView | null,
+  separation = true,
+) {
   return (call: MockCall) => {
     const body = bodyOf(call);
     unknownParams(call, ["reason", ...known], body);
     const row = clientOr404(call);
+    if (separation) reviewConflict(call, row.owner?.userId, { clientId: row.clientId });
     const note = reasonOf(body, required);
     const next = decide(row, call, note, body);
     const state = stateOf(call);
@@ -324,8 +373,7 @@ function act(known: string[], required: boolean, decide: (row: ClientRowView, ca
 
 /** The 421 of a submission act on a core that does not hold the owner's account. */
 function homeCoreOnly(call: MockCall, row: ClientRowView): void {
-  const home = stateOf(call).homeCores[row.owner?.userId ?? ""] ?? call.cores[0]?.id;
-  if (call.core?.id !== home) {
+  if (call.core?.id !== homeOf(call, row.owner?.userId ?? "")) {
     throw new ApiError(421, "not-home-core", "The account that owns this application is not on this core: its home core serves this request.", { clientId: row.clientId });
   }
 }
@@ -371,22 +419,35 @@ export default defineMock({
       path: "admin/oauth/clients",
       permission: "oauthClients:read",
       handle: (call) => {
-        unknownParams(call, ["queue", "origin", "status", "limit", "skip"]);
+        const state = stateOf(call);
+        const older = state.olderList === true;
+        unknownParams(call, ["queue", "pending", "origin", "status", ...(older ? [] : ["level", "region", "owner"]), "limit", "skip"]);
         const { limit, skip } = page(call);
         const queue = call.query.get("queue");
         const origin = call.query.get("origin");
         const status = call.query.get("status");
-        if (queue != null && !["true", "false"].includes(queue)) throw badParams("`queue` must be true or false.");
-        if (origin != null && !ORIGINS.includes(origin)) throw badParams(`\`origin\` must be one of: ${ORIGINS.join(", ")}.`);
-        if (status != null && !STATUSES.includes(status)) throw badParams(`\`status\` must be one of: ${STATUSES.join(", ")}.`);
-        const state = stateOf(call);
+        const level = call.query.get("level");
+        const region = call.query.get("region");
+        const owner = call.query.get("owner");
+        if (queue != null && !["true", "false"].includes(queue)) throw badParams("`queue` must be true or false.", { queue });
+        if (origin != null && !ORIGINS.includes(origin)) throw badParams(`\`origin\` must be one of: ${ORIGINS.join(", ")}.`, { origin });
+        if (status != null && !STATUSES.includes(status)) throw badParams(`\`status\` must be one of: ${STATUSES.join(", ")}.`, { status });
+        if (level != null && !LEVELS.includes(level)) throw badParams(`\`level\` must be one of: ${LEVELS.join(", ")}.`, { level });
+        if (region != null && !(region === "-" || /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(region))) {
+          throw badParams("`region` must be a region key, or `-` for the clients listing none.", { region });
+        }
+        if (owner != null && !/^[A-Za-z0-9.~-]{1,64}$/.test(owner)) throw badParams("`owner` must be an account id.", { owner });
         const rows = Object.values(state.clients)
           .filter((c) => origin == null || (c.origin ?? "operator") === origin)
           .filter((c) => status == null || (c.status ?? "active") === status)
+          .filter((c) => owner == null || c.owner?.userId === owner)
+          .filter((c) => region == null || (region === "-" ? (c.regions ?? []).length === 0 : (c.regions ?? []).includes(region)))
           .map((c) => ({
-            clientId: c.clientId,
+            // An older core listed a metadata-document client by its URL.
+            clientId: older && c.origin === "metadata-document" && typeof c.metadataUrl === "string" ? c.metadataUrl : c.clientId,
             kind: c.kind ?? "app-account",
             origin: c.origin ?? "operator",
+            ...(!older && c.origin === "metadata-document" && typeof c.metadataUrl === "string" ? { metadataUrl: c.metadataUrl } : {}),
             ...(c.owner != null ? { owner: c.owner } : {}),
             name: c.name ?? c.clientName ?? null,
             status: c.status ?? "active",
@@ -395,8 +456,10 @@ export default defineMock({
             updatedAt: c.updatedAt,
             ...reviewOf(state, c),
           }))
+          .filter((c) => level == null || c.validation.level === level)
           .filter((c) => queue !== "true" || c.inQueue);
-        return { clients: rows.slice(skip, limit == null ? undefined : skip + limit) };
+        const clients = rows.slice(skip, limit == null ? undefined : skip + limit);
+        return older ? { clients } : { clients, total: rows.length };
       },
     },
     {
@@ -454,7 +517,8 @@ export default defineMock({
         const from = row.status ?? "active";
         if (from === "suspended") return null;
         return withEntry({ ...row, status: "suspended", updatedAt: Date.now() }, { from, to: "suspended", reason: "suspend" }, call, note);
-      }),
+        // Suspending only stops a client: open to any reviewer, on any core.
+      }, false),
     },
     {
       method: "POST",
@@ -545,6 +609,7 @@ export default defineMock({
         const body = bodyOf(call);
         unknownParams(call, ["reason", "digest"], body);
         const row = clientOr404(call);
+        reviewConflict(call, row.owner?.userId, { clientId: row.clientId });
         const note = reasonOf(body, true);
         if (row.origin !== "developer") throw notApplicable(row);
         if (row.pending == null) throw new ApiError(409, "no-submission", `The client "${row.clientId}" has no submission waiting for a reviewer.`, { clientId: row.clientId });
@@ -600,6 +665,7 @@ export default defineMock({
         unknownParams(call, ["status", "displayName", "regions", "reason"], body);
         const userId = call.params.userId;
         if (!/^[A-Za-z0-9.~-]{1,64}$/.test(userId)) throw badParams("The publisher id (an account id) must be 1 to 64 of A-Z a-z 0-9 . ~ -.");
+        reviewConflict(call, userId, { publisherUserId: userId });
         if (!PUBLISHER_STATUSES.includes(body.status as string)) throw badParams(`\`status\` must be one of: ${PUBLISHER_STATUSES.join(", ")}.`);
         if (body.displayName != null && (typeof body.displayName !== "string" || body.displayName.trim() === "" || body.displayName.length > 128)) {
           throw badParams("displayName must be a non-empty text of at most 128 characters.");

@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { ApiError, Button, Notice, Table, usePortal, useSelection, type Column, type CoreRef } from "../../contract";
 import { HOME_CORE_UNASKED, HOME_CORE_UNREACHED, onHomeCore } from "./homeCore";
 import { NS, useLoad } from "./hooks";
-import { clientName, errorText, formatTime } from "./logic";
+import { clientName, errorText, formatTime, visible, visibleJson } from "./logic";
 import { ActDialog, ErrorNotice, Fields, LevelBadge, Loading, type ActRequest } from "./parts";
 import { addressable, clientPage, clientRoute, submissionRoute } from "./paths";
 import type { ClientAnswer, SubmissionAnswer } from "./types";
@@ -195,7 +195,7 @@ function SubmissionView(props: { id: string }) {
       )}
       <details className="mb-3">
         <summary className="cursor-pointer">{t("submission.candidate")}</summary>
-        <pre className="mt-2 whitespace-pre-wrap text-sm">{JSON.stringify(s.candidate, null, 2)}</pre>
+        <pre className="mt-2 whitespace-pre-wrap text-sm">{visibleJson(s.candidate)}</pre>
       </details>
       <ActDialog request={request} onClose={() => setPending(null)} />
     </>
@@ -204,8 +204,8 @@ function SubmissionView(props: { id: string }) {
 
 function shown(v: unknown): ReactNode {
   if (v == null) return <span className="text-muted">-</span>;
-  if (typeof v === "string") return <span className="break-all">{v}</span>;
-  return <pre className="whitespace-pre-wrap text-sm">{JSON.stringify(v, null, 2)}</pre>;
+  if (typeof v === "string") return <span className="break-all">{visible(v)}</span>;
+  return <pre className="whitespace-pre-wrap text-sm">{visibleJson(v)}</pre>;
 }
 
 /** The reviewed fields the submission changes: the live value, then the submitted one. */
@@ -275,7 +275,7 @@ function ReadRefusal(props: { id: string; error: unknown; mayReview: boolean; on
 /** Reject a submission that cannot be read, with the digest the client row holds (any core). */
 function RejectFromRow(props: { id: string; onOutcome: (o: Outcome) => void }) {
   const { t } = useTranslation(NS);
-  const { api } = usePortal();
+  const { api, core, cores } = usePortal();
   const row = useLoad(() => api.admin<ClientAnswer>(clientRoute(props.id)), [props.id]);
   const [open, setOpen] = useState(false);
   const digest = row.data?.client.pending?.digest;
@@ -288,11 +288,14 @@ function RejectFromRow(props: { id: string; onOutcome: (o: Outcome) => void }) {
     reason: "required",
     run: async (reason) => {
       try {
-        await api.admin(submissionRoute(props.id, "reject"), {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ digest, reason }),
-        });
+        // Decided on the owner's home core (another core answers 421 for an administrator session).
+        await onHomeCore(props.id, core, cores, (c) =>
+          api.adminOn(c, submissionRoute(props.id, "reject"), {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ digest, reason }),
+          }),
+        );
         props.onOutcome({ tone: "success", text: t("submission.done.reject") });
       } catch (err) {
         props.onOutcome({ tone: "danger", text: actErrorText(t, err) });

@@ -2,12 +2,13 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, Button, FormField, Notice, Select, Table, TextInput, usePortal, useSelection, type Column } from "../../contract";
+import { onHomeCore, publisherKey } from "./homeCore";
 import { NS, useLoad, usePublishersReadable } from "./hooks";
 import { clientName, errorText, formatTime, pageNumber } from "./logic";
-import { allClients, publishersPageOf } from "./load";
+import { allClientsOf, publishersPageOf } from "./load";
 import { ActDialog, ErrorNotice, Fields, LevelBadge, Loading, Pager, type ActRequest } from "./parts";
-import { addressable, clientPage, clientsPage, publisherPage, publisherRoute, publishersPage } from "./paths";
-import { PUBLISHER_STATUSES, type Publisher, type PublisherLogEntry } from "./types";
+import { addressable, clientPage, clientRoute, clientsPage, publisherPage, publisherRoute, publishersPage } from "./paths";
+import { PUBLISHER_STATUSES, type ClientAnswer, type ClientListItem, type Publisher, type PublisherLogEntry } from "./types";
 
 const PUBLISHER_ID_RE = /^[A-Za-z0-9.~-]{1,64}$/;
 const DISPLAY_NAME_MAX = 128;
@@ -193,7 +194,7 @@ function parseRegions(text: string): string[] {
  */
 function Decision(props: { userId: string; publisher: Publisher | null; readOnly: boolean; onDone: (o: Outcome) => void }) {
   const { t } = useTranslation(NS);
-  const { api } = usePortal();
+  const { api, core, cores } = usePortal();
   const current = props.publisher;
   const [status, setStatus] = useState<string>(current?.status ?? "validated");
   const [displayName, setDisplayName] = useState(current?.displayName ?? "");
@@ -231,12 +232,15 @@ function Decision(props: { userId: string; publisher: Publisher | null; readOnly
       reason: "required",
       run: async (reason) => {
         try {
-          await api.admin(publisherRoute(props.userId), {
-            method: "PUT",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ ...body, reason }),
-          });
-          props.onDone({ tone: "success", text: t("decision.done") });
+          // Decided on the publisher account's home core (another core answers 421, having written nothing).
+          const { core: decidedOn } = await onHomeCore(publisherKey(props.userId), core, cores, (c) =>
+            api.adminOn(c, publisherRoute(props.userId), {
+              method: "PUT",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ ...body, reason }),
+            }),
+          );
+          props.onDone({ tone: "success", text: t("decision.done") + (decidedOn.id !== core?.id ? ` ${t("acts.decidedOn", { core: decidedOn.id })}` : "") });
         } catch (err) {
           props.onDone({ tone: "danger", text: err instanceof ApiError && err.notHere ? t("decision.outOfReach") : errorText(t, err) });
         }
@@ -280,17 +284,57 @@ function Decision(props: { userId: string; publisher: Publisher | null; readOnly
   );
 }
 
-/** The clients this account owns, as the client list gives them. */
+/**
+ * The clients this account owns (the core's `owner` filter; read whole and
+ * filtered here on an older core), each with a suspend act for a reviewer:
+ * suspending only stops a client, any core does it.
+ */
 function PublisherApps(props: { userId: string }) {
   const { t } = useTranslation(NS);
-  const { api } = usePortal();
-  const apps = useLoad(async () => {
-    const all = await allClients(api, { origin: "developer" });
-    return { rows: all.rows.filter((c) => c.owner?.userId === props.userId), truncated: all.truncated };
-  }, [props.userId]);
+  const { api, core, context, readOnly } = usePortal();
+  const apps = useLoad(() => allClientsOf(api, { owner: props.userId }, core?.id ?? ""), [props.userId]);
+  const mayReview = context?.permissions.includes("oauthClients:review") === true && !readOnly;
+  const [pending, setPending] = useState<{ from: unknown; request: ActRequest } | null>(null);
+  const request = pending != null && pending.from === apps.data ? pending.request : null;
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+
+  const suspend = (c: ClientListItem) => {
+    const name = clientName(c.name, c.clientId);
+    setOutcome(null);
+    setPending({
+      from: apps.data,
+      request: {
+        title: t("acts.suspend.title", { name }),
+        message: (
+          <>
+            <p>{t("acts.suspend.message")}</p>
+            <p className="mt-2 text-sm text-muted">{t("acts.ownerSees")}</p>
+          </>
+        ),
+        confirmLabel: t("acts.suspend.confirm"),
+        tone: "danger",
+        reason: "required",
+        run: async (reason) => {
+          try {
+            const done = await api.admin<ClientAnswer>(clientRoute(c.clientId, "suspend"), {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ reason }),
+            });
+            setOutcome(done.changed === false ? { tone: "warning", text: t("acts.unchanged") } : { tone: "success", text: t("publishers.suspended", { name }) });
+          } catch (err) {
+            setOutcome({ tone: "danger", text: err instanceof ApiError && err.notHere ? t("acts.outOfReach") : errorText(t, err) });
+          }
+          apps.reload();
+        },
+      },
+    });
+  };
+
   return (
     <>
       <h3 className="mb-2 mt-4 font-medium">{t("publishers.apps")}</h3>
+      {outcome != null && <Notice tone={outcome.tone}>{outcome.text}</Notice>}
       {apps.error != null && <ErrorNotice error={apps.error} />}
       {apps.loading && <Loading />}
       {apps.data != null && (
@@ -313,18 +357,38 @@ function PublisherApps(props: { userId: string }) {
               { key: "level", header: t("col.level"), render: (c) => <LevelBadge level={c.validation?.level} /> },
               { key: "status", header: t("col.status"), render: (c) => t(`status.${c.status}`, { defaultValue: c.status }) },
               { key: "review", header: t("col.review"), render: (c) => (c.inQueue ? <strong>{t("review.waiting")}</strong> : "-") },
+              ...(mayReview
+                ? [
+                    {
+                      key: "acts",
+                      header: t("acts.title"),
+                      render: (c: ClientListItem) =>
+                        c.status === "suspended" || !addressable(c.clientId) ? (
+                          "-"
+                        ) : (
+                          <Button variant="danger" onClick={() => suspend(c)} aria-label={t("publishers.suspendFor", { name: clientName(c.name, c.clientId) })}>
+                            {t("publishers.suspend")}
+                          </Button>
+                        ),
+                    },
+                  ]
+                : []),
             ]}
             rows={apps.data.rows}
             rowKey={(c) => c.clientId}
             empty={t("publishers.appsEmpty")}
           />
-          <p className="mt-2 text-sm">
+          <p className="mt-2 flex flex-wrap gap-4 text-sm">
+            <Link to={clientsPage({ view: "all", owner: props.userId })} className="text-primary underline">
+              {t("publishers.appsOfOwner")}
+            </Link>
             <Link to={clientsPage({ view: "all", origin: "developer" })} className="text-primary underline">
               {t("publishers.allDeveloperApps")}
             </Link>
           </p>
         </>
       )}
+      <ActDialog request={request} onClose={() => setPending(null)} />
     </>
   );
 }

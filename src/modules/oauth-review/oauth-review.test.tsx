@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { ApiError, ModuleContext, type CoreRef, type DeveloperPolicy, type ModuleApi, type PortalContext, type PortalModuleContext } from "../../contract";
 import { matchPattern, type MockCall, type MockRoute } from "../../contract/mock";
 import { MODULES } from "../../modules";
@@ -9,9 +9,17 @@ import App from "../../shell/App";
 import { MOCK_MFA_CODE, MockPortalApi } from "../../shell/api/mock";
 import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
 import { ShellProvider } from "../../shell/ShellProvider";
-import { actStates, clientName, errorText, holdsChanges, matchesLocal, PAGE_SIZE, reasonProblem, unapprovedChanges } from "./logic";
+import { forgetHomeCores } from "./homeCore";
+import { forgetOlderCores } from "./load";
+import { actStates, clientName, errorText, holdsChanges, linkableUrl, matchesLocal, PAGE_SIZE, reasonProblem, unapprovedChanges, visible } from "./logic";
 import oauthReview from "./manifest";
-import mock, { mockDigest, type OauthMockState } from "./mock";
+import mock, { METADATA_CLIENT_KEY, mockDigest, type OauthMockState } from "./mock";
+
+// Which cores are older, and the home cores found, are remembered for the life of the page: each test starts without.
+afterEach(() => {
+  forgetOlderCores();
+  forgetHomeCores();
+});
 import type { ClientAnswer, ClientListItem, ClientRowView } from "./types";
 
 const CORE: CoreRef = { id: "core-a", url: "https://core-a.mock.test/", hosting: "eu-1", available: true };
@@ -150,19 +158,19 @@ describe("[OARV] oauth-review module", () => {
     expect(screen.getByTestId("oauth-review-policy").textContent).toMatch(/curated/);
   });
 
-  it("[OARV2] every client: status and origin go to the core, level and region are filtered here, pages", async () => {
+  it("[OARV2] every client: every filter goes to the core, which pages and counts", async () => {
     const h = renderModule("/oauth-review?view=all&status=suspended");
     expect(await screen.findByRole("link", { name: "Mood diary" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Diary" })).toBeNull();
     expect(h.calls).toContain(`GET admin/oauth/clients?status=suspended&limit=${PAGE_SIZE + 1}&skip=0`);
+    expect(screen.getByText("1 clients match.")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText(/^Status/), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText(/^Level/), { target: { value: "appValidated" } });
     expect(await screen.findByRole("link", { name: "Step counter" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Diary" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Sleep tracker" })).toBeNull();
-    // A local filter reads every row in pages of the core's largest limit.
-    expect(h.calls).toContain("GET admin/oauth/clients?limit=1000&skip=0");
+    expect(h.calls).toContain(`GET admin/oauth/clients?level=appValidated&limit=${PAGE_SIZE + 1}&skip=0`);
 
     fireEvent.change(screen.getByLabelText(/^Level/), { target: { value: "" } });
     const region = screen.getByLabelText(/^Region/);
@@ -170,6 +178,39 @@ describe("[OARV] oauth-review module", () => {
     fireEvent.keyDown(region, { key: "Enter" });
     expect(await screen.findByRole("link", { name: "Diary" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Step counter" })).toBeNull();
+    expect(h.calls).toContain(`GET admin/oauth/clients?region=-&limit=${PAGE_SIZE + 1}&skip=0`);
+
+    const owner = screen.getByLabelText(/^Owner/);
+    fireEvent.change(owner, { target: { value: "id-dev-bob" } });
+    fireEvent.keyDown(owner, { key: "Enter" });
+    await waitFor(() => expect(h.calls).toContain(`GET admin/oauth/clients?region=-&owner=id-dev-bob&limit=${PAGE_SIZE + 1}&skip=0`));
+    expect(await screen.findByRole("link", { name: "Mood diary" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Water log" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Diary" })).toBeNull();
+    expect(screen.getByText("2 clients match.")).toBeTruthy();
+    // Never a read of every row: the core filters.
+    expect(h.calls.some((c) => c.includes("limit=1000"))).toBe(false);
+  });
+
+  it("[OARV2c] an older core refuses the newer filters: they run here on the rows it lists, and it is not asked again", async () => {
+    const h = renderModule("/oauth-review?view=all&level=appValidated", { state: (s) => (s.olderList = true) });
+    expect(await screen.findByRole("link", { name: "Step counter" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Diary" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Sleep tracker" })).toBeNull();
+    expect(h.calls.slice(0, 2)).toEqual([`GET admin/oauth/clients?level=appValidated&limit=${PAGE_SIZE + 1}&skip=0`, "GET admin/oauth/clients?limit=1000&skip=0"]);
+    // No count from an older core.
+    expect(screen.queryByText(/clients match/)).toBeNull();
+    const region = screen.getByLabelText(/^Region/);
+    fireEvent.change(region, { target: { value: "eu" } });
+    fireEvent.keyDown(region, { key: "Enter" });
+    expect(await screen.findByRole("link", { name: "Step counter" })).toBeTruthy();
+    expect(h.calls.filter((c) => c.includes("region="))).toEqual([]);
+  });
+
+  it("[OARV2d] a malformed filter is the core's refusal, not a fallback", async () => {
+    const h = renderModule("/oauth-review?view=all&region=bad%20key");
+    expect(await screen.findByText(/`region` must be a region key/)).toBeTruthy();
+    expect(h.calls.some((c) => c.includes("limit=1000"))).toBe(false);
   });
 
   it("[OARV2b] pages: a next page when the core answers one more row than shown", async () => {
@@ -357,16 +398,76 @@ describe("[OARV] oauth-review module", () => {
     expect(h.calls.some((c) => c.includes("publishers"))).toBe(false);
   });
 
-  it("[OARV10] a metadata-document client (its id a URL) is listed without a link; its page says how to read it", async () => {
-    renderModule("/oauth-review?view=all&origin=metadata-document");
-    expect(await screen.findByText("Example agent")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Example agent" })).toBeNull();
+  it("[OARV10] a metadata-document client is listed by its key with its document URL; it opens and is suspended through the key", async () => {
+    const h = renderModule("/oauth-review?view=all&origin=metadata-document");
+    fireEvent.click(await screen.findByRole("link", { name: "Example agent" }));
+    expect(await screen.findByRole("heading", { name: "Example agent" })).toBeTruthy();
+    const doc = screen.getByRole("link", { name: "https://agent.example/client.json" });
+    expect(doc.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(doc.getAttribute("target")).toBe("_blank");
+    fireEvent.click(screen.getByRole("button", { name: "Suspend" }));
+    fireEvent.change(within(dialog()).getByLabelText(/^Reason/), { target: { value: "Document serves a phishing logo" } });
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Suspend" }));
+    expect(await screen.findByText("Suspended.")).toBeTruthy();
+    expect(h.calls).toContain(`POST admin/oauth/clients/${METADATA_CLIENT_KEY}/suspend`);
+    expect(h.state.clients[METADATA_CLIENT_KEY].status).toBe("suspended");
   });
 
-  it("[OARV10b] the client page refuses an id the API client cannot address", async () => {
+  it("[OARV10b] an older core lists it by its URL: no link; the client page refuses an id the API client cannot address", async () => {
+    renderModule("/oauth-review?view=all&origin=metadata-document", { state: (s) => (s.olderList = true) });
+    expect(await screen.findByText("Example agent")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Example agent" })).toBeNull();
+    cleanup();
     const h = renderModule(`/oauth-review/client#id=${encodeURIComponent("https://agent.example/client.json")}`);
-    expect(await screen.findByText(/cannot be opened from the portal yet/)).toBeTruthy();
+    expect(await screen.findByText(/cannot be opened from the portal on this core release/)).toBeTruthy();
     expect(h.calls).toEqual([]);
+  });
+
+  it("[OARV10c] a URL that is not http(s) is shown as text, never as a link; hidden characters are shown", async () => {
+    renderModule(`/oauth-review/client#id=${METADATA_CLIENT_KEY}`, {
+      state: (s) => {
+        s.clients[METADATA_CLIENT_KEY].metadataUrl = "javascript:alert(1)";
+        s.clients[METADATA_CLIENT_KEY].redirectUris = ["https://evil.example/‮moc.elpmaxe/cb"];
+      },
+    });
+    expect(await screen.findByText("javascript:alert(1)")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "javascript:alert(1)" })).toBeNull();
+    expect(screen.getByText(/https:\/\/evil\.example\/<U\+202E>moc\.elpmaxe\/cb/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("‮");
+  });
+
+  it("[OARV12] the policy line links to the configuration's Apps section when the administrator may read it here", async () => {
+    renderModule("/oauth-review", { capabilities: ["oauthClients", "publishers", "config"], permissions: [...ALL_PERMISSIONS, "config:read"] });
+    expect((await screen.findByRole("link", { name: "Change the registration policy" })).getAttribute("href")).toBe("/config?section=apps");
+    cleanup();
+    renderModule("/oauth-review");
+    await screen.findByTestId("oauth-review-policy");
+    expect(screen.queryByRole("link", { name: "Change the registration policy" })).toBeNull();
+  });
+
+  it("[OARV13] a publisher's apps come from the core's owner filter; a reviewer suspends one from there (confirmed, with a reason)", async () => {
+    const h = renderModule("/oauth-review/publishers#id=id-dev-alice");
+    const table = (await screen.findByRole("link", { name: "Sleep tracker" })).closest("table") as HTMLElement;
+    expect(h.calls).toContain("GET admin/oauth/clients?owner=id-dev-alice&limit=1000&skip=0");
+    expect(within(table).queryByText("Mood diary")).toBeNull();
+    fireEvent.click(within(table).getByRole("button", { name: "Suspend Sleep tracker" }));
+    const confirm = within(dialog()).getByRole("button", { name: "Suspend" }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(within(dialog()).getByLabelText(/^Reason/), { target: { value: "Leaked key" } });
+    fireEvent.click(confirm);
+    expect(await screen.findByText("Sleep tracker is suspended.")).toBeTruthy();
+    expect(h.calls).toContain("POST admin/oauth/clients/dev-sleep-tracker/suspend");
+    expect(h.state.clients["dev-sleep-tracker"].status).toBe("suspended");
+    // Read again: a suspended client offers no suspend.
+    await waitFor(() => expect(within(screen.getByRole("link", { name: "Sleep tracker" }).closest("tr") as HTMLElement).queryByRole("button")).toBeNull());
+  });
+
+  it("[OARV13b] without the review permission the publisher's apps are listed without an act; an older core's list is filtered here", async () => {
+    const h = renderModule("/oauth-review/publishers#id=id-dev-alice", { permissions: ["oauthClients:read", "publishers:read"], state: (s) => (s.olderList = true) });
+    expect(await screen.findByRole("link", { name: "Sleep tracker" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Suspend / })).toBeNull();
+    expect(screen.queryByText("Mood diary")).toBeNull();
+    expect(h.calls).toContain("GET admin/oauth/clients?limit=1000&skip=0");
   });
 
   it("[OARV11] the registration policy line follows the core's portal settings", async () => {
@@ -423,7 +524,14 @@ describe("[OARL] oauth-review rules", () => {
     expect(matchesLocal(item, { level: "", region: "us" })).toBe(false);
     expect(matchesLocal(item, { level: "", region: "-" })).toBe(false);
     expect(matchesLocal({ ...item, regions: undefined }, { level: "", region: "-" })).toBe(true);
+    expect(matchesLocal({ ...item, owner: { userId: "u1" } }, { owner: "u1" })).toBe(true);
+    expect(matchesLocal(item, { owner: "u1" })).toBe(false);
     expect(clientName({ fr: "Agenda" }, "c")).toBe("Agenda");
+    expect(clientName("Bank‮gnp.exe", "c")).toBe("Bank<U+202E>gnp.exe");
+    expect(visible("a⁦b‏c\u0007d\u0085")).toBe("a<U+2066>b<U+200F>c<U+0007>d<U+0085>");
+    expect(linkableUrl("https://x.example/a")).toBe("https://x.example/a");
+    expect(linkableUrl("javascript:alert(1)")).toBeNull();
+    expect(linkableUrl("https://user:pw@x.example/")).toBeNull();
     expect(clientName(null, "c")).toBe("c");
     const t = ((key: string) => key) as unknown as Parameters<typeof errorText>[0];
     expect(errorText(t, new ApiError(409, "stale-resource", "x"))).toBe("errors.stale");

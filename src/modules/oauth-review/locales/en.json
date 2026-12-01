@@ -19,7 +19,8 @@
     "who": {
       "anyAccount": "any account",
       "validatedPublishers": "validated publishers"
-    }
+    },
+    "change": "Change the registration policy"
   },
   "tabs": {
     "label": "Views",
@@ -86,11 +87,14 @@
     "origin": "Origin",
     "region": "Region",
     "regionHint": "A region key, or - for clients listing none.",
+    "owner": "Owner",
+    "ownerHint": "An account id: the developer apps it owns.",
     "any": "Any",
-    "truncated": "More rows than the portal reads at once: the level and region filters ran on the first 10000 clients only."
+    "truncated": "This core does not filter by level, region or owner yet, and lists more rows than the portal reads at once: those filters ran on its first 10000 clients only."
   },
   "list": {
-    "empty": "No client matches."
+    "empty": "No client matches.",
+    "total": "{{count}} clients match."
   },
   "pager": {
     "label": "Pages",
@@ -101,7 +105,9 @@
   "client": {
     "back": "Back to the apps",
     "noId": "No client named: open one from the list.",
-    "notAddressable": "This client's id (a metadata-document client's URL) cannot be opened from the portal yet. Read it with bin/oauth-client.js show on a core.",
+    "notAddressable": "This client's id (a metadata-document client's URL) cannot be opened from the portal on this core release (a newer one lists it by its key). Read it with bin/oauth-client.js show on a core.",
+    "metadataUrl": "Metadata document",
+    "registrationHint": "As the core answers them. An approval covers the fields of the review digest only, not every field listed here (contacts, the software id, secrets and the metadata state are among those it leaves out). Hidden characters are shown as <U+...>.",
     "notFound": "No such client, or it lists regions your roles do not cover.",
     "inQueue": "This client waits for a reviewer.",
     "submission": "Its developer submitted a change on {{when}}.",
@@ -123,6 +129,7 @@
     "readOnly": "The operator locked this on this core: read only.",
     "noPermission": "Your roles let you read clients here, not decide about them.",
     "unchanged": "Nothing changed: the client was already so.",
+    "decidedOn": "Decided on {{core}}, the core of the account that owns it.",
     "stale": "The client changed since you opened it: nothing was approved. It was read again: review it again before approving.",
     "outOfReach": "The client is gone, or its regions are no longer covered by your roles: nothing was changed.",
     "ownerSees": "The act and your reason are recorded in the platform trail and shown to the app's owner in their account's trail (without your account).",
@@ -208,7 +215,16 @@
     "notFound": "Not found, or not within your roles on this core.",
     "stale": "Changed since it was read: read it again.",
     "tooMany": "Too many attempts: wait a moment.",
-    "unreachable": "The core did not answer: {{message}}"
+    "unreachable": "The core did not answer: {{message}}",
+    "conflict": {
+      "own-account": "Refused: this is your own account's. Another reviewer decides; nothing was changed.",
+      "delegate-of-owner": "Refused: your account acts for this account as its delegate. Another reviewer decides; nothing was changed.",
+      "delegation-unverified": "Refused: a delegate of this account could not be told apart from your account on the core that checked. Another reviewer decides; nothing was changed.",
+      "other": "Refused as a conflict of interest: another reviewer decides; nothing was changed."
+    },
+    "conflictUnavailable": "The core of the account this is about could not check, right now, whether you may decide about it: nothing was changed. Try again in a moment.",
+    "homeUnreached": "None of the cores you reach holds the account this is about: this act is decided on that account's core only. Ask an administrator of that core.",
+    "homeUnasked": "No core answered for this act, and these could not be reached: {{cores}}. The account may be on one of them: nothing was changed, try again later."
   },
   "submission": {
     "title": "App submission",
@@ -289,7 +305,11 @@
     "noReview": "Your roles let you read publishers here, not decide about them.",
     "apps": "Apps of this account",
     "appsEmpty": "No developer app of this account within your roles.",
-    "allDeveloperApps": "Every developer app"
+    "allDeveloperApps": "Every developer app",
+    "appsOfOwner": "This account's apps in the client list",
+    "suspend": "Suspend",
+    "suspendFor": "Suspend {{name}}",
+    "suspended": "{{name}} is suspended."
   },
   "decision": {
     "title": "Decision",

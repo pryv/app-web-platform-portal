@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { Button, FormField, Modal, Notice, TextArea } from "../../contract";
 import { NS } from "./hooks";
-import { errorText, reasonProblem, REASON_MAX } from "./logic";
+import { errorText, linkableUrl, reasonProblem, REASON_MAX, visible } from "./logic";
 import type { ValidationLevel } from "./types";
 
 export function Loading() {
@@ -28,6 +28,23 @@ export function LevelBadge(props: { level: string | undefined }) {
   const level = props.level as ValidationLevel | undefined;
   if (level == null || LEVEL_TONE[level] == null) return <span className="text-muted">-</span>;
   return <span className={`inline-block rounded border px-1.5 text-sm ${LEVEL_TONE[level]}`}>{t(`level.${level}`)}</span>;
+}
+
+/**
+ * A URL from a client row (a metadata document's address): its text with
+ * hidden characters shown, a link only for an http(s) URL without user-info,
+ * opened in a new tab that cannot reach the portal (`noopener`) nor learn its
+ * address (`noreferrer`).
+ */
+export function RowUrl(props: { url: string }) {
+  const href = linkableUrl(props.url);
+  const text = <code className="break-all">{visible(props.url)}</code>;
+  if (href == null) return text;
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline">
+      {text}
+    </a>
+  );
 }
 
 /** A small key / value list. */

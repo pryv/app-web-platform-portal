@@ -3,13 +3,14 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { ApiError, Button, Notice, Table, usePortal, useSelection, type Column } from "../../contract";
 import { NS, useLoad, usePublishersReadable } from "./hooks";
-import { actStates, clientName, errorText, formatTime, holdsChanges, unapprovedChanges, type ActId } from "./logic";
-import { ActDialog, ErrorNotice, Fields, LevelBadge, Loading, type ActRequest } from "./parts";
+import { onHomeCore } from "./homeCore";
+import { actStates, clientName, errorText, formatTime, holdsChanges, unapprovedChanges, visible, visibleJson, type ActId } from "./logic";
+import { ActDialog, ErrorNotice, Fields, LevelBadge, Loading, RowUrl, type ActRequest } from "./parts";
 import { addressable, clientRoute, clientsPage, publisherPage, submissionPage } from "./paths";
 import type { ClientAnswer, ClientLogEntry, ClientRowView } from "./types";
 
 /** Fields shown in the summary (the others are listed under "Registration"). */
-const SUMMARY_FIELDS = new Set(["clientId", "kind", "origin", "owner", "name", "clientName", "status", "regions", "statusLog", "validation", "pending", "updatedAt"]);
+const SUMMARY_FIELDS = new Set(["clientId", "metadataUrl", "kind", "origin", "owner", "name", "clientName", "status", "regions", "statusLog", "validation", "pending", "updatedAt"]);
 
 /** One client: what it is, who vouches for it now, its review digest and trail, and the review acts. */
 export default function ClientPage() {
@@ -37,7 +38,7 @@ type Outcome = { tone: "success" | "warning" | "danger"; text: string };
 
 function ClientView(props: { id: string }) {
   const { t } = useTranslation(NS);
-  const { api, context, readOnly } = usePortal();
+  const { api, core, cores, context, readOnly } = usePortal();
   const loaded = useLoad(() => api.admin<ClientAnswer>(clientRoute(props.id)), [props.id]);
   // A pending act belongs to the answer it was asked from: a core switch or a
   // new read of the row drops it (its digest and closure are of that answer).
@@ -65,13 +66,17 @@ function ClientView(props: { id: string }) {
   async function act(id: ActId, reason: string | null) {
     const body: Record<string, unknown> = id === "approve" ? { digest: seenDigest } : {};
     if (reason != null) body.reason = reason;
+    const path = clientRoute(props.id, id);
+    const init: RequestInit = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
     try {
-      const done = await api.admin<ClientAnswer>(clientRoute(props.id, id), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      setOutcome(done.changed === false ? { tone: "warning", text: t("acts.unchanged") } : { tone: "success", text: t(`acts.done.${id}`) });
+      // Suspending only stops a client: any core does it. The other acts are decided on the owner's home core
+      // (another core answers 421, having written nothing): the home-core search sends them there.
+      const { core: decidedOn, value: done } =
+        id === "suspend"
+          ? { core, value: await api.admin<ClientAnswer>(path, init) }
+          : await onHomeCore(props.id, core, cores, (c) => api.adminOn<ClientAnswer>(c, path, init));
+      const elsewhere = decidedOn != null && decidedOn.id !== core?.id ? ` ${t("acts.decidedOn", { core: decidedOn.id })}` : "";
+      setOutcome(done.changed === false ? { tone: "warning", text: t("acts.unchanged") + elsewhere } : { tone: "success", text: t(`acts.done.${id}`) + elsewhere });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) setOutcome({ tone: "warning", text: t("acts.stale") });
       else if (err instanceof ApiError && err.notHere) setOutcome({ tone: "danger", text: t("acts.outOfReach") });
@@ -92,7 +97,7 @@ function ClientView(props: { id: string }) {
     <>
       <h1 className="mb-1 text-2xl font-medium">{clientName(row.name ?? row.clientName, row.clientId)}</h1>
       <p className="mb-4 text-muted">
-        <code className="break-all">{row.clientId}</code>
+        <code className="break-all">{visible(row.clientId)}</code>
       </p>
       {outcome != null && <Notice tone={outcome.tone}>{outcome.text}</Notice>}
       {answer.inQueue && <Notice tone="warning">{t("client.inQueue")}</Notice>}
@@ -107,6 +112,7 @@ function ClientView(props: { id: string }) {
       <Fields
         rows={[
           [t("col.origin"), t(`origin.${row.origin ?? "operator"}`, { defaultValue: row.origin })],
+          ...(typeof row.metadataUrl === "string" ? ([[t("client.metadataUrl"), <RowUrl key="metadataUrl" url={row.metadataUrl} />]] as Array<[string, ReactNode]>) : []),
           [t("col.kind"), row.kind ?? "-"],
           [
             t("col.owner"),
@@ -223,10 +229,11 @@ function Registration(props: { row: ClientRowView }) {
   return (
     <>
       <h2 className="mb-2 mt-4 text-lg font-medium">{t("client.registration")}</h2>
+      <p className="mb-2 text-sm text-muted">{t("client.registrationHint")}</p>
       <Fields
         rows={rows.map(([k, v]) => [
-          <code key={k}>{k}</code>,
-          typeof v === "string" ? v : <pre className="whitespace-pre-wrap text-sm">{JSON.stringify(v, null, 2)}</pre>,
+          <code key={k}>{visible(k)}</code>,
+          typeof v === "string" ? visible(v) : <pre className="whitespace-pre-wrap text-sm">{visibleJson(v)}</pre>,
         ])}
       />
     </>

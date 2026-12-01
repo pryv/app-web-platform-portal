@@ -38,7 +38,10 @@ export interface ReviewState {
 
 /** One client in `GET /system/admin/oauth/clients`. */
 export interface ClientListItem extends ReviewState {
+  /** The row key: a metadata-document client's is `url~<digest>` on a core that answers `metadataUrl` (its URL on older ones). */
   clientId: string;
+  /** A metadata-document client: its id on the wire (a URL). */
+  metadataUrl?: string;
   kind: string;
   origin: ClientOrigin;
   owner?: { userId: string };
