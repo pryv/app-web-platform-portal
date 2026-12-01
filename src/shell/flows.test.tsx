@@ -7,7 +7,7 @@ import { defineMock, type ModuleMock } from "../contract/mock";
 import { MODULES } from "../modules";
 import App from "./App";
 import { MOCK_CLAIM_CODE, MOCK_MFA_CODE, MOCK_SETUP_CODE, MockPortalApi, type MockScenario } from "./api/mock";
-import type { AccountSession, AdminSession, LoginResult } from "./api/types";
+import type { AccountSession, AdminSession, LoginResult, SetupSession } from "./api/types";
 import { DEFAULT_LOCAL_SETTINGS } from "./localSettings";
 import { ShellProvider } from "./ShellProvider";
 
@@ -361,8 +361,18 @@ class ActingLedger extends MockPortalApi {
   readonly delegateTokens: string[] = [];
   readonly loggedOut: string[] = [];
   readonly personal: string[] = [];
+  /** Personal tokens `setupFirstAdmin` was called with. */
+  readonly firstAdminTokens: string[] = [];
   /** Make `access-info` of a delegate token name another delegate (a wrong or substituted answer). */
   forgeAccessInfo = false;
+  /** Make `access-info` of a delegate token answer 404 (the controlled endpoint's host does not serve it). */
+  accessInfoMissing = false;
+  /** The next list read fails (unreachable). */
+  failListOnce = false;
+  /** The next token asked for this account waits for `gate` (a slow core). */
+  holdToken: { username: string; gate: Promise<void> } | null = null;
+  /** The next account call with a delegate token waits for `gate` before the core reads it (a slow answer). */
+  holdActingCall: Promise<void> | null = null;
 
   override async login(username: string, password: string): Promise<LoginResult> {
     const result = await super.login(username, password);
@@ -375,14 +385,40 @@ class ActingLedger extends MockPortalApi {
     await super.logout(account);
   }
 
+  override async listControlled(account: AccountSession) {
+    if (this.failListOnce) {
+      this.failListOnce = false;
+      throw new ApiError(0, "unreachable", "network error");
+    }
+    return await super.listControlled(account);
+  }
+
   override async delegateToken(account: AccountSession, username: string) {
+    if (this.holdToken != null && this.holdToken.username === username) {
+      const { gate } = this.holdToken;
+      this.holdToken = null;
+      await gate;
+    }
     const creds = await super.delegateToken(account, username);
     this.delegateTokens.push(creds.token);
     return creds;
   }
 
+  override async setupFirstAdmin<T>(setup: SetupSession, account: AccountSession): Promise<T> {
+    this.firstAdminTokens.push(account.token);
+    return await super.setupFirstAdmin<T>(setup, account);
+  }
+
   override async accountCall<T>(account: AccountSession, path: string, init?: RequestInit): Promise<T> {
     this.accountCalls.push({ endpoint: account.apiEndpoint, token: account.token, path });
+    if (this.holdActingCall != null && this.delegateTokens.includes(account.token)) {
+      const gate = this.holdActingCall;
+      this.holdActingCall = null;
+      await gate;
+    }
+    if (this.accessInfoMissing && path === "access-info" && this.delegateTokens.includes(account.token)) {
+      throw new ApiError(404, "unknown-resource", "Not found");
+    }
     const answer = await super.accountCall<T>(account, path, init);
     if (this.forgeAccessInfo && path === "access-info" && this.delegateTokens.includes(account.token)) {
       const a = answer as { delegation: { delegate: { username: string } } };
@@ -446,7 +482,10 @@ function adminProbe(): PortalModule {
     const [out, setOut] = useState("");
     return (
       <>
-        <button type="button" onClick={() => api.account<{ user: { username: string } }>("access-info").then((r) => setOut(`admin as ${r.user.username}`))}>
+        <button
+          type="button"
+          onClick={() => api.account<{ user: { username: string }; token?: string }>("access-info").then((r) => setOut(`admin as ${r.user.username}${"token" in r ? " with token" : ""}`))}
+        >
           Who here
         </button>
         <p data-testid="admin-out">{out}</p>
@@ -462,9 +501,30 @@ const acmeForOwner = (): Partial<MockScenario> => ({
   delegations: { owner: [{ relId: "rel-owner-acme", username: "acme", hostSlug: "mock-test", status: "active" }] },
 });
 
+/** Picks an account in the header's choice (its options' values are relationship ids). */
+async function pick(username: string) {
+  const select = (await screen.findByTestId("publisher-switcher")) as HTMLSelectElement;
+  const option = [...select.options].find((o) => o.textContent === username);
+  if (option == null) throw new Error(`no option ${username}`);
+  fireEvent.change(select, { target: { value: option.value } });
+}
+
 async function actFor(username: string) {
-  fireEvent.change(await screen.findByTestId("publisher-switcher"), { target: { value: username } });
-  return await screen.findByTestId("acting-banner");
+  await pick(username);
+  return await waitFor(() => {
+    const banner = screen.getByTestId("acting-banner");
+    expect(banner.textContent).toContain(`You are acting for ${username} `);
+    return banner;
+  });
+}
+
+/** A promise and the function that resolves it. */
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve = () => {};
+  const promise = new Promise<void>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
 }
 
 async function who(): Promise<string> {
@@ -500,11 +560,17 @@ describe("[ACTF] acting for a publisher account in the developer space", () => {
     expect(JSON.parse(sessionStorage.getItem("platform-portal.publisher") ?? "null")).toEqual({ signedIn: "owner", acting: "acme" });
     expect(storedEverywhere()).not.toContain(token);
     expect(document.body.innerHTML).not.toContain(token);
+    // A module never sees the token: the core's access-info answers it, the shell drops it.
+    const info = (await (givenApis.at(-1) as ModuleApi).account<Record<string, unknown>>("access-info")) ?? {};
+    expect(info.user).toEqual({ username: "acme" });
+    expect(Object.keys(info)).not.toContain("token");
+    expect(JSON.stringify(info)).not.toContain(token);
     // The admin space always calls the signed-in account, and shows no banner.
     fireEvent.click(screen.getByRole("link", { name: "Administration" }));
     fireEvent.click(await screen.findByRole("button", { name: "Continue to the administration as owner" }));
     fireEvent.click(within(await screen.findByRole("navigation", { name: "Administration" })).getByRole("link", { name: "Admin probe" }));
     fireEvent.click(await screen.findByRole("button", { name: "Who here" }));
+    // ... and its access-info has no token either (the personal one).
     await waitFor(() => expect(screen.getByTestId("admin-out").textContent).toBe("admin as owner"));
     expect(api.accountCalls.at(-1)?.endpoint).toBe("https://owner.mock.test/");
     expect(screen.queryByTestId("acting-banner")).toBeNull();
@@ -590,7 +656,7 @@ describe("[ACTF] acting for a publisher account in the developer space", () => {
     api.forgeAccessInfo = true;
     renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
     await signIn("owner");
-    fireEvent.change(await screen.findByTestId("publisher-switcher"), { target: { value: "acme" } });
+    await pick("acme");
     const notice = await screen.findByTestId("acting-notice");
     expect(notice.textContent).toContain("acme could not be opened");
     expect(screen.queryByTestId("acting-banner")).toBeNull();
@@ -610,12 +676,219 @@ describe("[ACTF] acting for a publisher account in the developer space", () => {
     await signIn("owner");
     await actFor("acme");
     api.endDelegation("owner", "bigco");
-    fireEvent.change(screen.getByTestId("publisher-switcher"), { target: { value: "bigco" } });
+    await pick("bigco");
     expect((await screen.findByTestId("acting-notice")).textContent).toContain("Your delegation for bigco ended: it is no longer offered.");
     expect(screen.getByTestId("acting-banner").textContent).toContain("You are acting for acme");
     const options = [...(screen.getByTestId("publisher-switcher") as HTMLSelectElement).options].map((o) => o.value);
-    expect(options).toEqual(["", "acme"]);
+    expect(options).toEqual(["", "rel-owner-acme"]);
     expect(await who()).toBe("as acme");
+  });
+
+  it("[ACTF9] renewals are per account: across a double switch (acme, bigco, back to acme) a call is never repeated on another account", async () => {
+    givenApis.length = 0;
+    const scenario = acmeForOwner();
+    scenario.delegations?.owner.push({ relId: "rel-owner-bigco", username: "bigco", hostSlug: "mock-test", status: "active" });
+    const api = new ActingLedger(scenario);
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    await signIn("owner");
+    await actFor("acme");
+    const acmeApi = givenApis.at(-1) as ModuleApi;
+    const settle = (p: Promise<{ user: { username: string } }>) => p.then((r) => r.user.username, (e: unknown) => `refused ${(e as ApiError).id}`);
+    // X, for acme: the core no longer knows the token, and the new one is slow to come.
+    api.expireActingTokens();
+    const slow = deferred();
+    api.holdToken = { username: "acme", gate: slow.promise };
+    const x = settle(acmeApi.account("access-info"));
+    await waitFor(() => expect(api.holdToken).toBeNull());
+    // Switch to bigco; its token is unknown to the core too when Y is sent.
+    await actFor("bigco");
+    const bigcoApi = givenApis.at(-1) as ModuleApi;
+    api.expireActingTokens();
+    const y = settle(bigcoApi.account("access-info"));
+    // Y renews bigco's own token: it never waits on acme's renewal, and never lands on acme.
+    expect(await Promise.race([y, new Promise((r) => setTimeout(() => r("stuck on another account's renewal"), 2000))])).toBe("bigco");
+    // Back to acme, then acme's slow renewal ends: X goes to acme (its own account), Y stays bigco's.
+    await actFor("acme");
+    slow.resolve();
+    expect(["acme", "refused publisher-changed"]).toContain(await x);
+    expect(await y).toBe("bigco");
+    const bigcoTokens = new Set(api.accountCalls.filter((c) => c.endpoint === "https://bigco.mock.test/").map((c) => c.token));
+    for (const c of api.accountCalls.filter((c) => c.endpoint === "https://acme.mock.test/")) expect(bigcoTokens.has(c.token)).toBe(false);
+  });
+
+  it("[ACTF10] sign-out while acting, then another account signs in in the same tab: nothing of the first carries over", async () => {
+    givenApis.length = 0;
+    const scenario = acmeForOwner();
+    if (scenario.delegations != null) scenario.delegations.developer = [{ relId: "rel-dev-acme", username: "acme", hostSlug: "mock-test", status: "active" }];
+    const api = new ActingLedger(scenario);
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    await signIn("owner");
+    await actFor("acme");
+    const ownerAcmeApi = givenApis.at(-1) as ModuleApi;
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await screen.findByLabelText("Username");
+    // A choice stored for the first account (as a restored tab could hold) does not apply to another.
+    sessionStorage.setItem("platform-portal.publisher", JSON.stringify({ signedIn: "owner", acting: "acme" }));
+    await signIn("developer");
+    expect(await who()).toBe("as developer");
+    expect(screen.queryByTestId("acting-banner")).toBeNull();
+    const options = [...((await screen.findByTestId("publisher-switcher")) as HTMLSelectElement).options].map((o) => o.value);
+    expect(options).toEqual(["", "rel-dev-acme"]);
+    const before = api.accountCalls.length;
+    await expect(ownerAcmeApi.account("access-info")).rejects.toMatchObject({ id: "publisher-changed" });
+    // Even once the new account acts for the same group, the first account's page never calls with its token.
+    await actFor("acme");
+    const now = api.accountCalls.length;
+    await expect(ownerAcmeApi.account("access-info")).rejects.toMatchObject({ id: "publisher-changed" });
+    expect(api.accountCalls.length).toBe(now);
+    expect(before).toBeLessThanOrEqual(now);
+    expect(screen.getByTestId("acting-banner").textContent).toContain("as its delegate developer");
+  });
+
+  it("[ACTF17] a renewal that ends after a switch to another account changes nothing: the call is refused, the account acted for stays", async () => {
+    givenApis.length = 0;
+    const scenario = acmeForOwner();
+    scenario.delegations?.owner.push({ relId: "rel-owner-bigco", username: "bigco", hostSlug: "mock-test", status: "active" });
+    const api = new ActingLedger(scenario);
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    await signIn("owner");
+    await actFor("acme");
+    const acmeApi = givenApis.at(-1) as ModuleApi;
+    api.expireActingTokens();
+    const slow = deferred();
+    api.holdToken = { username: "acme", gate: slow.promise };
+    const x = acmeApi.account("access-info").then(
+      () => "answered",
+      (e: unknown) => `refused ${(e as ApiError).id}`,
+    );
+    await waitFor(() => expect(api.holdToken).toBeNull());
+    await actFor("bigco");
+    const before = api.accountCalls.filter((c) => c.endpoint === "https://acme.mock.test/" && c.path === "access-info").length;
+    slow.resolve();
+    expect(await x).toBe("refused publisher-changed");
+    expect(screen.getByTestId("acting-banner").textContent).toContain("You are acting for bigco ");
+    expect(await who()).toBe("as bigco");
+    // Only the renewal's own check reached acme: the call was not repeated there.
+    expect(api.accountCalls.filter((c) => c.endpoint === "https://acme.mock.test/" && c.path === "access-info").length).toBe(before + 1);
+  });
+
+  it("[ACTF16] a call of the first account's page answered after another account signed in never renews with the new account", async () => {
+    givenApis.length = 0;
+    const scenario = acmeForOwner();
+    if (scenario.delegations != null) scenario.delegations.developer = [{ relId: "rel-dev-acme", username: "acme", hostSlug: "mock-test", status: "active" }];
+    const api = new ActingLedger(scenario);
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    await signIn("owner");
+    await actFor("acme");
+    const ownerAcmeApi = givenApis.at(-1) as ModuleApi;
+    // X leaves while acme's core is slow to answer it.
+    const slow = deferred();
+    api.holdActingCall = slow.promise;
+    const x = ownerAcmeApi.account("access-info").then(
+      () => "answered",
+      (e: unknown) => `refused ${(e as ApiError).id}`,
+    );
+    await waitFor(() => expect(api.holdActingCall).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await signIn("developer");
+    await actFor("acme");
+    const issued = api.delegateTokens.length;
+    // The core no longer knows owner's token when it reads X: X is refused, no token is asked with developer's sign-in for it.
+    api.expireActingTokens();
+    slow.resolve();
+    expect(await x).toBe("refused publisher-changed");
+    expect(api.delegateTokens.length).toBe(issued);
+  });
+
+  it("[ACTF11] while acting, a setup step's first administrator is still the signed-in account (personal token)", async () => {
+    function Step() {
+      const { api } = usePortal();
+      const [out, setOut] = useState("");
+      return (
+        <>
+          <button type="button" onClick={() => api.setupFirstAdmin().then(() => setOut("done"), (e: unknown) => setOut(`refused ${(e as ApiError).id}`))}>
+            First admin
+          </button>
+          <p data-testid="step-out">{out}</p>
+        </>
+      );
+    }
+    const step = defineModule({
+      id: "x-setup",
+      space: "admin",
+      nav: [{ label: "Step", path: "x-setup/step" }],
+      routes: [{ path: "x-setup/step", element: <Step />, signIn: true }],
+      requires: { setup: "pending" },
+      wizardStep: { order: 1, optional: false },
+    });
+    const api = new ActingLedger({ ...acmeForOwner(), setup: "pending" });
+    renderShell({ path: "/setup", modules: [step, devProbe()], api });
+    fireEvent.change(await screen.findByLabelText(/Setup code/), { target: { value: MOCK_SETUP_CODE } });
+    fireEvent.click(screen.getByRole("button", { name: "Start the setup" }));
+    fireEvent.click(within(await screen.findByRole("main")).getByRole("link", { name: "Step" }));
+    await signIn("owner");
+    await screen.findByRole("button", { name: "First admin" });
+    // In the developer space (its pages wait for the setup), act for acme.
+    fireEvent.click(screen.getByRole("link", { name: "Developers" }));
+    await actFor("acme");
+    fireEvent.click(await screen.findByRole("link", { name: "Open the setup" }));
+    fireEvent.click(within(await screen.findByRole("main")).getByRole("link", { name: "Step" }));
+    fireEvent.click(await screen.findByRole("button", { name: "First admin" }));
+    await waitFor(() => expect(screen.getByTestId("step-out").textContent).toBe("done"));
+    expect(api.firstAdminTokens).toEqual([api.personal[0]]);
+    expect(api.delegateTokens).toHaveLength(1);
+    expect(api.firstAdminTokens).not.toContain(api.delegateTokens[0]);
+  });
+
+  it("[ACTF12] the idle lock while acting: signed out, the personal token logged out only, the choice removed", async () => {
+    const api = new ActingLedger(acmeForOwner());
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    await signIn("owner");
+    await actFor("acme");
+    // Last activity far past the idle limit, then a reload.
+    sessionStorage.setItem("platform-portal.activity", "0");
+    cleanup();
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    expect(await screen.findByText("You were signed out after a period of inactivity.")).toBeTruthy();
+    await waitFor(() => expect(api.loggedOut).toEqual([api.personal[0]]));
+    for (const t of api.delegateTokens) expect(api.loggedOut).not.toContain(t);
+    expect(sessionStorage.getItem("platform-portal.publisher")).toBeNull();
+    expect(screen.queryByTestId("acting-banner")).toBeNull();
+  });
+
+  it("[ACTF13] the access-info check answering 404 is a failure to open, not the end of the delegation", async () => {
+    const api = new ActingLedger(acmeForOwner());
+    api.accessInfoMissing = true;
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    await signIn("owner");
+    await pick("acme");
+    expect((await screen.findByTestId("acting-notice")).textContent).toContain("acme could not be opened: Not found");
+    expect(screen.queryByTestId("acting-banner")).toBeNull();
+    const options = [...(screen.getByTestId("publisher-switcher") as HTMLSelectElement).options].map((o) => o.value);
+    expect(options).toEqual(["", "rel-owner-acme"]);
+  });
+
+  it("[ACTF14] a renewed token that fails the check ends acting, told", async () => {
+    const api = new ActingLedger(acmeForOwner());
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    await signIn("owner");
+    await actFor("acme");
+    api.forgeAccessInfo = true;
+    api.expireActingTokens();
+    fireEvent.click(screen.getByRole("button", { name: "Who" }));
+    expect((await screen.findByTestId("acting-notice")).textContent).toContain("acme could not be opened");
+    await waitFor(() => expect(screen.queryByTestId("acting-banner")).toBeNull());
+    expect(sessionStorage.getItem("platform-portal.publisher")).toBeNull();
+  });
+
+  it("[ACTF15] the list could not be read: the header says so and offers to read it again", async () => {
+    const api = new ActingLedger(acmeForOwner());
+    api.failListOnce = true;
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    await signIn("owner");
+    expect((await screen.findByTestId("publisher-list-failed")).textContent).toBe("The accounts you act for could not be read.");
+    fireEvent.click(screen.getByRole("button", { name: "Refresh the list" }));
+    await actFor("acme");
   });
 
   it("[ACTF7] an account that controls nothing (or a core without delegation) sees no switcher", async () => {

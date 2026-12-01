@@ -148,7 +148,8 @@
       "label": "Publisher",
       "own": "{{username}} (my account)",
       "opening": "Opening {{account}}...",
-      "refresh": "Refresh the list"
+      "refresh": "Refresh the list",
+      "failed": "The accounts you act for could not be read."
     }
   },
   "acting": {

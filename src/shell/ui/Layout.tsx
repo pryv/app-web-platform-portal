@@ -153,28 +153,39 @@ function PublisherSwitcher() {
   const [refreshing, setRefreshing] = useState(false);
   const own = shell.session.status === "account" || shell.session.status === "admin" ? shell.session.account.username : "";
   const list = shell.controlled ?? [];
-  const acting = shell.publisher?.acting != null ? shell.publisher.username : null;
-  if (list.length === 0 && acting == null) return null;
+  const acting = shell.publisher?.acting ?? null;
+  if (list.length === 0 && acting == null && !shell.controlledFailed) return null;
   const twice = (name: string) => list.filter((c) => c.username === name).length > 1;
+  // Options are relationships (two may share a username on different hosts).
+  const opening = shell.selectingPublisher != null ? list.find((c) => c.username === shell.selectingPublisher)?.relId : undefined;
   return (
     <div className="flex items-center gap-2 text-sm">
-      <label className="flex items-center gap-2">
-        {t("publisher.switcher.label")}
-        <select
-          value={shell.selectingPublisher ?? acting ?? ""}
-          disabled={shell.selectingPublisher != null || refreshing}
-          onChange={(e) => void shell.selectPublisher(e.target.value === "" ? null : e.target.value)}
-          className="rounded border border-divider bg-body px-2 py-1"
-          data-testid="publisher-switcher"
-        >
-          <option value="">{t("publisher.switcher.own", { username: own })}</option>
-          {list.map((c) => (
-            <option key={c.relId} value={c.username}>
-              {twice(c.username) && c.hostSlug != null ? `${c.username} (${c.hostSlug})` : c.username}
-            </option>
-          ))}
-        </select>
-      </label>
+      {list.length === 0 && acting == null ? (
+        <span role="status" data-testid="publisher-list-failed">
+          {t("publisher.switcher.failed")}
+        </span>
+      ) : (
+        <label className="flex items-center gap-2">
+          {t("publisher.switcher.label")}
+          <select
+            value={opening ?? acting?.relId ?? ""}
+            disabled={shell.selectingPublisher != null || refreshing}
+            onChange={(e) => {
+              const row = list.find((c) => c.relId === e.target.value);
+              void shell.selectPublisher(row?.username ?? null, row?.relId);
+            }}
+            className="rounded border border-divider bg-body px-2 py-1"
+            data-testid="publisher-switcher"
+          >
+            <option value="">{t("publisher.switcher.own", { username: own })}</option>
+            {list.map((c) => (
+              <option key={c.relId} value={c.relId}>
+                {twice(c.username) && c.hostSlug != null ? `${c.username} (${c.hostSlug})` : c.username}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {shell.selectingPublisher != null && <span role="status">{t("publisher.switcher.opening", { account: shell.selectingPublisher })}</span>}
       <button
         type="button"

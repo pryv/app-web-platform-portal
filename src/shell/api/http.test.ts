@@ -527,6 +527,17 @@ describe("[HDLG] acting for a publisher account over HTTP", () => {
     expect(calls.map((c) => c.url)).toEqual([`${HOME}delegations/controlled/acme%20co/token`]);
   });
 
+  it("[HDLG5] a path with whitespace or a control character is refused before any request (the URL parser would drop or trim it)", () => {
+    const { impl, calls } = fakeFetch({});
+    const api = new HttpPortalApi(ROOT, impl);
+    for (const path of ["oauth-apps/.\t.", "oauth-apps/.. ", "events/.\n.", "oauth-apps/.\t./submit", " events", "events?x=\ty"]) {
+      expect(() => api.accountCall(ACCOUNT, path), JSON.stringify(path)).toThrow(/not a relative API path/);
+    }
+    const core = { id: "core-a", url: HOME, hosting: null, available: true };
+    expect(() => api.adminCall(session(), core, "admin/.\t./x")).toThrow(/not a relative API path/);
+    expect(calls).toEqual([]);
+  });
+
   it("[HDLG4] the core's refusals come back as they are: 404 not found, 410 not active, 503 delivery failed", async () => {
     for (const [status, id] of [
       [404, "delegation-not-found"],

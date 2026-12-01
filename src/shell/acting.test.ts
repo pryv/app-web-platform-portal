@@ -3,7 +3,9 @@ import type { MockRoute } from "../contract/mock";
 import devMock from "../modules/my-apps/mock";
 import {
   ACTING_PATHS,
+  actingBodyAllowed,
   actingPathAllowed,
+  withoutCredentials,
   clearChoice,
   parseControlled,
   PUBLISHER_STORAGE_KEY,
@@ -37,6 +39,7 @@ const DELEGATE_INFO = {
   type: "personal",
   name: "delegation:alice@pryv-example",
   user: { username: "acme" },
+  clientData: { delegation: { kind: "delegate-pat", relId: "rel-1", delegate: { username: "alice", hostSlug: "pryv-example" } } },
   delegation: { isDelegatedAccess: true, controlledUsername: "acme", delegate: { username: "alice", hostSlug: "pryv-example" } },
 };
 
@@ -77,10 +80,10 @@ describe("[ACTG] acting for a publisher account", () => {
     expect(sanitizeEndpoint(null, ROOT)).toBeNull();
   });
 
-  it("[ACTG4] the token is checked with access-info: a delegate token of the account picked, issued to the signed-in account", () => {
-    const expected = { controlled: "acme", signedIn: "alice" };
+  it("[ACTG4] the token is checked with access-info: a delegate token of the relationship listed, of the account picked, issued to the signed-in account", () => {
+    const expected = { controlled: "acme", signedIn: "alice", relId: "rel-1" };
     expect(verifyActing(DELEGATE_INFO, expected)).toBe(true);
-    expect(verifyActing(DELEGATE_INFO, { controlled: "ACME", signedIn: "Alice" })).toBe(true);
+    expect(verifyActing(DELEGATE_INFO, { controlled: "ACME", signedIn: "Alice", relId: "rel-1" })).toBe(true);
     // Not personal (an app or shared access).
     expect(verifyActing({ ...DELEGATE_INFO, type: "app" }, expected)).toBe(false);
     // Another controlled account.
@@ -91,13 +94,16 @@ describe("[ACTG] acting for a publisher account", () => {
     expect(verifyActing({ ...DELEGATE_INFO, delegation: undefined }, expected)).toBe(false);
     expect(verifyActing({ ...DELEGATE_INFO, delegation: { kind: "control", controlledUsername: "acme", delegate: { username: "alice" } } }, expected)).toBe(false);
     expect(verifyActing(null, expected)).toBe(false);
-    // The access's marker, when answered: a delegate token of the relationship listed.
-    const marked = (delegation: Record<string, unknown>) => ({ ...DELEGATE_INFO, clientData: { delegation } });
-    const withRel = { ...expected, relId: "rel-1" };
-    expect(verifyActing(marked({ kind: "delegate-pat", relId: "rel-1" }), withRel)).toBe(true);
-    expect(verifyActing(marked({ kind: "delegate-pat", relId: "rel-2" }), withRel)).toBe(false);
-    expect(verifyActing(marked({ kind: "delegated-child", relId: "rel-1" }), withRel)).toBe(false);
-    expect(verifyActing(DELEGATE_INFO, withRel)).toBe(true);
+    // The access's marker is required: a delegate token (kind delegate-pat) of the relationship listed.
+    const marked = (delegation: Record<string, unknown> | undefined) => ({ ...DELEGATE_INFO, clientData: delegation == null ? {} : { delegation } });
+    expect(verifyActing(marked({ kind: "delegate-pat", relId: "rel-1" }), expected)).toBe(true);
+    expect(verifyActing(marked({ kind: "delegate-pat", relId: "rel-2" }), expected)).toBe(false);
+    expect(verifyActing(marked({ kind: "delegated-child", relId: "rel-1" }), expected)).toBe(false);
+    expect(verifyActing(marked({ relId: "rel-1" }), expected)).toBe(false);
+    expect(verifyActing(marked({ kind: "delegate-pat" }), expected)).toBe(false);
+    expect(verifyActing(marked(undefined), expected)).toBe(false);
+    const { clientData: _omitted, ...noClientData } = DELEGATE_INFO;
+    expect(verifyActing(noClientData, expected)).toBe(false);
   });
 
   it("[ACTG5] the allow-list: the developer paths with their methods; anything else refused", () => {
@@ -149,9 +155,41 @@ describe("[ACTG] acting for a publisher account", () => {
       ["GET", "https://evil.example/oauth-apps"],
       ["GET", "oauth-apps\\x"],
       ["GET", ""],
+      // Whitespace and control characters: a URL parser drops tab and newline and trims spaces (`.\t.` would become `..`).
+      ["GET", "oauth-apps/.\t."],
+      ["DELETE", "oauth-apps/.. "],
+      ["PUT", "events/.\n."],
+      ["POST", "oauth-apps/.\t./submit"],
+      ["GET", " oauth-apps"],
+      ["GET", "oauth-apps "],
+      ["GET", "oauth-apps/dev-1\r"],
+      ["GET", "oauth-apps/dev\u00001"],
+      ["GET", "oauth-apps/dev\u00a01"],
+      ["GET", "events?streams[]=a b"],
+      ["GET", "events?streams[]=a\tb"],
     ]) {
-      expect(actingPathAllowed(method, path), `${method} ${path}`).toBe(false);
+      expect(actingPathAllowed(method, path), `${method} ${JSON.stringify(path)}`).toBe(false);
     }
+  });
+
+  it("[ACTG8] while acting a request body is a JSON text only (a urlencoded body would be read as another method)", () => {
+    const json = { "content-type": "application/json" };
+    expect(actingBodyAllowed(undefined)).toBe(true);
+    expect(actingBodyAllowed({ method: "POST" })).toBe(true);
+    expect(actingBodyAllowed({ method: "POST", headers: json, body: "{}" })).toBe(true);
+    expect(actingBodyAllowed({ method: "POST", headers: { "Content-Type": "application/json; charset=utf-8" }, body: "{}" })).toBe(true);
+    expect(actingBodyAllowed({ method: "PUT", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "_method=POST&_json=[]" })).toBe(false);
+    expect(actingBodyAllowed({ method: "PUT", body: "_method=POST" })).toBe(false);
+    expect(actingBodyAllowed({ method: "PUT", body: new URLSearchParams({ _method: "POST" }) })).toBe(false);
+    expect(actingBodyAllowed({ method: "PUT", headers: json, body: new FormData() })).toBe(false);
+  });
+
+  it("[ACTG9] an access-info answer loses its token (and any endpoint) before a module sees it; other answers are as they are", () => {
+    const answer = { id: "a1", token: "tok-1", apiEndpoint: "https://tok-1@acme.pryv.example.com/", type: "personal", user: { username: "acme" } };
+    expect(withoutCredentials("access-info", answer)).toEqual({ id: "a1", type: "personal", user: { username: "acme" } });
+    expect(withoutCredentials("access-info?x=1", answer)).not.toHaveProperty("token");
+    expect(withoutCredentials("events", answer)).toBe(answer);
+    expect(withoutCredentials("access-info", null)).toBeNull();
   });
 
   it("[ACTG6] every account route the developer modules' mock serves passes the allow-list (no drift)", () => {

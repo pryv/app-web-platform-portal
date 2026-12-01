@@ -16,25 +16,34 @@
     this tab's `sessionStorage`, restored for the same signed-in account only, removed at sign-out.
   - The answer's endpoint is parsed, its user-info part dropped, and refused unless it is a host of the platform;
     the token used is the answer's `token` only. Before anything else is sent with it, `access-info` must answer a
-    personal access whose `delegation` names the account picked and the signed-in account as its delegate (and,
-    when it answers the access's marker, a delegate token of the relationship listed).
-  - While acting, the developer modules' `api.account()` sends the developer paths only (`oauth-apps...`,
-    `oauth-publisher`, `oauth-publisher/request`, `events`, `streams`, `accesses` read, `access-info`,
-    `delegations/delegates` read, each with its methods) and refuses anything else before a request
-    (`acting-path-refused`). The admin space and the setup steps always call the signed-in account.
+    personal access whose `delegation` names the account picked and the signed-in account as its delegate, and
+    whose marker (`clientData.delegation`) is a `delegate-pat` of the relationship listed; anything missing fails.
+  - While acting, the developer modules' `api.account()` sends only the paths the developer pages use, each with
+    its methods: the developer API (`oauth-apps...`, `oauth-publisher`, `oauth-publisher/request`), `access-info`,
+    `delegations/delegates` read, and the account's whole `events`, `streams` and `accesses` (read) API. A path
+    with whitespace or a control character (refused by every API call of the shell too), a body that is not JSON,
+    and any other path are refused before a request (`acting-path-refused`, `acting-body-refused`). The admin
+    space and the setup steps always call the signed-in account.
+  - No module sees a token: the `access-info` answer (which holds the token it was called with) loses `token` and
+    any `apiEndpoint` before a module gets it, for the personal token too.
   - A banner on every developer page names the account acted for and the delegate, with "Back to my account".
     A switch remounts the developer pages (a secret shown once, a loaded draft or a form never crosses accounts),
     pages wait while a publisher opens, and a page left can no longer call (`publisher-changed`).
-  - A call the core answers 401 or 403 `invalid-access-token` gets one new token and one retry; 410 or 404 from
-    the token route ends acting with a notice ("your delegation for X ended").
+  - A call the core answers 401 or 403 `invalid-access-token` gets one new token and one retry, for the same
+    signed-in account and the same account only (a renewal is never shared with, nor repeated on, another
+    account); a renewed token that fails the check ends acting, told. Only a 404 or 410 of the token route ends
+    acting ("your delegation for X ended"); any other failure, the `access-info` check included, is told and
+    changes nothing. A list that cannot be read says so and offers to read it again. Two relationships with one
+    username (on two hosts) are told apart.
+  - Picking another publisher replaces the developer page at once (what was typed and not saved is lost).
   - Confirmations (withdraw, replace the secret, testers, submit, delete, end membership) name the account
     acted for and the delegate; the publisher page says the validation request and the terms acceptance are made
     for that account and recorded in the delegate's name, and, when not acting, how to let another account manage
     the publisher (make it a delegate). A waiting submission says who submitted it (you, you as a delegate,
     another delegate by name from `GET delegations/delegates`, a delegate, the account's owner). An application
     the core does not know says it may belong to another publisher account when the header offers one.
-  - A core that refuses a delegate's revoke of a membership (`delegation-grant-requires-owner`) is told as an
-    owner-only act.
+  - A delegate ends a team member's membership as the owner does (the core accepts the revoke). An act the core
+    keeps to the owner (`delegation-grant-requires-owner`) is told as such.
 - Contract: `usePortal().publisher` (`{ username, acting: { delegateUsername, relId } | null, canSwitch }`,
   developer space only, optional and additive; the contract version is unchanged).
 - Mock API: the default scenario's `developer` is a delegate of the group account `acme`; delegate tokens act as

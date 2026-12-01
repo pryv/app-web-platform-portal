@@ -1,5 +1,5 @@
 import type { CoreRef, PortalContext } from "../../contract";
-import { parseControlled, sanitizeEndpoint } from "../acting";
+import { parseControlled, sanitizeEndpoint, UNSAFE_PATH_CHARS } from "../acting";
 import { apiEndpointFor, homeCoreRoot, isPlatformUrl, withSlash } from "../platform";
 import {
   ApiError,
@@ -333,6 +333,9 @@ function headersOf(init: RequestInit): Record<string, string> {
 function resolveUnder(base: string, path: string): string {
   const pathPart = path.split(/[?#]/)[0];
   const refused =
+    // Whitespace or a control character in the path, a control character anywhere: the URL parser drops or trims them.
+    UNSAFE_PATH_CHARS.test(pathPart) ||
+    [...path].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f) ||
     /^[a-z][a-z0-9+.-]*:/i.test(path) ||
     path.startsWith("/") ||
     path.includes("\\") ||

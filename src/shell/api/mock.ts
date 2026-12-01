@@ -444,7 +444,8 @@ export class MockPortalApi implements PortalApi {
         } as T;
       }
       // `id`: the access the module mocks record their writes under (`createdBy`, `modifiedBy`).
-      return { id: "mock-portal-access", name: PORTAL_APP_NAME, type: "personal", user: { username: account.username } } as T;
+      // As the core: the answer holds the token it was called with (the shell drops it before a module sees it).
+      return { id: "mock-portal-access", token: account.token, name: PORTAL_APP_NAME, type: "personal", user: { username: account.username } } as T;
     }
     const username = acting?.controlled ?? account.username;
     return (await this.moduleRoute("account", req, { username, core: null, permissions: [], stepUpFresh: false })) as T;

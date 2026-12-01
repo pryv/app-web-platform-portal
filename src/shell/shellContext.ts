@@ -62,6 +62,8 @@ export interface ShellValue {
   developerApi: ModuleApi;
   /** Accounts the signed-in account may act for (active delegations), or null until read (on entry into the developer space). */
   controlled: ControlledAccount[] | null;
+  /** The list could not be read (refused or unreachable): the header offers to read it again. */
+  controlledFailed: boolean;
   /** The developer space's publisher account, or null when signed out. */
   publisher: PublisherContext | null;
   /** A publisher is being opened (or the tab's choice restored): developer pages wait. */
@@ -75,8 +77,8 @@ export interface ShellValue {
   loadControlled(): void;
   /** Read them again. */
   refreshControlled(): Promise<void>;
-  /** Act for `username` (null or the signed-in username: the signed-in account itself). */
-  selectPublisher(username: string | null): Promise<void>;
+  /** Act for `username` (null or the signed-in username: the signed-in account itself); `relId` picks one of two rows sharing a username. */
+  selectPublisher(username: string | null, relId?: string): Promise<void>;
 }
 
 export interface ActingNotice {
