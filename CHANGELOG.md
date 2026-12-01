@@ -52,8 +52,7 @@
   is pending (the default), the step's sign-in offers to create the account with the setup session
   (`POST <root>users`, `Authorization: SetupSession`), then signs it in; the token in the registration answer is
   never read.
-- Accounts: an "Erase account" card for holders of `users:erase` (`POST /system/admin/users/erase`, a core
-  release after the snapshot): a dry run names the account (canonical name and id), the erasure needs that name
+- Accounts: an "Erase account" card for holders of `users:erase` (`POST /system/admin/users/erase`): a dry run names the account (canonical name and id), the erasure needs that name
   typed and carries the dry run's `userId`; step-up through the shell, home core named by the core asked once,
   deletion guard objections said with how to lift them, administrator deletions switched off said as such.
 - Apps review: the client list sends the `level`, `region` and `owner` filters to the core and shows its `total`;
@@ -63,7 +62,14 @@
 - Apps review: the registration policy line links to the configuration's Apps section for an administrator who
   may read it.
 - Server snapshot: `methodStepUp`, the methods that ask for a recent second factor themselves; the contract test
-  takes it from there instead of a hand list.
+  takes it from there instead of a hand list. Regenerated from the core's default branch: the account erasure
+  route, `users:erase` (owner only) and its method step-up are served, no mock route is planned any more.
+- An account with a delegate (or a pending delegation request) is not used for administration: the core refuses
+  it the administrator session, its renewal and step-up, a role claim, the first-administrator step and a role
+  grant (400 `data.id: account-has-delegate`). The sign-in page, the step-up prompt and "my roles", the claim
+  page (the code is not used), the setup step and the administrators page say so and how to lift it; a session
+  whose renewal was refused so says why when it ends. Contract: `ApiError.accountHasDelegate` and
+  `ApiError.accountHoldsAdminRole` (additive). Mock API: `withDelegate` (the default scenario's `acme`).
 
 ### Changed
 
@@ -90,6 +96,11 @@
   list, a submission's diff) are shown as `<U+...>`, so a reordered URL cannot pass for another host; the
   registration list says that an approval covers the review digest fields only.
 - Audit: the hint about searched names no longer says the core redacts them only "from its next release".
+- Server snapshot: a comment inside a list of the core's sources (an apostrophe, a bracket) is no longer read as
+  names.
+- Mocks follow the core's final shapes: the erasure's `userId` bounds, guard objections (a guard that cannot
+  decide has no `id`) and an erasure already running; the review conflict's messages, the 503's
+  `data.check`, and a developer's client naming no owner refused as `delegation-unverified`.
 
 ### Known limits
 
@@ -98,9 +109,10 @@
 - The header choice is a plain list (no search past a few dozen accounts).
 - A core release that lists a metadata-document client by its URL (before the list answered `metadataUrl`):
   such a client still cannot be opened from the portal there.
-- The erase card, the review acts' home-core routing and the list filters follow core releases that are not on
-  the core's default branch yet: until then a core answers as before (the card is not offered without
-  `users:erase`, the acts are decided by the current core, the filters run in the browser).
+- The erase card, the review acts' home-core routing and the list filters need a core release that serves them:
+  an older core answers as before (the card is not offered without `users:erase`, the acts are decided by the
+  current core, the filters run in the browser). The delegate refusals come with a later core release; an older
+  core does not refuse an account with a delegate.
 
 ## 0.3.0 - 2026-11-30
 
