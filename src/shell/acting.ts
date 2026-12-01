@@ -85,14 +85,21 @@ export function sanitizeEndpoint(raw: unknown, apiRoot: string): string | null {
  * of the account picked (`controlled`), issued to the signed-in account:
  * `type: personal` and `delegation: { isDelegatedAccess: true,
  * controlledUsername, delegate: { username } }`. Usernames compare without case.
+ * When the answer carries the access's marker (`clientData.delegation`), it
+ * must be a delegate token (`kind: delegate-pat`) of the relationship listed
+ * (`relId`).
  */
-export function verifyActing(info: unknown, expected: { controlled: string; signedIn: string }): boolean {
+export function verifyActing(info: unknown, expected: { controlled: string; signedIn: string; relId?: string }): boolean {
   if (!isObject(info) || info.type !== "personal") return false;
   const d = isObject(info.delegation) ? info.delegation : null;
   if (d == null || d.isDelegatedAccess !== true) return false;
   const same = (a: unknown, b: string) => typeof a === "string" && a.toLowerCase() === b.toLowerCase();
   if (!same(d.controlledUsername, expected.controlled)) return false;
-  return isObject(d.delegate) && same(d.delegate.username, expected.signedIn);
+  if (!isObject(d.delegate) || !same(d.delegate.username, expected.signedIn)) return false;
+  const marker = isObject(info.clientData) && isObject(info.clientData.delegation) ? info.clientData.delegation : null;
+  if (marker == null) return true;
+  if (marker.kind !== undefined && marker.kind !== "delegate-pat") return false;
+  return expected.relId == null || marker.relId === undefined || marker.relId === expected.relId;
 }
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";

@@ -439,6 +439,7 @@ export class MockPortalApi implements PortalApi {
           type: "personal",
           name: `delegation:${acting.delegate}@${acting.hostSlug}`,
           user: { username: acting.controlled },
+          clientData: { delegation: { kind: "delegate-pat", relId: acting.relId, delegate: { username: acting.delegate, hostSlug: acting.hostSlug } } },
           delegation: { isDelegatedAccess: true, controlledUsername: acting.controlled, delegate: { username: acting.delegate, hostSlug: acting.hostSlug } },
         } as T;
       }

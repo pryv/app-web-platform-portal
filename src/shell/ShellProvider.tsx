@@ -539,7 +539,7 @@ export function ShellProvider(props: {
       const creds = await api.delegateToken(acct, row.username);
       const opened: ActingSession = { username: row.username, relId: row.relId, apiEndpoint: creds.apiEndpoint, token: creds.token };
       const info = await api.accountCall<unknown>(asAccount(opened), "access-info");
-      if (!verifyActing(info, { controlled: row.username, signedIn: acct.username })) {
+      if (!verifyActing(info, { controlled: row.username, signedIn: acct.username, relId: row.relId })) {
         throw new ApiError(0, "acting-not-verified", "the token the platform issued is not a delegate token of this account for the signed-in account");
       }
       return opened;
@@ -550,14 +550,16 @@ export function ShellProvider(props: {
   /** The relationship ended: back to the signed-in account, the account left out of the list, the user told. */
   const endActing = useCallback(
     (username: string) => {
-      if (actingRef.current != null && sameName(actingRef.current.username, username)) {
+      const wasActing = actingRef.current != null && sameName(actingRef.current.username, username);
+      if (wasActing) {
         selection.current += 1;
         holdActing(null);
         clearChoice();
       }
       const listed = controlledRef.current;
       if (listed != null) storeControlled({ for: listed.for, list: listed.list.filter((c) => !sameName(c.username, username)) });
-      setActingNotice({ kind: "ended", username, message: null });
+      // "gone": only an entry of the list (the account acted for, if any, stays).
+      setActingNotice({ kind: wasActing ? "ended" : "gone", username, message: null });
     },
     [holdActing, storeControlled],
   );

@@ -103,7 +103,9 @@ export default function Layout() {
           <p>
             {shell.actingNotice.kind === "ended"
               ? t("acting.ended", { account: shell.actingNotice.username })
-              : shell.actingNotice.message != null
+              : shell.actingNotice.kind === "gone"
+                ? t("acting.gone", { account: shell.actingNotice.username })
+                : shell.actingNotice.message != null
                 ? t("acting.failedWhy", { account: shell.actingNotice.username, message: shell.actingNotice.message })
                 : t("acting.failed", { account: shell.actingNotice.username })}
           </p>

@@ -80,7 +80,8 @@ export interface ShellValue {
 }
 
 export interface ActingNotice {
-  kind: "ended" | "failed";
+  /** `ended`: the account acted for (acting ended); `gone`: an account of the list (no longer offered); `failed`: not opened. */
+  kind: "ended" | "gone" | "failed";
   username: string;
   /** Why it failed, when known (never holds a token). */
   message: string | null;

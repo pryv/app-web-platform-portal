@@ -91,6 +91,13 @@ describe("[ACTG] acting for a publisher account", () => {
     expect(verifyActing({ ...DELEGATE_INFO, delegation: undefined }, expected)).toBe(false);
     expect(verifyActing({ ...DELEGATE_INFO, delegation: { kind: "control", controlledUsername: "acme", delegate: { username: "alice" } } }, expected)).toBe(false);
     expect(verifyActing(null, expected)).toBe(false);
+    // The access's marker, when answered: a delegate token of the relationship listed.
+    const marked = (delegation: Record<string, unknown>) => ({ ...DELEGATE_INFO, clientData: { delegation } });
+    const withRel = { ...expected, relId: "rel-1" };
+    expect(verifyActing(marked({ kind: "delegate-pat", relId: "rel-1" }), withRel)).toBe(true);
+    expect(verifyActing(marked({ kind: "delegate-pat", relId: "rel-2" }), withRel)).toBe(false);
+    expect(verifyActing(marked({ kind: "delegated-child", relId: "rel-1" }), withRel)).toBe(false);
+    expect(verifyActing(DELEGATE_INFO, withRel)).toBe(true);
   });
 
   it("[ACTG5] the allow-list: the developer paths with their methods; anything else refused", () => {

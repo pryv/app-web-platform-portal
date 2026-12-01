@@ -157,6 +157,7 @@
       "back": "Back to my account"
     },
     "ended": "Your delegation for {{account}} ended: the pages act for your own account again.",
+    "gone": "Your delegation for {{account}} ended: it is no longer offered.",
     "failed": "{{account}} could not be opened: it is not an account you act for.",
     "failedWhy": "{{account}} could not be opened: {{message}}",
     "dismiss": "Dismiss"

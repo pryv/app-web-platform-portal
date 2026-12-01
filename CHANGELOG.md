@@ -16,7 +16,8 @@
     this tab's `sessionStorage`, restored for the same signed-in account only, removed at sign-out.
   - The answer's endpoint is parsed, its user-info part dropped, and refused unless it is a host of the platform;
     the token used is the answer's `token` only. Before anything else is sent with it, `access-info` must answer a
-    personal access whose `delegation` names the account picked and the signed-in account as its delegate.
+    personal access whose `delegation` names the account picked and the signed-in account as its delegate (and,
+    when it answers the access's marker, a delegate token of the relationship listed).
   - While acting, the developer modules' `api.account()` sends the developer paths only (`oauth-apps...`,
     `oauth-publisher`, `oauth-publisher/request`, `events`, `streams`, `accesses` read, `access-info`,
     `delegations/delegates` read, each with its methods) and refuses anything else before a request

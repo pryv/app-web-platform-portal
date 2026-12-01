@@ -602,6 +602,22 @@ describe("[ACTF] acting for a publisher account in the developer space", () => {
     expect(api.loggedOut).toEqual([]);
   });
 
+  it("[ACTF8] another account of the list whose delegation ended: told, left out of the list; the account acted for stays", async () => {
+    const scenario = acmeForOwner();
+    scenario.delegations?.owner.push({ relId: "rel-owner-bigco", username: "bigco", hostSlug: "mock-test", status: "active" });
+    const api = new ActingLedger(scenario);
+    renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
+    await signIn("owner");
+    await actFor("acme");
+    api.endDelegation("owner", "bigco");
+    fireEvent.change(screen.getByTestId("publisher-switcher"), { target: { value: "bigco" } });
+    expect((await screen.findByTestId("acting-notice")).textContent).toContain("Your delegation for bigco ended: it is no longer offered.");
+    expect(screen.getByTestId("acting-banner").textContent).toContain("You are acting for acme");
+    const options = [...(screen.getByTestId("publisher-switcher") as HTMLSelectElement).options].map((o) => o.value);
+    expect(options).toEqual(["", "acme"]);
+    expect(await who()).toBe("as acme");
+  });
+
   it("[ACTF7] an account that controls nothing (or a core without delegation) sees no switcher", async () => {
     const api = new ActingLedger({ mfa: [], delegations: {} });
     renderShell({ path: "/developer/x-devprobe", modules: [devProbe()], api });
