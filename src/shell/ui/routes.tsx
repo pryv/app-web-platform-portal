@@ -71,7 +71,7 @@ function SetupStepGuard(props: { route: PortalModuleRoute; children: ReactNode }
   if (shell.boot.status !== "ready") return <Loading />;
   if (!enabled) return <NotAvailable reason="space-disabled" />;
   const status = shell.session.status;
-  if (props.route.signIn === true && (status === "signed-out" || status === "mfa")) return <SignIn space="admin" />;
+  if (props.route.signIn === true && (status === "signed-out" || status === "mfa")) return <SignIn space="admin" setup />;
   return <>{props.children}</>;
 }
 

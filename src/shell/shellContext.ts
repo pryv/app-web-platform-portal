@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import type { CoreRef, ModuleApi, PortalContext, PortalModule, PublisherContext, SetupSessionState, SetupState } from "../contract";
 import type { ControlledAccount } from "./acting";
-import type { AdminSessionInfo, CorePortalSettings, RoleGrantView } from "./api/types";
+import type { AdminSessionInfo, CorePortalSettings, RoleGrantView, SetupAccount } from "./api/types";
 import type { LocalSettings } from "./localSettings";
 import type { SessionState } from "./session";
 
@@ -56,6 +56,12 @@ export interface ShellValue {
   stepUp: StepUpPrompt | null;
   /** The setup session, for the setup steps. */
   setup: SetupSessionState;
+  /**
+   * Setup steps: create an account with the setup session (registration may
+   * be closed until the setup is finished), then sign in with it. Throws the
+   * core's refusal of the registration; a refused sign-in shows on the sign-in form.
+   */
+  setupRegister(account: SetupAccount): Promise<void>;
   /** The admin space's and setup steps' API: `account()` is always the signed-in account. */
   moduleApi: ModuleApi;
   /** The developer space's API: `account()` is the publisher account (the one acted for, developer paths only). */

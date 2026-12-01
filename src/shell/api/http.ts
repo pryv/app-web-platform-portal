@@ -13,6 +13,7 @@ import {
   type LoginResult,
   type PortalApi,
   type RoleGrantView,
+  type SetupAccount,
   type SetupSession,
   type SetupStatus,
 } from "./types";
@@ -135,6 +136,17 @@ export class HttpPortalApi implements PortalApi {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ username: account.username, personalToken: account.token }),
     });
+  }
+
+  async setupRegister(setup: SetupSession, account: SetupAccount): Promise<{ username: string }> {
+    // `POST /users` at the API root: the registration route (on a `reg.` host the core maps it to `/reg/users`).
+    const body = await this.json<{ username?: unknown } | null>(this.apiRoot + "users", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `SetupSession ${setup.token}` },
+      body: JSON.stringify({ appId: PORTAL_APP_ID, username: account.username, password: account.password, email: account.email, language: "en" }),
+    });
+    // The answer's `apiEndpoint` holds a token of the new account: never read, never kept.
+    return { username: typeof body?.username === "string" && body.username !== "" ? body.username : account.username };
   }
 
   /**

@@ -1,7 +1,8 @@
+import type { TFunction } from "i18next";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import type { SpaceId } from "../../contract";
+import { ApiError, type SpaceId } from "../../contract";
 import { ADMIN_MFA_REQUIRED } from "../session";
 import { useShell } from "../shellContext";
 import { Card } from "./parts";
@@ -9,8 +10,13 @@ import { Card } from "./parts";
 const input = "mt-1 block w-full rounded border border-divider bg-body px-2 py-1";
 const button = "rounded bg-primary px-3 py-1.5 text-white disabled:opacity-60";
 
-/** Pryv sign-in on the account's home core, then the second factor when the account has one. */
-export default function SignIn(props: { space: SpaceId }) {
+/**
+ * Pryv sign-in on the account's home core, then the second factor when the
+ * account has one. On a setup step (`setup`) with the setup session open, an
+ * account can also be created there first: registration may be closed until
+ * the setup is finished, and the setup session is what the core accepts then.
+ */
+export default function SignIn(props: { space: SpaceId; setup?: boolean }) {
   const { t } = useTranslation();
   const shell = useShell();
   const [username, setUsername] = useState("");
@@ -70,7 +76,77 @@ export default function SignIn(props: { space: SpaceId }) {
           {t("signIn.submit")}
         </button>
       </form>
+      {props.setup === true && shell.setup.open && <SetupRegister />}
     </Card>
+  );
+}
+
+/** A refusal of the registration, as a sentence. */
+function registerError(err: unknown, t: TFunction): string {
+  if (err instanceof ApiError) {
+    if (err.status === 409) return t("signIn.register.taken");
+    if (err.status === 400 || err.status === 403) return t("signIn.register.refused", { message: err.message });
+    return err.message;
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** Create the account that becomes the first administrator, with the setup session; then it is signed in. */
+function SetupRegister() {
+  const { t } = useTranslation();
+  const shell = useShell();
+  const [open, setOpen] = useState(false);
+  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!open) {
+    return (
+      <p className="mt-4 border-t border-divider pt-3">
+        {t("signIn.register.none")}{" "}
+        <button type="button" className="text-primary underline" onClick={() => setOpen(true)}>
+          {t("signIn.register.open")}
+        </button>
+      </p>
+    );
+  }
+  return (
+    <form
+      aria-label={t("signIn.register.title")}
+      className="mt-4 space-y-3 border-t border-divider pt-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setError(null);
+        try {
+          await shell.setupRegister({ username, email, password });
+        } catch (err) {
+          setError(registerError(err, t));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <h3 className="font-medium">{t("signIn.register.title")}</h3>
+      <p className="text-sm text-muted">{t("signIn.register.intro")}</p>
+      <label className="block">
+        {t("signIn.username")}
+        <input className={input} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
+      </label>
+      <label className="block">
+        {t("signIn.register.email")}
+        <input className={input} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+      </label>
+      <label className="block">
+        {t("signIn.register.password")}
+        <input className={input} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required />
+      </label>
+      {error && <p role="alert" className="text-danger">{error}</p>}
+      <button type="submit" className={button} disabled={busy}>
+        {t("signIn.register.submit")}
+      </button>
+    </form>
   );
 }
 

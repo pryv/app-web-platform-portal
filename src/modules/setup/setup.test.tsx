@@ -130,4 +130,65 @@ describe("[PBST] setup steps", () => {
     expect(await screen.findByRole("heading", { name: "After setup: what to review next" })).toBeTruthy();
     expect(api.calls).toContain("openAdminSession");
   });
+
+  /** The shell on the first-administrator step, the setup code redeemed. */
+  async function onFirstAdminStep(api: MockPortalApi) {
+    render(
+      <MemoryRouter initialEntries={["/setup"]}>
+        <ShellProvider api={api} apiRoot="https://reg.mock.test/" local={DEFAULT_LOCAL_SETTINGS} modules={MODULES}>
+          <App modules={MODULES} />
+        </ShellProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.change(await screen.findByLabelText(/Setup code/), { target: { value: MOCK_SETUP_CODE } });
+    fireEvent.click(screen.getByRole("button", { name: "Start the setup" }));
+    await screen.findByText("The setup code was accepted: follow the steps below.");
+    fireEvent.click(within(screen.getByRole("main")).getByRole("link", { name: "Checks" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Next: the first administrator" }));
+  }
+
+  function fillAccount(username: string) {
+    const form = screen.getByRole("form", { name: "Create the first administrator's account" });
+    fireEvent.change(within(form).getByLabelText("Username"), { target: { value: username } });
+    fireEvent.change(within(form).getByLabelText("Email"), { target: { value: " admin@example.test" } });
+    fireEvent.change(within(form).getByLabelText("Password"), { target: { value: "a-new-password" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Create the account and sign in" }));
+  }
+
+  it("[PBST8] registration closed during setup: the first administrator's account is created with the setup session, signed in, then made the owner", async () => {
+    const api = new MockPortalApi({ setup: "pending", mfa: [] });
+    await onFirstAdminStep(api);
+    fireEvent.click(await screen.findByRole("button", { name: "Create the account here" }));
+    fillAccount("First-Admin ");
+    fireEvent.click(await screen.findByRole("button", { name: "Make first-admin the first administrator" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Make it the owner" }));
+    expect(await screen.findByText("first-admin is the first administrator.")).toBeTruthy();
+    expect(api.registered).toEqual(["first-admin"]);
+    // Created, then signed in as any account (the personal token comes from the sign-in).
+    expect(api.calls.filter((c) => ["setupRegister", "login", "setupFirstAdmin"].includes(c))).toEqual(["setupRegister", "login", "setupFirstAdmin"]);
+    expect(api.scenario.grants["first-admin"].map((g) => g.role)).toEqual(["owner"]);
+  });
+
+  it("[PBST9] a refused registration says why and keeps the form; nothing is signed in", async () => {
+    const api = new MockPortalApi({ setup: "pending", mfa: [] });
+    await onFirstAdminStep(api);
+    fireEvent.click(await screen.findByRole("button", { name: "Create the account here" }));
+    fillAccount("owner");
+    expect(await screen.findByText(/already exists: sign in with it above/)).toBeTruthy();
+    expect(api.calls).not.toContain("login");
+    expect(screen.getByRole("form", { name: "Create the first administrator's account" })).toBeTruthy();
+  });
+
+  it("[PBST10] without a setup session the sign-in of a setup step offers no account creation", async () => {
+    const api = new MockPortalApi({ setup: "pending", mfa: [] });
+    render(
+      <MemoryRouter initialEntries={["/setup/first-admin"]}>
+        <ShellProvider api={api} apiRoot="https://reg.mock.test/" local={DEFAULT_LOCAL_SETTINGS} modules={MODULES}>
+          <App modules={MODULES} />
+        </ShellProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Create the account here" })).toBeNull();
+  });
 });

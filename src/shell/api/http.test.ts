@@ -416,6 +416,20 @@ describe("[HTTP] portal API over HTTP", () => {
     expect(() => api.setupCall(setup, "../admin/cores")).toThrow(/not a relative API path/);
   });
 
+  it("[HTTP18] an account created during setup: POST <root>users with the setup session; the answer's endpoint (with its token) is not kept", async () => {
+    const { impl, calls } = fakeFetch({
+      [`POST ${ROOT}users`]: { status: 201, body: { username: "alice", apiEndpoint: "https://reg-token-1@alice.pryv.example.com/" } },
+    });
+    const api = new HttpPortalApi(ROOT, impl);
+    const created = await api.setupRegister({ token: "set-1", expiresAt: null }, { username: "alice", email: "alice@example.com", password: "pw-1" });
+    expect(created).toEqual({ username: "alice" });
+    expect(calls[0].headers.authorization).toBe("SetupSession set-1");
+    expect(calls[0].body).toEqual({ appId: PORTAL_APP_ID, username: "alice", password: "pw-1", email: "alice@example.com", language: "en" });
+    // A refusal is the core's error.
+    const refused = new HttpPortalApi(ROOT, fakeFetch({ [`POST ${ROOT}users`]: { status: 403, body: { error: { id: "forbidden", message: "Registration opens once the platform setup is finished." } } } }).impl);
+    await expect(refused.setupRegister({ token: "x", expiresAt: null }, { username: "alice", email: "a@b.c", password: "p" })).rejects.toMatchObject({ status: 403, id: "forbidden" });
+  });
+
   it("[HTTP11] an answer without the expected object is an invalid-answer error", async () => {
     const { impl } = fakeFetch({ ...SERVICE_INFO, [`POST ${HOME}system/admin/session`]: { body: { token: "old-shape", expires: 1 } } });
     await expect(new HttpPortalApi(ROOT, impl).openAdminSession(ACCOUNT)).rejects.toMatchObject({ id: "invalid-answer" });

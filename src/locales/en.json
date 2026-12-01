@@ -33,7 +33,18 @@
     "enterCode": "Enter an administrator code",
     "adminMfaRequired": "Administrators sign in with their second factor on this platform. Set up a second factor for {{username}}, sign out, then sign in again with it.",
     "idle": "You were signed out after a period of inactivity.",
-    "sessionEnded": "Your session ended. Sign in again."
+    "sessionEnded": "Your session ended. Sign in again.",
+    "register": {
+      "none": "No account yet?",
+      "open": "Create the account here",
+      "title": "Create the first administrator's account",
+      "intro": "Registration stays closed until the setup is finished; the setup session lets this one account be created now. It is then signed in, and the next step makes it the owner.",
+      "email": "Email",
+      "password": "Password",
+      "submit": "Create the account and sign in",
+      "taken": "An account with this name (or this email) already exists: sign in with it above, or choose another name.",
+      "refused": "The platform refused the account: {{message}} It may require more than this form asks for (extra account fields, an invitation token or a proved email): then create the account with the admin key (POST /system/create-user on a core) and sign in with it above."
+    }
   },
   "core": {
     "label": "Core",

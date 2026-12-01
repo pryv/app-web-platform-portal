@@ -72,6 +72,13 @@ export interface SetupSession {
   expiresAt: number | null;
 }
 
+/** The fields of an account created during the setup (the core's basic registration fields). */
+export interface SetupAccount {
+  username: string;
+  email: string;
+  password: string;
+}
+
 /** What a core without `GET /system/portal/settings` stands for: contract 1, both spaces, every module. */
 export function defaultPortalSettings(): CorePortalSettings {
   return { contract: 1, spaces: ["admin", "developer"], modules: { disabled: [], order: [] } };
@@ -153,6 +160,14 @@ export interface PortalApi {
   setupCall<T>(setup: SetupSession, path: string, init?: RequestInit): Promise<T>;
   /** `POST <root>/system/setup/first-admin { username, personalToken }` with the setup session. */
   setupFirstAdmin<T>(setup: SetupSession, account: AccountSession): Promise<T>;
+  /**
+   * Creates an account while setup is pending (`POST <root>users` with the
+   * setup session, which the core accepts even when registration is closed
+   * until the setup is finished). Answers the created account's name only:
+   * the answer's API endpoint carries a token, which is never kept (the
+   * account then signs in as any other).
+   */
+  setupRegister(setup: SetupSession, account: SetupAccount): Promise<{ username: string }>;
   adminCall<T>(session: AdminSession, core: CoreRef, path: string, init?: RequestInit): Promise<T>;
   accountCall<T>(account: AccountSession, path: string, init?: RequestInit): Promise<T>;
   /**

@@ -11,7 +11,7 @@ import {
   type ActingSession,
   type ControlledAccount,
 } from "./acting";
-import { ApiError, type AccountSession, type PortalApi, type SetupSession } from "./api/types";
+import { ApiError, type AccountSession, type PortalApi, type SetupAccount, type SetupSession } from "./api/types";
 import { isSupportedContract, parseCoreSettings } from "./coreSettings";
 import type { LocalSettings } from "./localSettings";
 import { applyCoreSettings } from "./registry";
@@ -523,6 +523,16 @@ export function ShellProvider(props: {
     [api, setupSession, refreshSetup],
   );
 
+  const setupRegister = useCallback(
+    async (acct: SetupAccount) => {
+      if (setupSession == null) throw new ApiError(0, "no-setup-session", "no setup session: enter the setup code first");
+      const created = await api.setupRegister(setupSession, { ...acct, username: acct.username.trim().toLowerCase(), email: acct.email.trim() });
+      // The account signs in as any other: its personal token comes from the sign-in, never from the registration answer.
+      await signIn(created.username, acct.password, { admin: true });
+    },
+    [api, setupSession, signIn],
+  );
+
   const moduleApi = useMemo<ModuleApi>(
     () => ({
       admin: <T,>(path: string, init?: RequestInit) => {
@@ -822,6 +832,7 @@ export function ShellProvider(props: {
     requestStepUp: () => requestStepUp(),
     stepUp,
     setup,
+    setupRegister,
     moduleApi,
     developerApi,
     controlled,

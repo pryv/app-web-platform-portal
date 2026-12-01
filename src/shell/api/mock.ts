@@ -13,6 +13,7 @@ import {
   type LoginResult,
   type PortalApi,
   type RoleGrantView,
+  type SetupAccount,
   type SetupSession,
   type SetupStatus,
 } from "./types";
@@ -167,6 +168,8 @@ export class MockPortalApi implements PortalApi {
   /** Personal tokens: when their sign-in happened, and whether it proved the second factor. */
   private signIns = new Map<string, { at: number; mfa: boolean }>();
   private setupTokens = new Set<string>();
+  /** Accounts created through `setupRegister`. */
+  readonly registered: string[] = [];
   /** Delegate tokens: who holds them, on which account. */
   private actingTokens = new Map<string, { delegate: string; controlled: string; relId: string; hostSlug: string }>();
   private moduleState = new Map<string, Record<string, unknown>>();
@@ -405,6 +408,30 @@ export class MockPortalApi implements PortalApi {
     if (this.scenario.setup !== "pending" || !this.setupTokens.has(setup.token) || !this.signIns.has(account.token)) throw notFound();
     this.addGrant(account.username, grant("owner"));
     return { role: { userId: `id-${account.username}`, grants: this.scenario.grants[account.username], updatedAt: this.now() } } as T;
+  }
+
+  /**
+   * As the core's registration while setup is pending: refused (403) without
+   * a live setup session, 409 for a taken name, 400 for a malformed one. The
+   * mock's other accounts (`owner`, `support`, `developer`, `acme`) count as taken.
+   */
+  async setupRegister(setup: SetupSession, account: SetupAccount): Promise<{ username: string }> {
+    this.calls.push("setupRegister");
+    if (this.scenario.setup !== "pending" || !this.setupTokens.has(setup.token)) {
+      throw new ApiError(403, "forbidden", "Registration opens once the platform setup is finished.");
+    }
+    if (!/^[a-z0-9][a-z0-9-]{3,58}[a-z0-9]$/.test(account.username)) {
+      throw new ApiError(400, "invalid-parameters-format", "The parameters' format is invalid.", { username: account.username });
+    }
+    if (account.password === "" || !/^[^@\s]+@[^@\s]+$/.test(account.email)) {
+      throw new ApiError(400, "invalid-parameters-format", "The parameters' format is invalid.");
+    }
+    const taken = ["owner", "support", "developer", "acme", ...this.registered];
+    if (taken.includes(account.username)) {
+      throw new ApiError(409, "item-already-exists", `An account named "${account.username}" already exists.`, { username: account.username });
+    }
+    this.registered.push(account.username);
+    return { username: account.username };
   }
 
   async adminCall<T>(session: AdminSession, core: CoreRef, path: string, init?: RequestInit): Promise<T> {

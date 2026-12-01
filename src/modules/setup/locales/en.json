@@ -32,7 +32,7 @@
   },
   "firstAdmin": {
     "intro": "Signed in as {{username}}: this account becomes the first administrator of the platform (role owner, scope platform).",
-    "hint": "To use another account, sign out and sign in with it. An account that does not exist yet is created on the platform's account pages first. When the platform requires a second factor for administrators, enable it on the account and sign in again with it.",
+    "hint": "To use another account, sign out and sign in with it, or create it from the sign-in form of this step (the setup session lets it be created while registration is closed). When the platform requires a second factor for administrators, enable it on the account and sign in again with it.",
     "submit": "Make {{username}} the first administrator",
     "confirmTitle": "Make {{username}} the first administrator?",
     "confirmBody": "{{username}} gets the role owner at scope platform: every administration act, including granting roles to others.",
