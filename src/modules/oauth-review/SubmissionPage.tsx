@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { ApiError, Button, Notice, Table, usePortal, useSelection, type Column, type CoreRef } from "../../contract";
 import { HOME_CORE_UNASKED, HOME_CORE_UNREACHED, onHomeCore } from "./homeCore";
 import { NS, useLoad } from "./hooks";
-import { clientName, errorText, formatTime, visible, visibleJson } from "./logic";
+import { clientName, errorText, formatTime, homeUnaskedText, visible, visibleJson } from "./logic";
 import { ActDialog, ErrorNotice, Fields, LevelBadge, Loading, type ActRequest } from "./parts";
 import { addressable, clientPage, clientRoute, submissionRoute } from "./paths";
 import type { ClientAnswer, SubmissionAnswer } from "./types";
@@ -241,7 +241,7 @@ function actErrorText(t: T, err: unknown): string {
     }
     if (err.notHere) return t("acts.outOfReach");
   }
-  return errorText(t, err);
+  return errorText(t, err, { write: true });
 }
 
 /**
@@ -255,10 +255,7 @@ function ReadRefusal(props: { id: string; error: unknown; mayReview: boolean; on
   const err = props.error;
   if (err instanceof ApiError) {
     if (err.id === HOME_CORE_UNREACHED) return <Notice tone="warning">{t("submission.read.homeUnreached")}</Notice>;
-    if (err.id === HOME_CORE_UNASKED) {
-      const ids = (err.data as { cores?: unknown } | null)?.cores;
-      return <Notice tone="warning">{t("submission.read.homeUnasked", { cores: Array.isArray(ids) ? ids.join(", ") : "" })}</Notice>;
-    }
+    if (err.id === HOME_CORE_UNASKED) return <Notice tone="warning">{homeUnaskedText(t, err, { subject: "submission" })}</Notice>;
     if (err.notHere) return <Notice tone="warning">{t("submission.read.none")}</Notice>;
     if (err.id === "submission-gone" || err.id === "invalid-submission") {
       return (

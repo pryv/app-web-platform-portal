@@ -14,6 +14,7 @@ import { forgetOlderCores } from "./load";
 import { actStates, clientName, errorText, holdsChanges, linkableUrl, matchesLocal, PAGE_SIZE, reasonProblem, unapprovedChanges, visible } from "./logic";
 import oauthReview from "./manifest";
 import mock, { METADATA_CLIENT_KEY, mockDigest, type OauthMockState } from "./mock";
+import { RowUrl } from "./parts";
 
 // Which cores are older, and the home cores found, are remembered for the life of the page: each test starts without.
 afterEach(() => {
@@ -164,7 +165,7 @@ describe("[OARV] oauth-review module", () => {
     expect(await screen.findByRole("link", { name: "Mood diary" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Diary" })).toBeNull();
     expect(h.calls).toContain(`GET admin/oauth/clients?status=suspended&limit=${PAGE_SIZE + 1}&skip=0`);
-    expect(screen.getByText("1 clients match.")).toBeTruthy();
+    expect(screen.getByText("1 client matches.")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText(/^Status/), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText(/^Level/), { target: { value: "appValidated" } });
@@ -200,7 +201,7 @@ describe("[OARV] oauth-review module", () => {
     expect(screen.queryByRole("link", { name: "Sleep tracker" })).toBeNull();
     expect(h.calls.slice(0, 2)).toEqual([`GET admin/oauth/clients?level=appValidated&limit=${PAGE_SIZE + 1}&skip=0`, "GET admin/oauth/clients?limit=1000&skip=0"]);
     // No count from an older core.
-    expect(screen.queryByText(/clients match/)).toBeNull();
+    expect(screen.queryByText(/clients? match/)).toBeNull();
     const region = screen.getByLabelText(/^Region/);
     fireEvent.change(region, { target: { value: "eu" } });
     fireEvent.keyDown(region, { key: "Enter" });
@@ -537,6 +538,52 @@ describe("[OARL] oauth-review rules", () => {
     const t = ((key: string) => key) as unknown as Parameters<typeof errorText>[0];
     expect(errorText(t, new ApiError(409, "stale-resource", "x"))).toBe("errors.stale");
     expect(errorText(t, new ApiError(400, "invalid-operation", "The client is under review"))).toBe("The client is under review");
+  });
+
+  it("[OARL5] every invisible character is shown: zero-width, joiners, soft hyphen, separators, fillers, tags, BOM", () => {
+    const cases: Array<[string, string]> = [
+      ["​", "200B"],
+      ["‌", "200C"],
+      ["‍", "200D"],
+      ["⁠", "2060"],
+      ["⁤", "2064"],
+      ["﻿", "FEFF"],
+      ["­", "00AD"],
+      [" ", "2028"],
+      [" ", "2029"],
+      ["᠎", "180E"],
+      ["ᅟ", "115F"],
+      ["ᅠ", "1160"],
+      ["ㅤ", "3164"],
+      ["ﾠ", "FFA0"],
+      ["\u{E0000}", "E0000"],
+      ["\u{E0041}", "E0041"],
+      ["\u{E007F}", "E007F"],
+    ];
+    for (const [ch, code] of cases) expect(visible(`ex${ch}ample.org`), code).toBe(`ex<U+${code}>ample.org`);
+    // Ordinary letters of any script and an emoji stay as they are.
+    expect(visible("Agenda médical 日本 😀 ㄱ")).toBe("Agenda médical 日本 😀 ㄱ");
+  });
+
+  it("[OARL7] a linked URL whose host the text does not show (an international name): the link's host is shown next to it", () => {
+    render(<RowUrl url="https://exämple.org/cb" />);
+    expect(screen.getByText("(the link goes to host xn--exmple-cua.org)")).toBeTruthy();
+    cleanup();
+    render(<RowUrl url="https://Example.org:443/cb" />);
+    expect(screen.queryByText(/the link goes to host/)).toBeNull();
+  });
+
+  it("[OARL6] a failed act: outcome unknown after a server error or a network failure, never 'nothing was changed'", () => {
+    const t = ((key: string, o?: Record<string, unknown>) => (o?.cores != null ? `${key}(${String(o.cores)})` : key)) as unknown as Parameters<typeof errorText>[0];
+    expect(errorText(t, new ApiError(502, null, "Bad gateway"), { write: true })).toBe("errors.outcomeUnknownCore");
+    expect(errorText(t, new ApiError(0, "unreachable", "network"), { write: true })).toBe("errors.outcomeUnknownCore");
+    // A read keeps its texts; the 503 of the conflict check did nothing.
+    expect(errorText(t, new ApiError(0, "unreachable", "network"))).toBe("errors.unreachable");
+    expect(errorText(t, new ApiError(503, "review-conflict-unavailable", "x"), { write: true })).toBe("errors.conflictUnavailable");
+    const unasked = (cores: string[], refused: string[]) => new ApiError(0, "home-core-unasked", "x", { cores, refused });
+    expect(errorText(t, unasked(["core-c"], []), { write: true })).toBe("errors.unasked.act errors.unasked.unreached(core-c) errors.outcomeUnknown");
+    expect(errorText(t, unasked([], ["core-c"]), { write: true })).toBe("errors.unasked.act errors.unasked.refused(core-c) errors.unasked.nothingDone");
+    expect(errorText(t, unasked(["core-c"], []))).toBe("errors.unasked.act errors.unasked.unreached(core-c) errors.unasked.later");
   });
 });
 

@@ -37,13 +37,19 @@ export function LevelBadge(props: { level: string | undefined }) {
  * address (`noreferrer`).
  */
 export function RowUrl(props: { url: string }) {
+  const { t } = useTranslation(NS);
   const href = linkableUrl(props.url);
   const text = <code className="break-all">{visible(props.url)}</code>;
   if (href == null) return text;
+  // The host the link goes to, when the text does not show it (an international name: its punycode form).
+  const host = new URL(href).host;
   return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline">
-      {text}
-    </a>
+    <>
+      <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline">
+        {text}
+      </a>
+      {!props.url.toLowerCase().includes(host) && <span className="ml-2 text-sm text-muted">{t("urlHost", { host })}</span>}
+    </>
   );
 }
 

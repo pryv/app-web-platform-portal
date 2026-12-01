@@ -14,17 +14,22 @@ export const LOCAL_FILTER_MAX_ROWS = 10_000;
 export const REASON_MAX = 500;
 
 /**
- * A text from a client row as a reviewer must see it: control characters and
- * the invisible direction marks and overrides (which reorder what follows
- * them, so `https://evil.example/‮moc.elpmaxe` reads as another host) are
- * shown as `<U+202E>`.
+ * Characters a reviewer cannot see, shown as `<U+XXXX>`: controls (`Cc`),
+ * format characters (`Cf`: direction marks, embeddings, overrides and isolates,
+ * which reorder what follows them so `https://evil.example/‮moc.elpmaxe` reads
+ * as another host; zero-width space and joiners, word joiner and invisible
+ * operators, the byte order mark, the soft hyphen, the Mongolian vowel
+ * separator, the tag characters), the line and paragraph separators, and the
+ * filler letters that draw nothing (Hangul fillers, half-width filler).
  */
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}ᅟᅠㅤﾠ\u{E0000}-\u{E007F}]/u;
+
+/** A text from a client row as a reviewer must see it: each hidden character as `<U+XXXX>`. */
 export function visible(text: string): string {
   let out = "";
   for (const ch of text) {
     const c = ch.codePointAt(0) ?? 0;
-    const hidden = c < 0x20 || (c >= 0x7f && c <= 0x9f) || c === 0x61c || c === 0x200e || c === 0x200f || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069);
-    out += hidden ? `<U+${c.toString(16).toUpperCase().padStart(4, "0")}>` : ch;
+    out += HIDDEN.test(ch) ? `<U+${c.toString(16).toUpperCase().padStart(4, "0")}>` : ch;
   }
   return out;
 }
@@ -170,18 +175,47 @@ export function conflictReason(err: unknown): string | null {
   return typeof reason === "string" ? reason : "";
 }
 
-/** A refused or failed call, as this module tells it. */
-export function errorText(t: TFunction, err: unknown): string {
+/** The core ids of a home-core search's refusal (`data.cores`: not reached; `data.refused`: outside the roles). */
+function searchCores(err: ApiError): { unreached: string[]; refused: string[] } {
+  const data = (err.data ?? {}) as { cores?: unknown; refused?: unknown };
+  const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  return { unreached: ids(data.cores), refused: ids(data.refused) };
+}
+
+/**
+ * A home-core search where no core answered for the account, as sentences:
+ * the cores not reached, the cores outside the roles, then what it means. A
+ * core that was not reached (a server error, a network failure) may have done
+ * an act sent there: for a write (`write`) the outcome is then unknown.
+ */
+export function homeUnaskedText(t: TFunction, err: ApiError, opts: { write?: boolean; subject?: "act" | "submission" } = {}): string {
+  const { unreached, refused } = searchCores(err);
+  const parts = [t(opts.subject === "submission" ? "errors.unasked.submission" : "errors.unasked.act")];
+  if (unreached.length > 0) parts.push(t("errors.unasked.unreached", { cores: unreached.join(", ") }));
+  if (refused.length > 0) parts.push(t("errors.unasked.refused", { cores: refused.join(", ") }));
+  parts.push(t(opts.write === true ? (unreached.length > 0 ? "errors.outcomeUnknown" : "errors.unasked.nothingDone") : "errors.unasked.later"));
+  return parts.join(" ");
+}
+
+/** A server error or a network failure: an act sent may have been done or not. */
+function unknownOutcome(err: ApiError): boolean {
+  return err.id !== "review-conflict-unavailable" && ((err.status === 0 && err.id === "unreachable") || err.status >= 500);
+}
+
+/**
+ * A refused or failed call, as this module tells it. `write`: the call was an
+ * act; a server error or a network failure then leaves its outcome unknown
+ * (never "nothing was changed").
+ */
+export function errorText(t: TFunction, err: unknown, opts: { write?: boolean } = {}): string {
   if (err instanceof ApiError) {
     const conflict = conflictReason(err);
     if (conflict != null) return t(`errors.conflict.${conflict === "" ? "other" : conflict}`, { defaultValue: t("errors.conflict.other") });
     if (err.id === "review-conflict-unavailable") return t("errors.conflictUnavailable");
     if (err.id === HOME_CORE_UNREACHED) return t("errors.homeUnreached");
-    if (err.id === HOME_CORE_UNASKED) {
-      const ids = (err.data as { cores?: unknown } | null)?.cores;
-      return t("errors.homeUnasked", { cores: Array.isArray(ids) ? ids.join(", ") : "" });
-    }
+    if (err.id === HOME_CORE_UNASKED) return homeUnaskedText(t, err, opts);
     if (err.id === "step-up-cancelled") return t("errors.stepUpCancelled");
+    if (opts.write === true && unknownOutcome(err)) return t("errors.outcomeUnknownCore", { message: err.message });
     if (err.status === 404) return t("errors.notFound");
     if (err.status === 409) return t("errors.stale");
     if (err.status === 429) return t("errors.tooMany");

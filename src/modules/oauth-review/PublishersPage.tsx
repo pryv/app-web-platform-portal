@@ -242,7 +242,7 @@ function Decision(props: { userId: string; publisher: Publisher | null; readOnly
           );
           props.onDone({ tone: "success", text: t("decision.done") + (decidedOn.id !== core?.id ? ` ${t("acts.decidedOn", { core: decidedOn.id })}` : "") });
         } catch (err) {
-          props.onDone({ tone: "danger", text: err instanceof ApiError && err.notHere ? t("decision.outOfReach") : errorText(t, err) });
+          props.onDone({ tone: "danger", text: err instanceof ApiError && err.notHere ? t("decision.outOfReach") : errorText(t, err, { write: true }) });
         }
       },
     });
@@ -323,7 +323,7 @@ function PublisherApps(props: { userId: string }) {
             });
             setOutcome(done.changed === false ? { tone: "warning", text: t("acts.unchanged") } : { tone: "success", text: t("publishers.suspended", { name }) });
           } catch (err) {
-            setOutcome({ tone: "danger", text: err instanceof ApiError && err.notHere ? t("acts.outOfReach") : errorText(t, err) });
+            setOutcome({ tone: "danger", text: err instanceof ApiError && err.notHere ? t("acts.outOfReach") : errorText(t, err, { write: true }) });
           }
           apps.reload();
         },

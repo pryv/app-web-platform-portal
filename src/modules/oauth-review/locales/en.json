@@ -1,6 +1,7 @@
 {
   "title": "Apps and publishers",
   "loading": "Loading...",
+  "urlHost": "(the link goes to host {{host}})",
   "yes": "yes",
   "no": "no",
   "nav": {
@@ -94,7 +95,8 @@
   },
   "list": {
     "empty": "No client matches.",
-    "total": "{{count}} clients match."
+    "total_one": "{{count}} client matches.",
+    "total_other": "{{count}} clients match."
   },
   "pager": {
     "label": "Pages",
@@ -224,7 +226,16 @@
     },
     "conflictUnavailable": "The core of the account this is about could not check, right now, whether you may decide about it: nothing was changed. Try again in a moment.",
     "homeUnreached": "None of the cores you reach holds the account this is about: this act is decided on that account's core only. Ask an administrator of that core.",
-    "homeUnasked": "No core answered for this act, and these could not be reached: {{cores}}. The account may be on one of them: nothing was changed, try again later."
+    "unasked": {
+      "act": "No core answered for the account this act is about.",
+      "submission": "No core answered for the account that owns this app.",
+      "unreached": "These cores could not be reached: {{cores}}.",
+      "refused": "Your roles do not reach these cores, which refused it (nothing was done there): {{cores}}.",
+      "nothingDone": "The account may be on one of them: nothing was changed. Ask an administrator of that core, or try again later.",
+      "later": "The account may be on one of them: try again later."
+    },
+    "outcomeUnknown": "The outcome is not known: a core that did not answer may have done it. Reload the page and check before trying again.",
+    "outcomeUnknownCore": "The core did not answer properly ({{message}}): the act may have been done or not. Reload the page and check before trying again."
   },
   "submission": {
     "title": "App submission",
@@ -277,7 +288,6 @@
     "read": {
       "none": "No submission waits for this client, or it lists regions your roles do not cover.",
       "homeUnreached": "None of the cores you reach holds the account that owns this app: its submission is read and approved there only. Ask an administrator of that core.",
-      "homeUnasked": "No core answered for this app, and these could not be reached: {{cores}}. The owner's account may be on one of them: try again later.",
       "gone": "The submitted draft is no longer on the app's stream (deleted, moved or retyped): it cannot be approved. Reject it, or wait for a new submission.",
       "invalid": "The submitted draft no longer passes the registration rules: it cannot be approved. Reject it. ({{message}})"
     },

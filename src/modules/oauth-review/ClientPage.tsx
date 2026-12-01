@@ -80,7 +80,7 @@ function ClientView(props: { id: string }) {
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) setOutcome({ tone: "warning", text: t("acts.stale") });
       else if (err instanceof ApiError && err.notHere) setOutcome({ tone: "danger", text: t("acts.outOfReach") });
-      else setOutcome({ tone: "danger", text: errorText(t, err) });
+      else setOutcome({ tone: "danger", text: errorText(t, err, { write: true }) });
     }
     // Read the client again: after a refusal too (the row may have changed).
     loaded.reload();
