@@ -499,6 +499,7 @@ export class MockPortalApi implements PortalApi {
           cores: this.scenario.cores,
           username: who.username,
           permissions: who.permissions,
+          stepUpFresh: who.stepUpFresh,
           state: this.moduleState.get(id) ?? {},
         };
         // The core's order: permission (the gate), the method's own checks, then the step-up.

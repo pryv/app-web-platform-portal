@@ -44,11 +44,12 @@ export function parseList(body: unknown): ConfigList {
 
 export const keyPath = (key: string) => `admin/platform-config/${encodeURIComponent(key)}`;
 
-/** A core that does not take `ifRev` yet refuses it as an unknown parameter. */
-export function refusesIfRev(err: unknown): boolean {
-  if (!(err instanceof ApiError) || err.status !== 400) return false;
-  const parameters = (err.data as { parameters?: unknown } | null)?.parameters;
-  return Array.isArray(parameters) && parameters.includes("ifRev");
+/**
+ * A value as the page shows it: a key the core marks `sensitive` is never
+ * shown (in the table, the before / after summary, nor the edit form).
+ */
+export function shownValue(entry: Pick<ConfigEntry, "sensitive">, value: unknown, show: (v: unknown) => string, hidden: string): string {
+  return entry.sensitive === true ? hidden : show(value);
 }
 
 export type WriteFailure =

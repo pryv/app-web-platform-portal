@@ -125,12 +125,19 @@ function keyOf(call: MockCall, s: ConfigMockState): [string, MockKeyDef] {
   return [key, def];
 }
 
-/** The refusals a core answers before writing a key. */
+/**
+ * The refusals a core answers before writing a key, in the core's order: the
+ * lock, the key's capability, the pin, the key's step-up (a sensitive or
+ * step-up key needs a recent second factor), then the revision.
+ */
 function checkWrite(call: MockCall, s: ConfigMockState, key: string, def: MockKeyDef, ifRev: unknown): void {
   if (def.locked === true) throw new ApiError(403, "admin-lockdown-key", `"${key}" is managed outside the API on this core.`);
-  if (def.pinnedLocal === true) throw new ApiError(403, "platform-config-pinned", `"${key}" is pinned to this core's files.`);
   if (def.capability !== "config" && !call.permissions.includes(`${def.capability}:write`)) {
     throw new ApiError(403, "forbidden", `Writing "${key}" also needs ${def.capability}:write.`);
+  }
+  if (def.pinnedLocal === true) throw new ApiError(403, "platform-config-pinned", `"${key}" is pinned to this core's files.`);
+  if ((def.sensitive === true || def.stepUp === true) && !call.stepUpFresh) {
+    throw new ApiError(403, "forbidden", "This act needs a recent second factor: renew it with POST /system/admin/session/step-up, then repeat the request.", { stepUp: true });
   }
   if (ifRev != null && ifRev !== s.rev) {
     throw new ApiError(409, "platform-config-rev-changed", "The platform configuration changed since this revision.", { rev: s.rev });

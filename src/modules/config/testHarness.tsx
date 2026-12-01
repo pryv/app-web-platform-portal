@@ -25,6 +25,8 @@ export interface HarnessOptions {
   firstAdmin?: () => unknown;
   /** The page address, with its query (default `/page`). */
   path?: string;
+  /** Whether the administrator's second factor is recent, read at each call (default: always). */
+  stepUpFresh?: () => boolean;
 }
 
 export interface Harness {
@@ -65,6 +67,7 @@ export function renderModulePage(page: ReactNode, opts: HarnessOptions): Harness
         cores: [CORE],
         username: opts.username ?? "owner",
         permissions,
+        stepUpFresh: opts.stepUpFresh?.() ?? true,
         state,
       };
       try {

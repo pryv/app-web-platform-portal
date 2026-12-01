@@ -79,6 +79,7 @@ function renderModule(
         cores: [CORE],
         username: "owner",
         permissions,
+        stepUpFresh: true,
         state: state as unknown as Record<string, unknown>,
       };
       return (await route.handle(call)) as T;

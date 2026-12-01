@@ -33,6 +33,13 @@ export interface MockCall {
   username: string | null;
   /** Admin routes: the caller's permissions on that core. */
   permissions: string[];
+  /**
+   * Admin routes: the caller's second factor is recent enough for a step-up
+   * act. For a route whose method asks for it on some calls only (per key of
+   * the platform configuration): refuse 403 with data `{ stepUp: true }`
+   * when it is false.
+   */
+  stepUpFresh: boolean;
   /** This module's mock state, shared by every call of one mock API (starts as `seed()`). */
   state: Record<string, unknown>;
 }

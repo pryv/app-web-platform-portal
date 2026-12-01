@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button, FormField, Notice, Select, Table, TextArea, TextInput, useConfirm, usePortal, type Column } from "../../contract";
-import { keyPath, parseList, refusesIfRev, writeFailure, type ConfigEntry, type ConfigList, type WriteFailure } from "./api";
+import { keyPath, parseList, shownValue, writeFailure, type ConfigEntry, type ConfigList, type WriteFailure } from "./api";
 import { ALL_SECTIONS, editorFor, fromDraft, sectionOf, showValue, toDraft, type Editor, type SectionId } from "./keys";
 import ShownSection from "./ShownSection";
 
@@ -29,8 +29,6 @@ export default function ConfigPage() {
   const [message, setMessage] = useState<{ tone: "success" | "danger"; text: ReactNode } | null>(null);
   const [busy, setBusy] = useState(false);
   const [dialog, confirm] = useConfirm();
-  // Cleared when the core refuses `ifRev` (a core release without it): writes go without it.
-  const sendRev = useRef(true);
 
   useEffect(() => {
     let live = true;
@@ -79,23 +77,14 @@ export default function ConfigPage() {
   async function write(method: "PUT" | "DELETE", entry: ConfigEntry, value?: unknown) {
     if (list == null) return;
     const rev = list.rev;
-    const send = (withRev: boolean) =>
-      method === "PUT"
-        ? api.admin(keyPath(entry.key), {
-            method: "PUT",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(withRev ? { value, ifRev: rev } : { value }),
-          })
-        : api.admin(keyPath(entry.key) + (withRev ? `?ifRev=${rev}` : ""), { method: "DELETE" });
     setBusy(true);
     setMessage(null);
     try {
-      try {
-        await send(sendRev.current);
-      } catch (err) {
-        if (!sendRev.current || !refusesIfRev(err)) throw err;
-        sendRev.current = false;
-        await send(false);
+      // Always with the revision read: a write never replaces a change made since (409 instead).
+      if (method === "PUT") {
+        await api.admin(keyPath(entry.key), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value, ifRev: rev }) });
+      } else {
+        await api.admin(`${keyPath(entry.key)}?ifRev=${rev}`, { method: "DELETE" });
       }
       setMessage({
         tone: "success",
@@ -160,9 +149,9 @@ export default function ConfigPage() {
       header: t("col.value"),
       render: (e) => (
         <>
-          <span className="break-all">{showValue(e.effective)}</span>
+          <span className="break-all">{shownValue(e, e.effective, showValue, t("state.hidden"))}</span>
           {e.localOverride != null && (
-            <span className="block text-sm text-muted">{t("state.localOverride", { value: showValue(e.localOverride.value) })}</span>
+            <span className="block text-sm text-muted">{t("state.localOverride", { value: shownValue(e, e.localOverride.value, showValue, t("state.hidden")) })}</span>
           )}
         </>
       ),
@@ -199,7 +188,8 @@ export default function ConfigPage() {
               variant="secondary"
               disabled={busy || stale}
               aria-label={t("action.editKey", { key: e.key })}
-              onClick={() => setEditing({ key: e.key, draft: toDraft(editorFor(e.key, e.effective), e.effective), error: null })}
+              // A sensitive key's value is never put in the form: a new one is typed.
+              onClick={() => setEditing({ key: e.key, draft: e.sensitive === true ? "" : toDraft(editorFor(e.key, e.effective), e.effective), error: null })}
             >
               {t("action.edit")}
             </Button>
@@ -326,6 +316,7 @@ function KeyState(props: { entry: ConfigEntry; locked: boolean }) {
   }
   if (e.pinnedLocal === true) lines.push(<span key="pinned">{t("state.pinned")}</span>);
   if (e.notApplied != null) lines.push(<span key="notApplied">{t("state.notApplied", { reason: e.notApplied })}</span>);
+  if (e.sensitive === true) lines.push(<span key="sensitive">{t("state.sensitive")}</span>);
   if (e.stepUp === true) lines.push(<span key="stepUp">{t("state.stepUp")}</span>);
   lines.push(<span key="applies">{t(e.appliesAt === "restart" ? "state.restart" : "state.live")}</span>);
   return (
@@ -341,17 +332,18 @@ function KeyState(props: { entry: ConfigEntry; locked: boolean }) {
 function WriteSummary(props: { entry: ConfigEntry; after: unknown }) {
   const { t } = useTranslation("config");
   const e = props.entry;
+  const hidden = t("state.hidden");
   return (
     <dl className="text-sm">
       <dt className="font-medium">{t("confirm.before")}</dt>
-      <dd className="mb-1 break-all">{showValue(e.effective)}</dd>
+      <dd className="mb-1 break-all">{shownValue(e, e.effective, showValue, hidden)}</dd>
       <dt className="font-medium">{t("confirm.after")}</dt>
       <dd className="mb-1 break-all">
         {props.after === undefined
           ? e.localOverride != null
-            ? showValue(e.localOverride.value)
+            ? shownValue(e, e.localOverride.value, showValue, hidden)
             : t("confirm.filesValue")
-          : showValue(props.after)}
+          : shownValue(e, props.after, showValue, hidden)}
       </dd>
       <dd className="mb-1">{t("confirm.everyCore")}</dd>
       <dd className="mb-1">{t(e.appliesAt === "restart" ? "appliesAt.restart" : "appliesAt.live")}</dd>

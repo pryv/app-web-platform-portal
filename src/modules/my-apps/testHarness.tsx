@@ -79,7 +79,7 @@ export function renderDevPages(opts: DevHarnessOptions): DevHarness {
       if (params == null) continue;
       if (kind === "admin" && route.permission != null && !permissions.includes(route.permission)) throw new ApiError(404, "unknown-resource", "Not found");
       const caller = kind === "account" && opts.publisher?.acting != null ? opts.publisher.username : username;
-      const call: MockCall = { method, path: bare, params, query: new URLSearchParams(query), body, core, cores, username: caller, permissions, state };
+      const call: MockCall = { method, path: bare, params, query: new URLSearchParams(query), body, core, cores, username: caller, permissions, stepUpFresh: true, state };
       route.check?.(call);
       return await route.handle(call);
     }

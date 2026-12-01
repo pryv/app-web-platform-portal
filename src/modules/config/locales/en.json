@@ -60,6 +60,8 @@
     "pinned": "Pinned to this core's files: a store value does not apply here",
     "notApplied": "Not applied on this core: {{reason}}",
     "stepUp": "A change needs a recent second factor",
+    "sensitive": "Sensitive: its value is not shown",
+    "hidden": "(hidden: sensitive)",
     "restart": "Applies after a restart",
     "live": "Applies at once",
     "localOverride": "This core's files say {{value}} (replaced by the platform store)"

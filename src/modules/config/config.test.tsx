@@ -95,7 +95,7 @@ describe("[PBCF] platform configuration editor", () => {
     expect(screen.queryByText(/Another administrator changed/)).toBeNull();
   });
 
-  it("[PBCF4] a core that does not take ifRev yet: the write is sent again without it", async () => {
+  it("[PBCF4] a write is never sent without the revision read: a core refusing ifRev refuses the write, nothing is retried", async () => {
     const put = configMock.admin!.find((r) => r.method === "PUT")!;
     const strict = defineMock({
       ...configMock,
@@ -115,8 +115,42 @@ describe("[PBCF] platform configuration editor", () => {
     const h = renderModulePage(<ConfigPage />, { mock: strict, permissions: ALL });
     await change("service.terms", "https://example.com/terms");
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Change it" }));
+    expect(await screen.findByText(/Unknown parameter\(s\): ifRev/)).toBeTruthy();
+    expect(h.calls.filter((c) => c === "admin PUT admin/platform-config/service.terms")).toHaveLength(1);
+    expect((h.state as unknown as ConfigMockState).rows["service.terms"]).toBeUndefined();
+  });
+
+  it("[PBCF16] a sensitive key: its value is masked in the table, the summary and the form", async () => {
+    const state = configMock.seed?.() as unknown as ConfigMockState;
+    state.keys["service.support"].sensitive = true;
+    state.rows["service.support"] = { value: "https://secret.test/s3cr3t", updatedAt: 1, updatedBy: { kind: "session", userId: "id-owner", coreId: "core-a" } };
+    renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, state: state as unknown as Record<string, unknown> });
+    const row = (await screen.findByText("service.support", { selector: "code" })).closest("tr") as HTMLElement;
+    expect(within(row).getAllByText(/\(hidden: sensitive\)/).length).toBeGreaterThan(0);
+    expect(within(row).getByText("Sensitive: its value is not shown")).toBeTruthy();
+    fireEvent.click(within(row).getByRole("button", { name: "Change service.support" }));
+    const form = await screen.findByRole("form", { name: "Change service.support" });
+    expect((within(form).getByRole("textbox") as HTMLInputElement).value).toBe("");
+    fireEvent.change(within(form).getByRole("textbox"), { target: { value: "https://secret.test/new" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getAllByText("(hidden: sensitive)").length).toBe(2);
+    expect(document.body.textContent).not.toContain("s3cr3t");
+    expect(document.body.textContent).not.toContain("https://secret.test/new");
+  });
+
+  it("[PBCF17] a step-up key without a recent second factor: the core's refusal comes before the revision check", async () => {
+    let fresh = false;
+    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, stepUpFresh: () => fresh });
+    await change("service.eventTypes", "https://example.com/types.json");
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Change it" }));
+    expect(await screen.findByText("This change needs a recent second factor: confirm your sign-in, then try again.")).toBeTruthy();
+    expect((h.state as unknown as ConfigMockState).rows["service.eventTypes"]).toBeUndefined();
+    // A key without step-up is written as before.
+    fresh = false;
+    await change("service.terms", "https://example.com/terms");
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Change it" }));
     expect(await screen.findByText(/service\.terms changed\./)).toBeTruthy();
-    expect(h.calls.filter((c) => c === "admin PUT admin/platform-config/service.terms")).toHaveLength(2);
   });
 
   it("[PBCF5] a key of another capability needs that capability's write permission too", async () => {
@@ -232,5 +266,28 @@ describe("[PBCF] platform configuration editor", () => {
     expect(await screen.findByRole("heading", { name: "Platform configuration" })).toBeTruthy();
     expect(await screen.findByText("Mock Platform")).toBeTruthy();
     expect(api.calls).toContain("admin core-a admin/platform-config");
+  });
+
+  it("[PBCF18] in the shell: a step-up key asks the administrator to confirm the sign-in, then the write goes through", async () => {
+    const api = new MockPortalApi({ mfa: [] });
+    render(
+      <MemoryRouter initialEntries={["/config"]}>
+        <ShellProvider api={api} apiRoot="https://reg.mock.test/" local={DEFAULT_LOCAL_SETTINGS} modules={MODULES}>
+          <App modules={MODULES} />
+        </ShellProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "owner" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByText("Mock Platform");
+    api.expireStepUp();
+    await change("service.eventTypes", "https://example.com/types.json");
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Change it" }));
+    const stepUp = await screen.findByRole("dialog", { name: "Confirm your sign-in" });
+    fireEvent.change(within(stepUp).getByLabelText(/Password/), { target: { value: "any-password" } });
+    fireEvent.click(within(stepUp).getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText(/service\.eventTypes changed\./)).toBeTruthy();
+    expect(api.calls.filter((c) => c === "admin core-a admin/platform-config/service.eventTypes")).toHaveLength(2);
   });
 });
