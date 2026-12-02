@@ -33,6 +33,11 @@
 
 - Effective configuration: the key and value columns share the width (long keys and values wrap anywhere), "From"
   and "Scope" do not wrap.
+- Mail and Platform configuration: a template or a key opens in a dialog over the list (it opened below a long
+  list, out of sight, so "Edit" seemed to do nothing); its confirmation shows over it. `Modal` takes `wide` (an
+  editor: wider, scrolls inside).
+- The page uses the whole window width (`--layout-max: none`; a theme may set a cap). Effective configuration: key
+  names never break inside, the value takes the rest of the width.
 - The navigation menu stays in view while the page scrolls (wide screens) and scrolls on its own when taller than the
   window.
 

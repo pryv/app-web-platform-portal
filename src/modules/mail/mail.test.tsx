@@ -13,6 +13,8 @@ describe("[PBML] mail templates", () => {
     const form = await screen.findByRole("form", { name: "Template welcome-email/en/subject" });
     const text = within(form).getByLabelText(/Template \(Pug\)/) as HTMLTextAreaElement;
     expect(text.value).toBe("| Welcome to the platform, #{USERNAME}");
+    // The form opens below the list: it takes the focus (and is scrolled into view).
+    await waitFor(() => expect(document.activeElement).toBe(text));
     fireEvent.change(text, { target: { value: "| Hello #{USERNAME}" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Store the template welcome-email/en/subject?" })).getByRole("button", { name: "Store it" }));
@@ -27,7 +29,7 @@ describe("[PBML] mail templates", () => {
     fireEvent.change(within(form).getByLabelText("Language", { exact: false }), { target: { value: "fr" } });
     fireEvent.change(within(form).getByLabelText(/Template \(Pug\)/), { target: { value: "- var x = process.env" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Store it" }));
+    fireEvent.click(within((await screen.findAllByRole("dialog")).at(-1) as HTMLElement).getByRole("button", { name: "Store it" }));
     expect(await screen.findByText(/The core refused the template: line 1: code is not allowed/)).toBeTruthy();
   });
 

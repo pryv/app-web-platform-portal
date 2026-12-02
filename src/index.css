@@ -23,7 +23,8 @@
   --color-danger-base: var(--color-pryv-red);
   --color-warning-bg: #fff4d6;
 
-  --layout-max: 72rem;
+  /* The page uses the whole window width (tables of keys, accounts, trails); a theme may set a cap, e.g. 72rem. */
+  --layout-max: none;
   --layout-nav-width: 15rem;
 }
 

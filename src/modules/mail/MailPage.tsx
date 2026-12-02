@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, Button, FormField, Notice, Select, Table, TextArea, TextInput, useConfirm, usePortal, type Column } from "../../contract";
+import { ApiError, Button, FormField, Modal, Notice, Select, Table, TextArea, TextInput, useConfirm, usePortal, type Column } from "../../contract";
 
 /**
  * Mail templates held in the platform store (they replace the core's built-in
@@ -76,6 +76,12 @@ export default function MailPage() {
     };
   }, [api, key, t]);
   const current = result?.key === key ? result : null;
+
+  // The messages sit above a long list: brought into view when one appears.
+  const messageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (message != null) messageRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [message]);
 
   async function open(row: TemplateRow) {
     setMessage(null);
@@ -154,12 +160,11 @@ export default function MailPage() {
 
   return (
     <section>
-      {dialog}
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
       <p className="mb-1 text-muted">{t("intro", { core: coreId ?? "" })}</p>
       <p className="mb-3 text-sm text-muted">{t("propagation")}</p>
       {!readOnly && !mayWrite && <Notice>{t("noWrite")}</Notice>}
-      {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
+      <div ref={messageRef}>{message != null && <Notice tone={message.tone}>{message.text}</Notice>}</div>
       {current == null && <p role="status">{t("loading")}</p>}
       {current?.error != null && <Notice tone="danger">{current.error}</Notice>}
       {current?.rows != null && (
@@ -173,9 +178,15 @@ export default function MailPage() {
           )}
         </div>
       )}
+      {/* The editor opens over the list (a long list would put it out of sight below). */}
+      <Modal
+        wide
+        open={form != null}
+        title={form == null ? "" : t(form.isNew ? "formTitle" : "formEditTitle", { id: `${form.type}/${form.lang}/${form.part}` })}
+        onClose={() => setForm(null)}
+      >
       {form != null && (
-        <form aria-label={t(form.isNew ? "formTitle" : "formEditTitle", { id: `${form.type}/${form.lang}/${form.part}` })} onSubmit={save} className="mb-4 rounded border border-divider bg-card p-4">
-          <h2 className="mb-2 text-lg font-medium">{t(form.isNew ? "formTitle" : "formEditTitle", { id: `${form.type}/${form.lang}/${form.part}` })}</h2>
+        <form aria-label={t(form.isNew ? "formTitle" : "formEditTitle", { id: `${form.type}/${form.lang}/${form.part}` })} onSubmit={save}>
           {form.isNew && (
             <>
               <FormField label={t("field.type")}>
@@ -216,6 +227,9 @@ export default function MailPage() {
           </div>
         </form>
       )}
+      </Modal>
+      {/* After the editor, so its confirmation shows over it. */}
+      {dialog}
       {mayWrite && <SendTest onMessage={setMessage} />}
     </section>
   );

@@ -166,7 +166,8 @@ function CoreKeys(props: { core: CoreRef }) {
           {
             key: "key",
             header: t("col.key"),
-            className: "w-[40%]",
+            // A name never breaks inside: the column is as wide as its longest indented name.
+            className: "whitespace-nowrap",
             render: (r) => {
               const entry = doc.keys[r.path];
               const group = r.count > 0;
@@ -182,7 +183,7 @@ function CoreKeys(props: { core: CoreRef }) {
                       aria-expanded={open}
                       disabled={needle !== ""}
                       title={r.path}
-                      className="font-mono [overflow-wrap:anywhere] hover:text-primary"
+                      className="font-mono hover:text-primary"
                       onClick={() => setExpanded((prev) => (open ? prev.filter((x) => x !== r.path && !x.startsWith(`${r.path}.`)) : [...prev, r.path]))}
                     >
                       <span aria-hidden="true" className="inline-block w-4 text-muted">
@@ -191,12 +192,12 @@ function CoreKeys(props: { core: CoreRef }) {
                       {r.name}
                     </button>
                   ) : (
-                    <code title={r.path} className="ml-4 [overflow-wrap:anywhere]">
+                    <code title={r.path} className="ml-4">
                       {r.name}
                     </code>
                   )}
                   {entry == null && group && <span className="ml-2 text-sm text-muted">{t("tree.count", { count: r.count })}</span>}
-                  {about != null && aboutOpen && <p className="mt-1 ml-4 text-sm text-muted">{about}</p>}
+                  {about != null && aboutOpen && <p className="mt-1 ml-4 max-w-prose text-sm whitespace-normal text-muted">{about}</p>}
                 </div>
               );
             },
@@ -226,7 +227,8 @@ function CoreKeys(props: { core: CoreRef }) {
           {
             key: "value",
             header: t("col.value"),
-            className: "w-[40%]",
+            // The rest of the width.
+            className: "w-full",
             render: (r) => {
               const entry = doc.keys[r.path];
               return entry != null ? <span className="[overflow-wrap:anywhere]">{valueText(entry, t)}</span> : null;

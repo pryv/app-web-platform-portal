@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
-import { Button, FormField, Notice, Select, Table, TextArea, TextInput, useConfirm, usePortal, type Column } from "../../contract";
+import { Button, FormField, Modal, Notice, Select, Table, TextArea, TextInput, useConfirm, usePortal, type Column } from "../../contract";
 import { keyPath, parseList, shownValue, writeFailure, type ConfigEntry, type ConfigList, type WriteFailure } from "./api";
 import { ALL_SECTIONS, editorFor, fromDraft, sectionOf, showValue, toDraft, type Editor, type SectionId } from "./keys";
 import ShownSection from "./ShownSection";
@@ -208,7 +208,6 @@ export default function ConfigPage() {
 
   return (
     <section>
-      {dialog}
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
       <p className="mb-3 text-muted">{t("intro", { core: coreId ?? "" })}</p>
       <nav aria-label={t("sections")} className="mb-4 flex flex-wrap gap-3">
@@ -260,16 +259,16 @@ export default function ConfigPage() {
             </div>
           );
         })}
+      {/* The editor opens over the list (below a long list it would be out of sight). */}
+      <Modal wide open={editing != null && editedEntry != null} title={editing == null ? "" : t("editTitle", { key: editing.key })} onClose={() => setEditing(null)}>
       {editing != null && editedEntry != null && (
         <form
           aria-label={t("editTitle", { key: editing.key })}
-          className="mb-4 rounded border border-divider bg-card p-4"
           onSubmit={(ev) => {
             ev.preventDefault();
             void save(editedEntry);
           }}
         >
-          <h2 className="mb-2 text-lg font-medium">{t("editTitle", { key: editing.key })}</h2>
           <ValueField
             editor={editorFor(editedEntry.key, editedEntry.effective)}
             label={t(`label.${editedEntry.key}`, { defaultValue: editedEntry.key })}
@@ -288,6 +287,9 @@ export default function ConfigPage() {
           </div>
         </form>
       )}
+      </Modal>
+      {/* After the editor, so its confirmation shows over it. */}
+      {dialog}
     </section>
   );
 }

@@ -132,7 +132,7 @@ const OPEN_MODALS: HTMLElement[] = [];
  * it, stays in it (Tab and Shift+Tab cycle through its controls), and goes
  * back to where it was on close.
  */
-export function Modal(props: { open: boolean; title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+export function Modal(props: { open: boolean; title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const titleId = useId();
   const box = useRef<HTMLDivElement>(null);
   const { open, onClose } = props;
@@ -191,7 +191,10 @@ export function Modal(props: { open: boolean; title: ReactNode; onClose: () => v
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div ref={box} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className="w-full max-w-md rounded border border-divider bg-card p-4 text-ink">
+      <div ref={box} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
+        // `wide`: an editor (a template, a value) rather than a question; it scrolls inside when taller than the window.
+        className={`max-h-[90vh] w-full overflow-y-auto rounded border border-divider bg-card p-4 text-ink ${props.wide === true ? "max-w-3xl" : "max-w-md"}`}
+      >
         <h2 id={titleId} className="mb-3 text-lg font-medium">
           {props.title}
         </h2>
