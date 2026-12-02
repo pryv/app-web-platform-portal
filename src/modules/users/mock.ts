@@ -81,7 +81,8 @@ export default defineMock({
           .sort((a, b) => (a.username < b.username ? -1 : 1));
         const users: UserRow[] = all
           .slice(skip, skip + limit)
-          .map(({ username, id, email, language }) => ({ username, id, email, language, core: call.core?.url ?? null }));
+          // A core from 2.0.0-rc.98 adds the account fields the platform shows.
+          .map(({ username, id, email, language }) => ({ username, id, email, language, core: call.core?.url ?? null, storageUsed: { dbDocuments: 12, attachedFiles: 0 } }));
         return { users, total: all.length };
       },
     },

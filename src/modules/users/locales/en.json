@@ -21,7 +21,8 @@
     "email": "Email",
     "language": "Language",
     "id": "Account id",
-    "core": "Core"
+    "core": "Core",
+    "storageUsed": "Storage used"
   },
   "list": {
     "empty": "No account.",

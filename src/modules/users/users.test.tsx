@@ -144,6 +144,9 @@ describe("[USRS] accounts module", () => {
     expect(within(sectionA).getByRole("cell", { name: "id-alice" })).toBeTruthy();
     expect(within(sectionA).getAllByRole("cell", { name: "core-a" }).length).toBe(25);
     expect(within(sectionA).queryByRole("columnheader", { name: "Email" })).toBeNull();
+    // A field beyond the known ones, with parts.
+    fireEvent.click(within(chooser).getByLabelText("Storage used"));
+    expect(within(sectionA).getAllByRole("cell", { name: "dbDocuments: 12, attachedFiles: 0" }).length).toBe(25);
   });
 
   it("[USRS3] a core the roles do not reach says so", async () => {

@@ -87,7 +87,10 @@ export default function UsersPage() {
     const value = (u as unknown as Record<string, unknown>)[key];
     if (key === "core" && typeof value === "string") return coreAt(cores, value)?.id ?? value;
     if (value == null) return "";
-    return typeof value === "object" ? JSON.stringify(value) : String(value);
+    if (typeof value !== "object") return String(value);
+    // A field with parts (`storageUsed`: `dbDocuments`, `attachedFiles`): `part: value`, one after the other.
+    if (!Array.isArray(value)) return Object.entries(value as Record<string, unknown>).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join(", ");
+    return JSON.stringify(value);
   }
 
   return (
