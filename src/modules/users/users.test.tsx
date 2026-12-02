@@ -109,6 +109,43 @@ describe("[USRS] accounts module", () => {
     expect(await within(section("core-a")).findByText("0 matching accounts on this core.")).toBeTruthy();
   });
 
+  it("[USRS21] cores can be left out; with one core left, its accounts are listed all at once", async () => {
+    const api = renderShell("/users");
+    await signIn();
+    await screen.findByText("1 to 50 of 58 on this core.");
+    expect(screen.queryByRole("button", { name: "List all" })).toBeNull();
+    fireEvent.click(within(screen.getByRole("group", { name: "Cores" })).getByLabelText("core-b"));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "core-b" })).toBeNull());
+    api.calls.length = 0;
+    fireEvent.click(screen.getByRole("button", { name: "List all" }));
+    expect(await screen.findByText("All 58 matching accounts on this core.")).toBeTruthy();
+    expect(within(section("core-a")).getByRole("link", { name: "member-55" })).toBeTruthy();
+    expect(api.calls.filter((c) => c.includes("admin/users?"))).toEqual(["admin core-a admin/users?limit=1000&skip=0"]);
+    expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
+    fireEvent.click(within(screen.getByRole("group", { name: "Cores" })).getByLabelText("core-a"));
+    expect(await screen.findByText("Select at least one core.")).toBeTruthy();
+  });
+
+  it("[USRS22] the page size is chosen; columns are added and removed among the fields the core sends", async () => {
+    const api = renderShell("/users");
+    await signIn();
+    await screen.findByText("1 to 50 of 58 on this core.");
+    fireEvent.change(screen.getByLabelText("Per page"), { target: { value: "25" } });
+    expect(await screen.findByText("1 to 25 of 58 on this core.")).toBeTruthy();
+    expect(api.calls).toContain("admin core-a admin/users?limit=25&skip=0");
+    const sectionA = section("core-a");
+    expect(within(sectionA).queryByRole("columnheader", { name: "Account id" })).toBeNull();
+    const chooser = screen.getByRole("group", { name: "Columns" });
+    expect((within(chooser).getByLabelText("Username") as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(within(chooser).getByLabelText("Account id"));
+    fireEvent.click(within(chooser).getByLabelText("Core"));
+    fireEvent.click(within(chooser).getByLabelText("Email"));
+    expect(within(sectionA).getByRole("columnheader", { name: "Account id" })).toBeTruthy();
+    expect(within(sectionA).getByRole("cell", { name: "id-alice" })).toBeTruthy();
+    expect(within(sectionA).getAllByRole("cell", { name: "core-a" }).length).toBe(25);
+    expect(within(sectionA).queryByRole("columnheader", { name: "Email" })).toBeNull();
+  });
+
   it("[USRS3] a core the roles do not reach says so", async () => {
     renderShell("/users", { permissions: { support: { "core-a": ["cores:read", "users:read"], "core-b": [] } } });
     await signIn("support");

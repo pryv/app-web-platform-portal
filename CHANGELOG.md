@@ -15,6 +15,11 @@
   Sign out button stays). Keyboard: Enter, Space or ArrowDown open it on its first item, the arrows, Home and End
   move, Escape closes it and gives the focus back, Tab or a press outside closes it. Without an account app the
   username stays as before.
+- Accounts: the search bar picks the cores to search (all by default; a core left out is not called), the page size
+  (25 to 1000, the core's maximum) and, when a single core is selected, "List all" lists every matching account of
+  that core (pages of 1000 until its total). A "Columns" chooser adds or removes columns among the fields the cores'
+  lists carry (username, email, language, account id, core, and any other field a core sends); the username column
+  stays. Fan-out modules can narrow `useFanOut` to some cores with its new optional third argument (core ids).
 
 ### Changed
 

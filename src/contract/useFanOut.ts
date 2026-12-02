@@ -21,9 +21,16 @@ export type FanOutResult<T> =
 /**
  * `const { results, reload } = useFanOut((core) => api.adminOn(core, "admin/erasures"), [filter])`.
  * `load` runs once per listed core whenever the cores or `deps` change.
+ * `only` (core ids) narrows the fan-out to those cores: the others are
+ * neither called nor in `results`.
  */
-export function useFanOut<T>(load: (core: CoreRef) => Promise<T>, deps: readonly unknown[] = []): { results: FanOutResult<T>[]; reload: () => void } {
-  const { cores } = usePortal();
+export function useFanOut<T>(
+  load: (core: CoreRef) => Promise<T>,
+  deps: readonly unknown[] = [],
+  only?: readonly string[],
+): { results: FanOutResult<T>[]; reload: () => void } {
+  const { cores: listed } = usePortal();
+  const cores = only == null ? listed : listed.filter((c) => only.includes(c.id));
   const loadRef = useRef(load);
   useEffect(() => {
     loadRef.current = load;

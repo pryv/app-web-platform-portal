@@ -7,15 +7,25 @@
   "search": {
     "label": "Username starts with",
     "hint": "Empty: every account.",
-    "submit": "Search"
+    "submit": "Search",
+    "pageSize": "Per page",
+    "listAll": "List all",
+    "cores": "Cores",
+    "noCore": "Select at least one core."
+  },
+  "columns": {
+    "title": "Columns"
   },
   "col": {
     "username": "Username",
     "email": "Email",
-    "language": "Language"
+    "language": "Language",
+    "id": "Account id",
+    "core": "Core"
   },
   "list": {
     "empty": "No account.",
+    "all": "All {{total}} matching accounts on this core.",
     "count": "{{total}} matching accounts on this core.",
     "range": "{{from}} to {{to}} of {{total}} on this core.",
     "previous": "Previous page",
