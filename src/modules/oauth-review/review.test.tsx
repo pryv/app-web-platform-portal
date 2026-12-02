@@ -100,6 +100,20 @@ describe("[OARC] review acts decided on the owner's home core", () => {
     expect(h.s.clients["dev-sleep-tracker"].validation).toBeUndefined();
   });
 
+  it("[OARC4c] a team member of the owner's account: refused with the reason, nothing changed", async () => {
+    const h = open("/oauth-review/client#id=dev-sleep-tracker", { change: (s) => (s.members = { "id-dev-alice": ["id-owner"] }) });
+    await approve();
+    expect(await screen.findByText("Refused: your account is a team member of this account. Another reviewer decides; nothing was changed.")).toBeTruthy();
+    expect(h.s.clients["dev-sleep-tracker"].validation).toBeUndefined();
+  });
+
+  it("[OARC4d] membership-unverified", async () => {
+    const h = open("/oauth-review/client#id=dev-sleep-tracker", { change: (s) => (s.membershipUnverified = ["id-dev-alice"]) });
+    await approve();
+    expect(await screen.findByText(/a team member of this account could not be told apart from your account/)).toBeTruthy();
+    expect(h.s.clients["dev-sleep-tracker"].validation).toBeUndefined();
+  });
+
   it("[OARC5] the home core cannot check now (503): a retryable error, never a pass; the search stops there", async () => {
     // core-c fails the first time (not reached), then answers 421 like any core that does not hold the account.
     let failOnce = true;

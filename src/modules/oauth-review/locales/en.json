@@ -222,6 +222,8 @@
       "own-account": "Refused: this is your own account's. Another reviewer decides; nothing was changed.",
       "delegate-of-owner": "Refused: your account acts for this account as its delegate. Another reviewer decides; nothing was changed.",
       "delegation-unverified": "Refused: a delegate of this account could not be told apart from your account on the core that checked. Another reviewer decides; nothing was changed.",
+      "member-of-owner": "Refused: your account is a team member of this account. Another reviewer decides; nothing was changed.",
+      "membership-unverified": "Refused: a team member of this account could not be told apart from your account on the core that checked. Another reviewer decides; nothing was changed.",
       "other": "Refused as a conflict of interest: another reviewer decides; nothing was changed."
     },
     "conflictUnavailable": "The core of the account this is about could not check, right now, whether you may decide about it: nothing was changed. Try again in a moment.",
