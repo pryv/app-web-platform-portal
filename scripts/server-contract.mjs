@@ -229,15 +229,27 @@ export function parseServerSources(raw) {
   const common = Object.entries(sources.areas).find(([p]) => p.endsWith("/common.ts"))?.[1] ?? "";
   const accepts = acceptLists(common);
   const byList = { MAIN_ROUTES: routeEntries(/const MAIN_ROUTES[\s\S]*?\]\s*as SystemRouteEntry\[\]\)/.exec(sources.table)?.[0] ?? "", accepts) };
+  // An area file may export several lists; a list may be made of others (`...OTHER_ROUTES`).
+  const spreads = {};
   for (const text of Object.values(sources.areas)) {
-    const name = /export const ([A-Z_]+_ROUTES)\b/.exec(text)?.[1];
-    if (name != null) byList[name] = routeEntries(text, accepts);
+    const marks = [...text.matchAll(/export const ([A-Z_]+_ROUTES)\b/g)];
+    marks.forEach((m, i) => {
+      const body = text.slice(m.index, i + 1 < marks.length ? marks[i + 1].index : text.length);
+      const entries = routeEntries(body, accepts);
+      const parts = [...body.matchAll(/\.\.\.([A-Z_]+_ROUTES)\b/g)].map((x) => x[1]);
+      if (entries.length > 0 && parts.length > 0) throw new Error(`route list ${m[1]}: both entries and other lists`);
+      if (parts.length > 0) spreads[m[1]] = parts;
+      else byList[m[1]] = entries;
+    });
   }
-  const routes = [];
-  for (const name of joinedLists(sources.table)) {
+  const resolve = (name, seen = []) => {
+    if (seen.includes(name)) throw new Error(`route list ${name}: made of itself`);
+    if (spreads[name] != null) return spreads[name].flatMap((n) => resolve(n, [...seen, name]));
     if (byList[name] == null) throw new Error(`route list ${name} not found`);
-    routes.push(...byList[name]);
-  }
+    return byList[name];
+  };
+  const routes = [];
+  for (const name of joinedLists(sources.table)) routes.push(...resolve(name));
   for (const [path, text] of Object.entries(sources.methods)) {
     if (STEP_UP.test(text) && methodStepUps({ [path]: text }).length === 0) {
       throw new Error(`${path}: refuses with { stepUp: true } but no method of it was found asking for it`);

@@ -371,7 +371,7 @@ every core), a call of the shell that is not a route of the core, a mock admin r
 permission differs from the core's table (mock routes the core does not serve yet say `planned: true`, and a
 permission they need that the snapshot lacks is listed as planned in the test), and a mock route whose step-up
 differs from its method's. A core offers some capabilities only with a configuration (`certs`, `dns`,
-`mail`, `audit`, `delegation`).
+`mail`, `audit`, `delegation`, `managedStorage`).
 
 The portal refuses to start on a core whose portal settings `contract` it does not know (`SUPPORTED_CONTRACTS`
 in `src/shell/api/types.ts`).

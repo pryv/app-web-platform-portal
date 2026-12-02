@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Server snapshot taken from open-pryv.io 2.0.0-rc.97 (`57b61fe5`): the managed storage routes
+  (`/system/admin/managed-storage/...`, accounts and retained data), the `managedStorage:read`, `managedStorage:write`
+  and `managedStorage:delete` permissions (write and delete ask for a recent second factor) and the `managedStorage`
+  capability, offered only when the core's managed storage is active. No route the portal calls changed. No module
+  uses them yet.
+- `scripts/server-snapshot.mjs` reads every route list an area file exports, and a list made of other lists
+  (`...OTHER_ROUTES`), as the core's managed storage file does.
+
 ## 0.4.0 - 2026-12-01
 
 Publishing for a group account as its delegate, and the administration follow-ups of 0.3.0: an account erasure

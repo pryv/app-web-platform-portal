@@ -159,6 +159,28 @@ describe("[SRV] the server's administration contract", () => {
     expect(parseServerSources({ ...base, methods: { "m/c.ts": "// errors.forbidden(M, { stepUp: true })\nexport default 1;\n" } }).methodStepUp).toEqual([]);
   });
 
+  it("[SRV1d] an area file may export several lists, and a list may be made of others", () => {
+    const base = { table: TABLE, areas: { "x/systemRoutes/common.ts": COMMON }, permissions: PERMISSIONS, capabilities: CAPABILITIES, roles: ROLES, lockdown: LOCKDOWN };
+    const area = `export const ROLE_GET_ROUTES: readonly SystemRouteEntry[] = Object.freeze([
+  { method: 'GET', path: '/system/admin/roles', methodId: 'system.roles.list', rule: { auth: 'admin', permission: 'users:read' } }
+] as SystemRouteEntry[]);
+export const ROLE_SET_ROUTES: readonly SystemRouteEntry[] = Object.freeze([
+  { method: 'PUT', path: '/system/admin/roles/:userId', methodId: 'system.roles.set', rule: { auth: 'admin', permission: 'roles:grant' } }
+] as SystemRouteEntry[]);
+/** Every route of the area. */
+export const ROLE_ROUTES: readonly SystemRouteEntry[] = Object.freeze([
+  ...ROLE_GET_ROUTES,
+  ...ROLE_SET_ROUTES
+]);`;
+    const c = parseServerSources({ ...base, areas: { ...base.areas, "x/systemRoutes/roles.ts": area } });
+    expect(c.routes.slice(4).map((r) => `${r.method} ${r.path} ${r.permission}`)).toEqual([
+      "GET /system/admin/roles users:read",
+      "PUT /system/admin/roles/:userId roles:grant",
+    ]);
+    // A part that is not found stops the snapshot.
+    expect(() => parseServerSources({ ...base, areas: { ...base.areas, "x/systemRoutes/roles.ts": area.replace("...ROLE_SET_ROUTES", "...ROLE_PUT_ROUTES") } })).toThrow(/ROLE_PUT_ROUTES not found/);
+  });
+
   it("[SRV1b] the method parser finds the methods that refuse with { stepUp: true }, inline or through a helper of their file", () => {
     const ops = `export default async function (systemAPI) {
   function stepUpMissing (subject) {

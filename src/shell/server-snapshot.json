@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "pryv/open-pryv.io",
-    "commit": "55c0b22033a7844d98dbbe4cb541c9e270ec3542"
+    "commit": "57b61fe586da73f56d1c26a778d77586aac91330"
   },
   "routes": [
     {
@@ -775,6 +775,78 @@
       "permission": "users:erase",
       "breakGlass": false,
       "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/managed-storage/accounts/:username",
+      "methodId": "system.managedStorage.getAccount",
+      "auth": "admin",
+      "permission": "managedStorage:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/managed-storage/accounts/:username/root",
+      "methodId": "system.managedStorage.createRoot",
+      "auth": "admin",
+      "permission": "managedStorage:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/system/admin/managed-storage/accounts/:username/root",
+      "methodId": "system.managedStorage.deleteRoot",
+      "auth": "admin",
+      "permission": "managedStorage:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/managed-storage/retained",
+      "methodId": "system.managedStorage.listRetained",
+      "auth": "admin",
+      "permission": "managedStorage:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/managed-storage/retained/lookup",
+      "methodId": "system.managedStorage.lookupRetained",
+      "auth": "admin",
+      "permission": "managedStorage:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/managed-storage/retained/:userId/streams",
+      "methodId": "system.managedStorage.getRetainedStreams",
+      "auth": "admin",
+      "permission": "managedStorage:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/managed-storage/retained/:userId/events",
+      "methodId": "system.managedStorage.getRetainedEvents",
+      "auth": "admin",
+      "permission": "managedStorage:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/system/admin/managed-storage/retained/:userId",
+      "methodId": "system.managedStorage.deleteRetained",
+      "auth": "admin",
+      "permission": "managedStorage:delete",
+      "breakGlass": false,
+      "accepts": null
     }
   ],
   "permissions": [
@@ -817,12 +889,17 @@
     "oauthClients:review",
     "publishers:read",
     "publishers:review",
-    "bootstrap:issue"
+    "bootstrap:issue",
+    "managedStorage:read",
+    "managedStorage:write",
+    "managedStorage:delete"
   ],
   "stepUpPermissions": [
     "roles:grant",
     "claimCodes:mint",
-    "users:delete"
+    "users:delete",
+    "managedStorage:write",
+    "managedStorage:delete"
   ],
   "platformOnlyWrites": [
     "roles:grant",
@@ -941,6 +1018,10 @@
     {
       "name": "bootstrap",
       "conditional": false
+    },
+    {
+      "name": "managedStorage",
+      "conditional": true
     }
   ],
   "neverLockedCapabilities": [
@@ -997,7 +1078,10 @@
       "oauthClients:review",
       "publishers:read",
       "publishers:review",
-      "bootstrap:issue"
+      "bootstrap:issue",
+      "managedStorage:read",
+      "managedStorage:write",
+      "managedStorage:delete"
     ],
     "operator": [
       "setup:read",
