@@ -47,6 +47,11 @@
 - The navigation menu stays in view while the page scrolls (wide screens) and scrolls on its own when taller than the
   window.
 
+- Server snapshot taken from open-pryv.io 2.0.0-rc.98 (`3647be2d`): the DNS zone routes (`GET
+  /system/admin/dns/zone` and `POST /system/admin/dns/refresh`, permission `dns:read`) and the `dns:zone`
+  permission (the owner's only, a platform-wide write), which the DNS page uses; their mock routes are no longer
+  marked planned, and the mock owner holds `dns:zone`. The effective configuration's key descriptions are taken
+  from the same commit.
 - Server snapshot taken from open-pryv.io 2.0.0-rc.97 (`57b61fe5`): the managed storage routes
   (`/system/admin/managed-storage/...`, accounts and retained data), the `managedStorage:read`, `managedStorage:write`
   and `managedStorage:delete` permissions (write and delete ask for a recent second factor) and the `managedStorage`

@@ -377,7 +377,6 @@ export default defineMock({
       method: "GET",
       path: "admin/dns/zone",
       permission: "dns:read",
-      planned: true,
       handle: (call) => {
         const s = stateOf(call);
         return zoneOf(call, s, call.core?.id ?? "", false);
@@ -387,7 +386,6 @@ export default defineMock({
       method: "POST",
       path: "admin/dns/refresh",
       permission: "dns:read",
-      planned: true,
       handle: (call) => {
         const s = stateOf(call);
         const id = call.core?.id ?? "";

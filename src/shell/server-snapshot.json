@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "pryv/open-pryv.io",
-    "commit": "57b61fe586da73f56d1c26a778d77586aac91330"
+    "commit": "3647be2d4ca8c46255b668108348f50971e55981"
   },
   "routes": [
     {
@@ -768,6 +768,24 @@
       "accepts": null
     },
     {
+      "method": "GET",
+      "path": "/system/admin/dns/zone",
+      "methodId": "system.dnsZone.get",
+      "auth": "admin",
+      "permission": "dns:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/dns/refresh",
+      "methodId": "system.dnsZone.refresh",
+      "auth": "admin",
+      "permission": "dns:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
       "method": "POST",
       "path": "/system/admin/users/erase",
       "methodId": "system.users.erase",
@@ -871,6 +889,7 @@
     "certs:write",
     "dns:read",
     "dns:write",
+    "dns:zone",
     "mail:read",
     "mail:write",
     "observability:read",
@@ -907,6 +926,7 @@
     "setup:write",
     "config:write",
     "dns:write",
+    "dns:zone",
     "mail:write",
     "observability:write",
     "invitations:write",
@@ -921,7 +941,8 @@
     "setup:write",
     "delegation:write",
     "bootstrap:issue",
-    "users:erase"
+    "users:erase",
+    "dns:zone"
   ],
   "regionScopedPermissions": [
     "oauthClients:read",
@@ -1060,6 +1081,7 @@
       "certs:write",
       "dns:read",
       "dns:write",
+      "dns:zone",
       "mail:read",
       "mail:write",
       "observability:read",
