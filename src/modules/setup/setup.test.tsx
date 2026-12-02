@@ -78,7 +78,29 @@ describe("[PBST] setup steps", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Make alice the first administrator" }));
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Make it the owner" }));
-    expect(await screen.findByText(/enable it on this account, sign out, sign in again/)).toBeTruthy();
+    expect(await screen.findByText(/This sign-in of the account did not use one/)).toBeTruthy();
+    const box = screen.getByTestId("second-factor-setup");
+    expect(within(box).getByText("Set up a second factor for this account in your account settings.")).toBeTruthy();
+    expect(within(box).getByText(/sign out \(at the top of the page\), sign in again with it, then repeat this step/)).toBeTruthy();
+    expect(within(box).queryByRole("link")).toBeNull();
+  });
+
+  it("[PBST4b] first administrator refused for the second factor: a link to the account app's second-factor page, new tab", async () => {
+    renderModulePage(<FirstAdminStep />, {
+      mock: setupMock(),
+      setup: fakeSetupSession(),
+      username: "alice",
+      accountAppUrl: "https://account.mock.test/",
+      firstAdmin: () => {
+        throw new ApiError(403, "forbidden", "second factor", { mfaRequired: true });
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Make alice the first administrator" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Make it the owner" }));
+    const link = await screen.findByRole("link", { name: "Set up a second factor" });
+    expect(link.getAttribute("href")).toBe("https://account.mock.test/account/security?username=alice");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
   });
 
   it("[PBST5] finish: refused without an owner (link to the step), then ready and the checklist", async () => {

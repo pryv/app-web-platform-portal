@@ -31,7 +31,6 @@
     "noRole": "The account {{username}} holds no administrator role on this platform.",
     "noRoleHint": "If you were given an administrator code, enter it while signed in with the account that should receive the role.",
     "enterCode": "Enter an administrator code",
-    "adminMfaRequired": "Administrators sign in with their second factor on this platform. Set up a second factor for {{username}}, sign out, then sign in again with it.",
     "adminHasDelegate": "The account {{username}} has a delegate (or a pending delegation request): an account with a delegate is not used for administration, whatever its roles.",
     "adminHasDelegateHint": "To administer with it, detach its delegates (or cancel the request) from a sign-in of the account itself, then sign out and sign in here again. An account holding an administrator role cannot ask for a delegate.",
     "hasDelegateEnded": "Your administrator session ended: this account now has a delegate (or a pending delegation request), so its session could not be renewed. Detach its delegates from a sign-in of the account, then sign in again.",
@@ -92,8 +91,20 @@
     "continue": "Continue to the administration",
     "unknown": "This code is unknown, expired or already used.",
     "tooMany": "Too many attempts for this account: try again later.",
-    "mfaRequired": "Administrators sign in with their second factor on this platform: sign out, then sign in again with it.",
     "hasDelegate": "This account has a delegate (or a pending delegation request): an account with a delegate holds no administrator role. The code was not used: detach the account's delegates (or cancel the request) from a sign-in of the account, then enter the code again."
+  },
+  "secondFactor": {
+    "required": "Administrators sign in with a second factor on this platform. This sign-in of {{username}} did not use one.",
+    "codeKept": "The code was not used: it stays valid until it expires.",
+    "setUp": "Set up a second factor",
+    "newTab": "Opens your account settings in a new tab.",
+    "setUpElsewhere": "Set up a second factor for {{username}} in your account settings.",
+    "then": "When it is set up, sign out and sign in again: you will be asked for its code."
+  },
+  "accountMenu": {
+    "label": "Account menu of {{username}}",
+    "openAccount": "Open account management",
+    "newTab": "(new tab)"
   },
   "myRoles": {
     "title": "My roles",

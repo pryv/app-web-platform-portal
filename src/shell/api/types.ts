@@ -122,6 +122,12 @@ export type LoginResult =
 /** Every call the shell makes. One implementation talks HTTP, the other is an in-memory mock. */
 export interface PortalApi {
   setupStatus(): Promise<SetupStatus>;
+  /**
+   * The platform's account app (service info `account`), accepted only as an
+   * absolute https URL, with a trailing slash; null when the platform names
+   * none or the service info cannot be read. Never throws.
+   */
+  accountAppUrl(): Promise<string | null>;
   /** The platform's portal settings; `defaultPortalSettings()` when the core does not serve them (404). */
   portalSettings(): Promise<CorePortalSettings>;
   /** Pryv sign-in on the account's home core (`POST <apiEndpoint>auth/login`). */

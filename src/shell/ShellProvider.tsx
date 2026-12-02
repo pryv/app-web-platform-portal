@@ -150,6 +150,23 @@ export function ShellProvider(props: {
     };
   }, [api]);
 
+  // The account app, read once the platform answered; a failure leaves it unknown and blocks nothing.
+  const [accountAppUrl, setAccountAppUrl] = useState<string | null>(null);
+  const booted = boot.status === "ready";
+  useEffect(() => {
+    if (!booted) return;
+    let live = true;
+    api
+      .accountAppUrl()
+      .then((url) => {
+        if (live) setAccountAppUrl(url);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [api, booted]);
+
   useEffect(() => saveSession(session), [session]);
 
   // Acting for a publisher account (developer space). The token is held here
@@ -841,6 +858,7 @@ export function ShellProvider(props: {
     context,
     contextError,
     debug,
+    accountAppUrl,
     signIn,
     verifyMfa,
     openAdmin,

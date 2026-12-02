@@ -20,6 +20,8 @@ export interface HarnessOptions {
   context?: Partial<PortalContext>;
   readOnly?: boolean;
   username?: string | null;
+  /** The platform's account app (default: none). */
+  accountAppUrl?: string | null;
   setup?: SetupSessionState | null;
   /** Answer of `api.setupFirstAdmin()`. */
   firstAdmin?: () => unknown;
@@ -116,6 +118,7 @@ export function renderModulePage(page: ReactNode, opts: HarnessOptions): Harness
     readOnly: opts.readOnly ?? false,
     setup: opts.setup ?? null,
     developer: null,
+    accountAppUrl: opts.accountAppUrl ?? null,
     api,
   };
   const path = opts.path ?? "/page";

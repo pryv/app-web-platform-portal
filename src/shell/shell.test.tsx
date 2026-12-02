@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { defineModule, usePortal, type PortalModule } from "../contract";
 import { MODULES } from "../modules";
 import App from "./App";
-import { MOCK_MFA_CODE, MockPortalApi, type MockScenario } from "./api/mock";
+import { MOCK_ACCOUNT_APP_URL, MOCK_MFA_CODE, MockPortalApi, type MockScenario } from "./api/mock";
 import { DEFAULT_LOCAL_SETTINGS } from "./localSettings";
 import { ACTIVITY_STORAGE_KEY, SESSION_STORAGE_KEY } from "./session";
 import { ShellProvider } from "./ShellProvider";
@@ -201,7 +201,7 @@ describe("[SHELL] portal shell against the mock API", () => {
   it("[SHELL17] admin MFA required and the sign-in had none: said so, not 'no role'", async () => {
     renderShell({ path: "/", scenario: { mfa: [], adminMfaRequired: true } });
     await signIn("owner");
-    expect(await screen.findByText(/Administrators sign in with their second factor/)).toBeTruthy();
+    expect(await screen.findByText(/Administrators sign in with a second factor on this platform\. This sign-in of owner did not use one/)).toBeTruthy();
     expect(screen.queryByText(/holds no administrator role/)).toBeNull();
   });
 
@@ -218,9 +218,9 @@ describe("[SHELL] portal shell against the mock API", () => {
     await signIn("developer");
     fireEvent.change(await screen.findByLabelText(/Administrator code/), { target: { value: "MOCK-CODE" } });
     fireEvent.click(screen.getByRole("button", { name: "Redeem the code" }));
-    const refusal = /Administrators sign in with their second factor on this platform: sign out/;
+    const refusal = /Administrators sign in with a second factor on this platform/;
     expect(await screen.findByText(refusal)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    fireEvent.click(within(screen.getByTestId("second-factor-setup")).getByRole("button", { name: "Sign out" }));
     api.scenario.mfa.push("developer");
     await signIn("developer");
     fireEvent.change(await screen.findByLabelText("Code"), { target: { value: MOCK_MFA_CODE } });
@@ -307,5 +307,115 @@ describe("[SHELL] portal shell against the mock API", () => {
     } finally {
       console.error = original;
     }
+  });
+});
+
+describe("[SHMF] a sign-in without the second factor administrators need: set one up in the account app", () => {
+  const SECURITY = `${MOCK_ACCOUNT_APP_URL}account/security?username=owner`;
+
+  it("[SHMF1] the admin entry links the account app's second-factor page, in a new tab", async () => {
+    renderShell({ path: "/", scenario: { mfa: [], adminMfaRequired: true } });
+    await signIn("owner");
+    const box = await screen.findByTestId("second-factor-setup");
+    const link = within(box).getByRole("link", { name: "Set up a second factor" });
+    expect(link.getAttribute("href")).toBe(SECURITY);
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(within(box).getByText(/When it is set up, sign out and sign in again: you will be asked for its code/)).toBeTruthy();
+  });
+
+  it("[SHMF2] no account app named by the platform: the text says where, no link", async () => {
+    renderShell({ path: "/", scenario: { mfa: [], adminMfaRequired: true, accountAppUrl: null } });
+    await signIn("owner");
+    const box = await screen.findByTestId("second-factor-setup");
+    expect(within(box).getByText("Set up a second factor for owner in your account settings.")).toBeTruthy();
+    expect(within(box).queryByRole("link")).toBeNull();
+  });
+
+  it("[SHMF3] Sign out from there ends both sessions and shows the sign-in form", async () => {
+    const api = renderShell({ path: "/", scenario: { mfa: [], adminMfaRequired: true } });
+    await signIn("owner");
+    fireEvent.click(within(await screen.findByTestId("second-factor-setup")).getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByLabelText("Username")).toBeTruthy();
+    expect(api.calls).toContain("logout");
+    expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
+  });
+
+  it("[SHMF4] the claim refusal offers it too, and says the code was not used", async () => {
+    const api = renderShell({ path: "/claim", scenario: { mfa: [], adminMfaRequired: true } });
+    await signIn("developer");
+    fireEvent.change(await screen.findByLabelText(/Administrator code/), { target: { value: "MOCK-CODE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Redeem the code" }));
+    const box = await screen.findByTestId("second-factor-setup");
+    expect(within(box).getByText("The code was not used: it stays valid until it expires.")).toBeTruthy();
+    expect(within(box).getByRole("link", { name: "Set up a second factor" }).getAttribute("href")).toBe(
+      `${MOCK_ACCOUNT_APP_URL}account/security?username=developer`,
+    );
+    expect(api.scenario.claimCodes["MOCK-CODE"]).toBeTruthy();
+  });
+});
+
+describe("[SHAM] the username in the header opens the account menu", () => {
+  async function openMenu(username: string) {
+    const button = await screen.findByRole("button", { name: `Account menu of ${username}` });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    return { button, menu: await screen.findByRole("menu", { name: `Account menu of ${username}` }) };
+  }
+
+  it("[SHAM1] account management in a new tab, My roles with an admin session, Sign out; focus on the first item", async () => {
+    renderShell({ path: "/", scenario: { mfa: [] } });
+    await signIn("owner");
+    await screen.findByRole("navigation", { name: "Administration" });
+    const { menu } = await openMenu("owner");
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(["My roles", "Open account management (new tab)", "Sign out"]);
+    expect(document.activeElement).toBe(items[0]);
+    const link = within(menu).getByRole("menuitem", { name: /Open account management/ });
+    expect(link.getAttribute("href")).toBe(`${MOCK_ACCOUNT_APP_URL}account/?username=owner`);
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  it("[SHAM2] arrows move, Escape closes and gives the focus back to the button", async () => {
+    renderShell({ path: "/developer/x-example", scenario: { mfa: [] } });
+    await signIn("developer");
+    const { button, menu } = await openMenu("developer");
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(["Open account management (new tab)", "Sign out"]);
+    fireEvent.keyDown(items[0], { key: "ArrowDown" });
+    expect(document.activeElement).toBe(items[1]);
+    fireEvent.keyDown(items[1], { key: "ArrowDown" });
+    expect(document.activeElement).toBe(items[0]);
+    fireEvent.keyDown(items[0], { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("[SHAM3] a press outside closes it", async () => {
+    renderShell({ path: "/developer/x-example", scenario: { mfa: [] } });
+    await signIn("developer");
+    await openMenu("developer");
+    fireEvent.pointerDown(document.body);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+
+  it("[SHAM4] Sign out from the menu ends the session", async () => {
+    const api = renderShell({ path: "/developer/x-example", scenario: { mfa: [] } });
+    await signIn("developer");
+    const { menu } = await openMenu("developer");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Sign out" }));
+    expect(await screen.findByLabelText("Username")).toBeTruthy();
+    expect(api.calls).toContain("logout");
+  });
+
+  it("[SHAM5] no account app named by the platform: the username stays plain, no menu", async () => {
+    renderShell({ path: "/developer/x-example", scenario: { mfa: [], accountAppUrl: null } });
+    await signIn("developer");
+    expect((await screen.findByTestId("signed-in-as")).tagName).toBe("SPAN");
+    expect(screen.queryByRole("button", { name: /Account menu/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
   });
 });

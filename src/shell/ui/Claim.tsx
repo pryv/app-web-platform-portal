@@ -5,6 +5,7 @@ import { ApiError, Button, FormField, Notice, TextInput } from "../../contract";
 import type { RoleGrantView } from "../api/types";
 import { useShell } from "../shellContext";
 import { Card, Loading, NotAvailable } from "./parts";
+import SecondFactorSetup from "./SecondFactorSetup";
 import SignIn from "./SignIn";
 
 /**
@@ -18,7 +19,8 @@ export default function ClaimPage() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   // A refusal belongs to the sign-in it was answered for: signing in again (with the second factor) clears it.
-  const [refusal, setRefusal] = useState<{ token: string; text: string } | null>(null);
+  // `mfa`: refused for want of a second factor (the code was not used): the page offers to set one up.
+  const [refusal, setRefusal] = useState<{ token: string; text: string; mfa: boolean } | null>(null);
   const [granted, setGranted] = useState<RoleGrantView[] | null>(null);
 
   if (shell.boot.status !== "ready") return <Loading />;
@@ -26,7 +28,7 @@ export default function ClaimPage() {
   if (shell.boot.setup === "pending") return <NotAvailable reason="setup" />;
   const account = shell.session.status === "account" || shell.session.status === "admin" ? shell.session.account : null;
   if (account == null) return <SignIn space="admin" />;
-  const error = refusal != null && refusal.token === account.token ? refusal.text : null;
+  const current = refusal != null && refusal.token === account.token ? refusal : null;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -37,7 +39,7 @@ export default function ClaimPage() {
       setGranted(await shell.claim(code));
       setCode("");
     } catch (err) {
-      setRefusal({ token, text: claimError(err, t) });
+      setRefusal({ token, text: claimError(err, t), mfa: err instanceof ApiError && err.mfaRequired });
     } finally {
       setBusy(false);
     }
@@ -60,7 +62,13 @@ export default function ClaimPage() {
       ) : (
         <form onSubmit={submit}>
           <p className="mb-3 text-muted">{t("claim.intro", { username: account.username })}</p>
-          {error != null && <Notice tone="danger">{error}</Notice>}
+          {current?.mfa === true ? (
+            <div className="mb-3">
+              <SecondFactorSetup username={account.username} codeKept />
+            </div>
+          ) : (
+            current != null && <Notice tone="danger">{current.text}</Notice>
+          )}
           <FormField label={t("claim.code")} hint={t("claim.codeHint")}>
             <TextInput value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" required />
           </FormField>
@@ -75,7 +83,6 @@ export default function ClaimPage() {
 
 function claimError(err: unknown, t: (key: string) => string): string {
   if (err instanceof ApiError) {
-    if (err.mfaRequired) return t("claim.mfaRequired");
     if (err.accountHasDelegate) return t("claim.hasDelegate");
     if (err.status === 404) return t("claim.unknown");
     if (err.status === 429) return t("claim.tooMany");

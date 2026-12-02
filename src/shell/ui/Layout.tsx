@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { NavLink, Outlet } from "react-router-dom";
 import { brand, Logo } from "../../brand";
-import type { SpaceId } from "../../contract";
+import { accountAppPage, type SpaceId } from "../../contract";
 import { useShell } from "../shellContext";
 import { useNav, useSpace } from "./hooks";
 import StepUpDialog from "./StepUp";
@@ -68,7 +68,9 @@ export default function Layout() {
           {account && space === "developer" && <PublisherSwitcher />}
           {account && (
             <>
-              {space === "admin" && shell.session.status === "admin" ? (
+              {shell.accountAppUrl != null ? (
+                <AccountMenu username={account.username} accountAppUrl={shell.accountAppUrl} myRoles={space === "admin" && shell.session.status === "admin"} />
+              ) : space === "admin" && shell.session.status === "admin" ? (
                 <NavLink to="/my-roles" className="text-sm text-muted hover:text-ink" data-testid="signed-in-as" title={t("myRoles.title")}>
                   {account.username}
                 </NavLink>
@@ -138,6 +140,123 @@ export default function Layout() {
         </main>
       </div>
       <StepUpDialog />
+    </div>
+  );
+}
+
+const MENU_ITEM = "block w-full px-3 py-1.5 text-left text-sm text-ink hover:bg-body focus:bg-body focus:outline-none";
+
+/**
+ * The signed-in username, as a menu: "My roles" (admin session), the account
+ * app's account pages (new tab), and Sign out (also kept as the header
+ * button). Keyboard: Enter, Space or ArrowDown open it on its first item;
+ * ArrowUp, ArrowDown, Home and End move; Escape closes it and focuses the
+ * button again; Tab or a press outside closes it.
+ */
+function AccountMenu(props: { username: string; accountAppUrl: string; myRoles: boolean }) {
+  const { t } = useTranslation();
+  const shell = useShell();
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  const label = t("accountMenu.label", { username: props.username });
+
+  const items = () => [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+
+  useEffect(() => {
+    if (!open) return;
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    const onPointer = (e: PointerEvent) => {
+      if (rootRef.current != null && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    return () => document.removeEventListener("pointerdown", onPointer);
+  }, [open]);
+
+  const close = (refocus: boolean) => {
+    setOpen(false);
+    if (refocus) buttonRef.current?.focus();
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!open) {
+      if (e.key === "ArrowDown" && e.target === buttonRef.current) {
+        e.preventDefault();
+        setOpen(true);
+      }
+      return;
+    }
+    const list = items();
+    const at = list.indexOf(document.activeElement as HTMLElement);
+    const move = (i: number) => {
+      e.preventDefault();
+      list[(i + list.length) % list.length]?.focus();
+    };
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close(true);
+    } else if (e.key === "ArrowDown") move(at + 1);
+    else if (e.key === "ArrowUp") move(at < 0 ? -1 : at - 1);
+    else if (e.key === "Home") move(0);
+    else if (e.key === "End") move(-1);
+    else if (e.key === "Tab") setOpen(false);
+  };
+
+  return (
+    <div ref={rootRef} className="relative" onKeyDown={onKeyDown}>
+      <button
+        ref={buttonRef}
+        type="button"
+        data-testid="signed-in-as"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen((o) => !o)}
+        className="rounded px-2 py-1 text-sm text-muted hover:text-ink"
+      >
+        {props.username} <span aria-hidden="true">▾</span>
+      </button>
+      {open && (
+        <div
+          ref={menuRef}
+          id={menuId}
+          role="menu"
+          aria-label={label}
+          className="absolute right-0 z-20 mt-1 min-w-56 rounded border border-divider bg-card py-1 shadow"
+        >
+          {props.myRoles && (
+            <NavLink to="/my-roles" role="menuitem" tabIndex={-1} className={MENU_ITEM} onClick={() => close(false)}>
+              {t("myRoles.title")}
+            </NavLink>
+          )}
+          <a
+            href={accountAppPage(props.accountAppUrl, "", props.username)}
+            target="_blank"
+            rel="noopener noreferrer"
+            role="menuitem"
+            tabIndex={-1}
+            className={MENU_ITEM}
+            onClick={() => close(false)}
+          >
+            {t("accountMenu.openAccount")} <span className="text-muted">{t("accountMenu.newTab")}</span>
+          </a>
+          <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            className={MENU_ITEM}
+            onClick={() => {
+              setOpen(false);
+              shell.signOut();
+            }}
+          >
+            {t("common.signOut")}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

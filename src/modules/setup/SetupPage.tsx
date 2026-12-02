@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
-import { ApiError, Button, Notice, useConfirm, usePortal } from "../../contract";
+import { accountAppPage, ApiError, Button, Notice, useConfirm, usePortal } from "../../contract";
 
 /**
  * The three setup steps, run with the setup session the shell holds (opened
@@ -133,12 +133,14 @@ interface RoleAnswer {
 
 export function FirstAdminStep() {
   const { t } = useTranslation("setup");
-  const { api, username } = usePortal();
+  const { api, username, accountAppUrl } = usePortal();
   const refusal = useRefusal();
   const [dialog, confirm] = useConfirm();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Array<{ role: string; scope: string }> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Refused for want of a second factor: the step offers to set one up in the account app.
+  const [mfa, setMfa] = useState(false);
 
   async function make() {
     const ok = await confirm({
@@ -149,11 +151,13 @@ export function FirstAdminStep() {
     if (!ok) return;
     setBusy(true);
     setError(null);
+    setMfa(false);
     try {
       const body = await api.setupFirstAdmin<RoleAnswer>();
       setDone(body?.role?.grants ?? [{ role: "owner", scope: "platform" }]);
     } catch (err) {
       setError(refusal(err));
+      setMfa(err instanceof ApiError && err.mfaRequired);
     } finally {
       setBusy(false);
     }
@@ -164,7 +168,31 @@ export function FirstAdminStep() {
       {dialog}
       <p className="mb-2">{t("firstAdmin.intro", { username })}</p>
       <p className="mb-3 text-sm text-muted">{t("firstAdmin.hint")}</p>
-      {error != null && <Notice tone="danger">{error}</Notice>}
+      {error != null && (
+        <Notice tone="danger">
+          <p>{error}</p>
+          {mfa && (
+            <div data-testid="second-factor-setup" className="mt-2 space-y-2">
+              {accountAppUrl != null ? (
+                <p>
+                  <a
+                    href={accountAppPage(accountAppUrl, "security", username)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-block rounded bg-primary px-3 py-1.5 text-white"
+                  >
+                    {t("error.mfaSetUp")}
+                  </a>{" "}
+                  <span className="text-sm">{t("error.mfaNewTab")}</span>
+                </p>
+              ) : (
+                <p>{t("error.mfaSetUpElsewhere")}</p>
+              )}
+              <p>{t("error.mfaThen")}</p>
+            </div>
+          )}
+        </Notice>
+      )}
       {done != null ? (
         <Notice tone="success">
           <p className="mb-1">{t("firstAdmin.done", { username })}</p>

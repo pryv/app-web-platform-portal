@@ -76,6 +76,8 @@ export interface MockScenario {
    * administrator step (400 `invalid-operation`, `data.id: account-has-delegate`).
    */
   withDelegate: string[];
+  /** The platform's account app (service info `account`), or null when it names none. */
+  accountAppUrl: string | null;
 }
 
 export interface MockDelegation {
@@ -130,8 +132,12 @@ export function defaultScenario(): MockScenario {
     // `developer` is a delegate of the group account `acme`: the developer space can act for it.
     delegations: { developer: [{ relId: MOCK_DELEGATION_REL_ID, username: "acme", hostSlug: "mock-test", status: "active" }] },
     withDelegate: ["acme"],
+    accountAppUrl: MOCK_ACCOUNT_APP_URL,
   };
 }
+
+/** The default scenario's account app. */
+export const MOCK_ACCOUNT_APP_URL = "https://account.mock.test/";
 
 /** The relationship of the default scenario's delegation (`developer` acts for `acme`). */
 export const MOCK_DELEGATION_REL_ID = "rel-developer-acme";
@@ -211,6 +217,11 @@ export class MockPortalApi implements PortalApi {
       codeExpiresAt: null,
       mfaRequired: this.scenario.adminMfaRequired,
     };
+  }
+
+  /** Not recorded in `calls`: read once at boot, unauthenticated, like the service info it comes from. */
+  async accountAppUrl(): Promise<string | null> {
+    return this.scenario.accountAppUrl;
   }
 
   async portalSettings(): Promise<CorePortalSettings> {

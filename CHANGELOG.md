@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- When administrators must sign in with a second factor and the sign-in used none, the admin entry, the claim page
+  (which now says the code was not used and stays valid until it expires) and the setup step "First administrator"
+  link the account app's second-factor page (`<account>account/security?username=<name>`, new tab), then say to sign
+  out and sign in again, with a Sign out button on the shell pages. The account app is the service info's `account`
+  URL, accepted only as an absolute https URL; without one the page says to use the account settings, with no link.
+  Modules get it as `usePortal().accountAppUrl` (optional) and build its pages with `accountAppPage()`.
+- The signed-in username in the header opens an account menu when the platform names an account app: "My roles"
+  (with an admin session), "Open account management" (`<account>account/`, new tab) and "Sign out" (the header's
+  Sign out button stays). Keyboard: Enter, Space or ArrowDown open it on its first item, the arrows, Home and End
+  move, Escape closes it and gives the focus back, Tab or a press outside closes it. Without an account app the
+  username stays as before.
+
 ### Changed
 
 - Server snapshot taken from open-pryv.io 2.0.0-rc.97 (`57b61fe5`): the managed storage routes

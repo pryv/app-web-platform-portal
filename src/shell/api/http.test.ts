@@ -88,6 +88,17 @@ describe("[HTTP] portal API over HTTP", () => {
     await expect(new HttpPortalApi(ROOT, failing.impl).portalSettings()).rejects.toMatchObject({ status: 500 });
   });
 
+  it("[HTTP1c] the account app: the service info's `account`, https only, normalised; null otherwise, never a throw", async () => {
+    const info = (account: unknown) => fakeFetch({ [`GET ${ROOT}service/info`]: { body: { api: "https://{username}.pryv.example.com/", account } } });
+    expect(await new HttpPortalApi(ROOT, info("https://account.pryv.example.com").impl).accountAppUrl()).toBe("https://account.pryv.example.com/");
+    expect(await new HttpPortalApi(ROOT, info("https://example.github.io/app/?x=1#y").impl).accountAppUrl()).toBe("https://example.github.io/app/");
+    for (const bad of [undefined, "", 42, "http://account.pryv.example.com/", "javascript:alert(1)", "/account/", "https://u:p@account.pryv.example.com/"]) {
+      expect(await new HttpPortalApi(ROOT, info(bad).impl).accountAppUrl()).toBeNull();
+    }
+    // The service info cannot be read: null, no throw.
+    expect(await new HttpPortalApi(ROOT, fakeFetch({}).impl).accountAppUrl()).toBeNull();
+  });
+
   it("[HTTP2] sign-in on the account's endpoint, then the second factor", async () => {
     const { impl, calls } = fakeFetch({
       ...SERVICE_INFO,

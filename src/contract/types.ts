@@ -222,6 +222,12 @@ export interface PortalModuleContext {
   developer: DeveloperPolicy | null;
   /** Developer space: the account `api.account()` calls go to. Absent or null elsewhere. */
   publisher?: PublisherContext | null;
+  /**
+   * The platform's account app (service info `account`, an https URL with a
+   * trailing slash), where an account sets up its second factor; null or
+   * absent when the platform names none. Pages of it: `accountAppPage()`.
+   */
+  accountAppUrl?: string | null;
   api: ModuleApi;
 }
 

@@ -39,7 +39,7 @@ type FetchImpl = typeof fetch;
  * never a path of the site the portal is served from.
  */
 export class HttpPortalApi implements PortalApi {
-  private serviceInfo: Promise<{ api: string }> | null = null;
+  private serviceInfo: Promise<ServiceInfo> | null = null;
   private readonly apiRoot: string;
   private readonly fetchImpl: FetchImpl;
 
@@ -50,6 +50,14 @@ export class HttpPortalApi implements PortalApi {
 
   async setupStatus(): Promise<SetupStatus> {
     return parseSetupStatus(await this.json<unknown>(this.apiRoot + "system/setup/status"));
+  }
+
+  async accountAppUrl(): Promise<string | null> {
+    try {
+      return accountAppBase((await this.loadServiceInfo()).account);
+    } catch {
+      return null;
+    }
   }
 
   async portalSettings(): Promise<CorePortalSettings> {
@@ -254,12 +262,12 @@ export class HttpPortalApi implements PortalApi {
     return parseAdminSession(body, homeCoreUrl);
   }
 
-  private loadServiceInfo(): Promise<{ api: string }> {
+  private loadServiceInfo(): Promise<ServiceInfo> {
     if (this.serviceInfo == null) {
       // A core without DNS (dnsLess) serves the service info at `reg/service/info`
       // only: there `service/info` names an account called "service" (404).
-      this.serviceInfo = this.json<{ api: string }>(this.apiRoot + "service/info").catch((err: unknown) => {
-        if (err instanceof ApiError && err.status === 404) return this.json<{ api: string }>(this.apiRoot + "reg/service/info");
+      this.serviceInfo = this.json<ServiceInfo>(this.apiRoot + "service/info").catch((err: unknown) => {
+        if (err instanceof ApiError && err.status === 404) return this.json<ServiceInfo>(this.apiRoot + "reg/service/info");
         throw err;
       });
       this.serviceInfo.catch(() => {
@@ -311,6 +319,25 @@ export class HttpPortalApi implements PortalApi {
     }
     return body as T;
   }
+}
+
+/** The service info fields read: `api` (the account endpoint pattern) and `account` (the account app). */
+interface ServiceInfo {
+  api: string;
+  account?: unknown;
+}
+
+/** The account app's URL, an absolute https URL without user-info, query or fragment, with a trailing slash; else null. */
+export function accountAppBase(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw === "") return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return null;
+  return withSlash(url.origin + url.pathname);
 }
 
 function adminAuth(session: AdminSession): Record<string, string> {

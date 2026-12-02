@@ -6,6 +6,7 @@ import { ApiError, type SpaceId } from "../../contract";
 import { ADMIN_HAS_DELEGATE, ADMIN_MFA_REQUIRED } from "../session";
 import { useShell } from "../shellContext";
 import { Card } from "./parts";
+import SecondFactorSetup from "./SecondFactorSetup";
 
 const input = "mt-1 block w-full rounded border border-divider bg-body px-2 py-1";
 const button = "rounded bg-primary px-3 py-1.5 text-white disabled:opacity-60";
@@ -171,9 +172,7 @@ export function AdminEntry() {
   if (adminRefused && error === ADMIN_MFA_REQUIRED) {
     return (
       <Card title={t("spaces.admin")}>
-        <p role="alert" className="text-danger">
-          {t("signIn.adminMfaRequired", { username: account.username })}
-        </p>
+        <SecondFactorSetup username={account.username} />
       </Card>
     );
   }
