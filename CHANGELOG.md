@@ -36,6 +36,9 @@
 - Mail and Platform configuration: a template or a key opens in a dialog over the list (it opened below a long
   list, out of sight, so "Edit" seemed to do nothing); its confirmation shows over it. `Modal` takes `wide` (an
   editor: wider, scrolls inside).
+- DNS records: the record form opens in a dialog; each type is a row with a "Type" list of the types the core serves
+  for runtime records (A, AAAA, CNAME, TXT) and its values field after it (hint and example adapted to the type);
+  "Add a type" adds another (each type once per name), "Remove" takes one off.
 - The page uses the whole window width (`--layout-max: none`; a theme may set a cap). Effective configuration: key
   names never break inside, the value takes the rest of the width.
 - The navigation menu stays in view while the page scrolls (wide screens) and scrolls on its own when taller than the

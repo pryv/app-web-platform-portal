@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, FormField, Notice, Table, TextArea, TextInput, useConfirm, usePortal, type Column } from "../../contract";
+import { Button, FormField, Modal, Notice, Select, Table, TextArea, TextInput, useConfirm, usePortal, type Column } from "../../contract";
 import {
   deleteRecord,
   emptyForm,
@@ -14,6 +14,7 @@ import {
   valuesOf,
   type DnsRecord,
   type FormValues,
+  type RecordType,
 } from "./api";
 
 /**
@@ -169,7 +170,6 @@ export default function DnsPage() {
 
   return (
     <section>
-      {dialog}
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
       <p className="mb-1 text-muted">{t("intro", { core: core?.id ?? "" })}</p>
       <p className="mb-1 text-sm text-muted">{t("propagation")}</p>
@@ -190,52 +190,110 @@ export default function DnsPage() {
           )}
         </div>
       )}
-      {mayWrite && form != null && (
-        <RecordForm
-          key={`${form.isNew}:${form.values.subdomain}`}
-          initial={form.values}
-          isNew={form.isNew}
-          busy={busy}
-          onSubmit={(record) => save(record, form.isNew)}
-          onClose={() => setForm(null)}
-        />
-      )}
+      {/* The form opens over the list, like the other editors. */}
+      <Modal
+        wide
+        open={mayWrite && form != null}
+        title={form == null ? "" : form.isNew ? t("form.newTitle") : t("form.editTitle", { name: form.values.subdomain })}
+        onClose={() => setForm(null)}
+      >
+        {mayWrite && form != null && (
+          <RecordForm
+            key={`${form.isNew}:${form.values.subdomain}`}
+            initial={form.values}
+            isNew={form.isNew}
+            busy={busy}
+            onSubmit={(record) => save(record, form.isNew)}
+            onClose={() => setForm(null)}
+          />
+        )}
+      </Modal>
+      {/* After the form, so its confirmation shows over it. */}
+      {dialog}
     </section>
   );
 }
 
+/** How each record type's values are typed: the hint, the field's height, and the problems that are its own. */
+const TYPE_FIELD: Record<RecordType, { hint: string; rows: number; problems: string[]; placeholder: string }> = {
+  a: { hint: "form.listHint", rows: 2, problems: ["form.aInvalid"], placeholder: "192.0.2.10" },
+  aaaa: { hint: "form.listHint", rows: 2, problems: ["form.aaaaInvalid"], placeholder: "2001:db8::10" },
+  cname: { hint: "form.cnameHint", rows: 1, problems: ["form.cnameInvalid", "form.cnameOne"], placeholder: "host.example.com" },
+  txt: { hint: "form.txtHint", rows: 2, problems: [], placeholder: "v=spf1 -all" },
+};
+
+/**
+ * One name, its records as rows of a type (a list of the types the core
+ * serves) and its values; another type is added with "Add a type" (each type
+ * once per name).
+ */
 function RecordForm(props: { initial: FormValues; isNew: boolean; busy: boolean; onSubmit: (r: DnsRecord) => void; onClose: () => void }) {
   const { t } = useTranslation("dns");
-  const [values, setValues] = useState<FormValues>(props.initial);
+  const [subdomain, setSubdomain] = useState(props.initial.subdomain);
+  const [entries, setEntries] = useState<Array<{ type: RecordType; text: string }>>(() => {
+    const present = RECORD_TYPES.filter((type) => props.initial[type].trim() !== "").map((type) => ({ type, text: props.initial[type] }));
+    return present.length > 0 ? present : [{ type: "a", text: "" }];
+  });
   const [problem, setProblem] = useState<string | null>(null);
-  const set = (patch: Partial<FormValues>) => setValues({ ...values, ...patch });
   const title = props.isNew ? t("form.newTitle") : t("form.editTitle", { name: props.initial.subdomain });
+  const unused = RECORD_TYPES.filter((type) => !entries.some((e) => e.type === type));
+  const update = (i: number, patch: Partial<{ type: RecordType; text: string }>) => setEntries(entries.map((e, j) => (j === i ? { ...e, ...patch } : e)));
 
   function submit(ev: FormEvent) {
     ev.preventDefault();
+    const values: FormValues = { ...emptyForm(), subdomain };
+    for (const e of entries) values[e.type] = e.text;
     const { record, problem: p } = recordOf(values);
     setProblem(p);
     if (record != null) props.onSubmit(record);
   }
 
   return (
-    <form aria-label={title} onSubmit={submit} className="mb-4 rounded border border-divider bg-card p-4">
-      <h2 className="mb-2 text-lg font-medium">{title}</h2>
+    <form aria-label={title} onSubmit={submit}>
       <FormField label={t("form.name")} hint={t("form.nameHint")} error={problem === "form.nameInvalid" || problem === "form.nameAcme" ? t(problem) : null}>
-        <TextInput value={values.subdomain} readOnly={!props.isNew} onChange={(e) => set({ subdomain: e.target.value })} autoComplete="off" spellCheck={false} />
+        <TextInput value={subdomain} readOnly={!props.isNew} onChange={(e) => setSubdomain(e.target.value)} autoComplete="off" spellCheck={false} />
       </FormField>
-      <FormField label={t("type.a")} hint={t("form.listHint")} error={problem === "form.aInvalid" ? t(problem) : null}>
-        <TextArea rows={2} value={values.a} onChange={(e) => set({ a: e.target.value })} className="font-mono" spellCheck={false} />
-      </FormField>
-      <FormField label={t("type.aaaa")} hint={t("form.listHint")} error={problem === "form.aaaaInvalid" ? t(problem) : null}>
-        <TextArea rows={2} value={values.aaaa} onChange={(e) => set({ aaaa: e.target.value })} className="font-mono" spellCheck={false} />
-      </FormField>
-      <FormField label={t("type.cname")} hint={t("form.cnameHint")} error={problem === "form.cnameInvalid" || problem === "form.cnameOne" ? t(problem) : null}>
-        <TextArea rows={1} value={values.cname} onChange={(e) => set({ cname: e.target.value })} className="font-mono" spellCheck={false} />
-      </FormField>
-      <FormField label={t("type.txt")} hint={t("form.txtHint")}>
-        <TextArea rows={2} value={values.txt} onChange={(e) => set({ txt: e.target.value })} className="font-mono" spellCheck={false} />
-      </FormField>
+      {entries.map((entry, i) => {
+        const field = TYPE_FIELD[entry.type];
+        return (
+          <fieldset key={i} className="mb-3 rounded border border-divider p-3">
+            <legend className="sr-only">{t("form.entry", { n: i + 1 })}</legend>
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="w-40">
+                <FormField label={t("form.type")}>
+                  <Select value={entry.type} onChange={(e) => update(i, { type: e.target.value as RecordType })}>
+                    {RECORD_TYPES.filter((type) => type === entry.type || unused.includes(type)).map((type) => (
+                      <option key={type} value={type}>
+                        {t(`type.${type}`)}
+                      </option>
+                    ))}
+                  </Select>
+                </FormField>
+              </div>
+              {entries.length > 1 && (
+                <Button variant="secondary" className="mb-3" onClick={() => setEntries(entries.filter((_, j) => j !== i))} aria-label={t("form.removeType", { type: t(`type.${entry.type}`) })}>
+                  {t("form.remove")}
+                </Button>
+              )}
+            </div>
+            <FormField label={t("form.values", { type: t(`type.${entry.type}`) })} hint={t(field.hint)} error={problem != null && field.problems.includes(problem) ? t(problem) : null}>
+              <TextArea
+                rows={field.rows}
+                value={entry.text}
+                placeholder={field.placeholder}
+                onChange={(e) => update(i, { text: e.target.value })}
+                className="font-mono"
+                spellCheck={false}
+              />
+            </FormField>
+          </fieldset>
+        );
+      })}
+      {unused.length > 0 && (
+        <Button variant="secondary" className="mb-3" onClick={() => setEntries([...entries, { type: unused[0], text: "" }])}>
+          {t("form.addType")}
+        </Button>
+      )}
       {problem === "form.empty" && (
         <p role="alert" className="mb-2 text-sm text-danger">
           {t(problem)}

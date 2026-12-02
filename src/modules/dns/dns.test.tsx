@@ -21,7 +21,37 @@ async function openNew() {
   return screen.findByRole("form", { name: "New record" });
 }
 
+
+/** Types `value` as the values of record type `type`, adding that type to the form first when it has none. */
+function fill(form: HTMLElement, type: "a" | "aaaa" | "cname" | "txt", value: string) {
+  const label = { a: /^A \(IPv4\)/, aaaa: /^AAAA \(IPv6\)/, cname: /^CNAME/, txt: /^TXT/ }[type];
+  let field = within(form).queryByLabelText(label);
+  if (field == null) {
+    fireEvent.click(within(form).getByRole("button", { name: "Add a type" }));
+    fireEvent.change(within(form).getAllByLabelText("Type").at(-1) as HTMLElement, { target: { value: type } });
+    field = within(form).getByLabelText(label);
+  }
+  fireEvent.change(field, { target: { value } });
+}
+
 describe("[PCDN] DNS records", () => {
+  it("[PCDN0] a new record: its type from a list of the types the core serves, the value field after it; each type once", async () => {
+    renderModulePage(<DnsPage />, { mock: dnsMock, permissions: ALL });
+    const form = await openNew();
+    const options = (select: HTMLElement) => within(select).getAllByRole("option").map((o) => o.textContent);
+    const first = within(form).getByLabelText("Type");
+    expect(options(first)).toEqual(["A (IPv4)", "AAAA (IPv6)", "CNAME", "TXT"]);
+    expect(within(form).getByText("One address per line.")).toBeTruthy();
+    fireEvent.change(first, { target: { value: "cname" } });
+    expect((within(form).getByLabelText(/^CNAME/) as HTMLTextAreaElement).placeholder).toBe("host.example.com");
+    expect(within(form).getByText("One host name.")).toBeTruthy();
+    fireEvent.click(within(form).getByRole("button", { name: "Add a type" }));
+    const second = within(form).getAllByLabelText("Type")[1];
+    expect(options(second)).toEqual(["A (IPv4)", "AAAA (IPv6)", "TXT"]);
+    fireEvent.click(within(form).getByRole("button", { name: "Remove the CNAME values" }));
+    expect(within(form).getAllByLabelText("Type")).toHaveLength(1);
+  });
+
   it("[PCDN1] lists the records; a new one is confirmed with its values, then stored", async () => {
     const h = renderModulePage(<DnsPage />, { mock: dnsMock, permissions: ALL });
     const table = await screen.findByRole("table");
@@ -29,8 +59,8 @@ describe("[PCDN] DNS records", () => {
     expect(within(table).getByText("10.0.0.10, 10.0.0.11")).toBeTruthy();
     const form = await openNew();
     fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: "Docs" } });
-    fireEvent.change(within(form).getByLabelText(/^A \(IPv4\)/), { target: { value: "192.0.2.1\n192.0.2.2" } });
-    fireEvent.change(within(form).getByLabelText(/^TXT/), { target: { value: "v=spf1 -all" } });
+    fill(form, "a", "192.0.2.1\n192.0.2.2");
+    fill(form, "txt", "v=spf1 -all");
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     const dialog = await screen.findByRole("dialog", { name: "Add the record docs?" });
     expect(within(dialog).getByText("192.0.2.1, 192.0.2.2")).toBeTruthy();
@@ -43,7 +73,7 @@ describe("[PCDN] DNS records", () => {
     const h = renderModulePage(<DnsPage />, { mock: dnsMock, permissions: ALL });
     const form = await openNew();
     fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: "alice" } });
-    fireEvent.change(within(form).getByLabelText(/^CNAME/), { target: { value: "elsewhere.example.net" } });
+    fill(form, "cname", "elsewhere.example.net");
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Add the record alice?" })).getByRole("button", { name: "Add" }));
     expect(await screen.findByText(/An account holds the name alice: a record answers before account names/)).toBeTruthy();
@@ -55,8 +85,8 @@ describe("[PCDN] DNS records", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit status" }));
     const form = await screen.findByRole("form", { name: "Record status" });
     expect((within(form).getByLabelText(/^Name/) as HTMLInputElement).readOnly).toBe(true);
-    fireEvent.change(within(form).getByLabelText(/^CNAME/), { target: { value: "" } });
-    fireEvent.change(within(form).getByLabelText(/^TXT/), { target: { value: "status-page" } });
+    fill(form, "cname", "");
+    fill(form, "txt", "status-page");
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     const dialog = await screen.findByRole("dialog", { name: "Replace the record status?" });
     expect(within(dialog).getByText(/Every core serves it/)).toBeTruthy();
@@ -76,10 +106,10 @@ describe("[PCDN] DNS records", () => {
     expect(document.body.textContent).not.toMatch(/a certificate for that platform name can be issued/);
     const form = await openNew();
     fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: "_ACME-challenge.docs" } });
-    fireEvent.change(within(form).getByLabelText(/^TXT/), { target: { value: "x" } });
+    fill(form, "txt", "x");
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     expect(await within(form).findByText(/An ACME challenge record is written by the platform's certificate renewal/)).toBeTruthy();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1); // the form only: no confirmation
     expect(h.calls.filter((c) => c.startsWith("admin POST"))).toEqual([]);
     // A label that only starts with it is a plain name, as on the core.
     expect(recordOf({ subdomain: "www._acme-challenge", a: "", aaaa: "", cname: "", txt: "x" }).problem).toBeNull();
@@ -97,7 +127,7 @@ describe("[PCDN] DNS records", () => {
     for (const name of ["reg", "core-a"]) {
       const form = await openNew();
       fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: name } });
-      fireEvent.change(within(form).getByLabelText(/^A \(IPv4\)/), { target: { value: "192.0.2.9" } });
+      fill(form, "a", "192.0.2.9");
       fireEvent.click(within(form).getByRole("button", { name: "Save" }));
       fireEvent.click(within(await screen.findByRole("dialog", { name: `Add the record ${name}?` })).getByRole("button", { name: "Add" }));
       expect(await screen.findByText(new RegExp(`the platform answers ${name} itself`))).toBeTruthy();
@@ -126,10 +156,10 @@ describe("[PCDN] DNS records", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     expect(await within(form).findByText(/Lower-case labels of letters/)).toBeTruthy();
     fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: "ok" } });
-    fireEvent.change(within(form).getByLabelText(/^A \(IPv4\)/), { target: { value: "300.1.1.1" } });
+    fill(form, "a", "300.1.1.1");
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     expect(await within(form).findByText(/An A record holds IPv4 addresses/)).toBeTruthy();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1); // the form only: no confirmation
     expect(h.calls.filter((c) => c.startsWith("admin POST"))).toEqual([]);
     expect(recordOf({ subdomain: "x.", a: "", aaaa: "2001:db8::1", cname: "", txt: "" })).toEqual({ record: { subdomain: "x", records: { aaaa: "2001:db8::1" } }, problem: null });
     expect(recordOf({ subdomain: "x", a: "", aaaa: "", cname: "", txt: "" }).problem).toBe("form.empty");
@@ -216,7 +246,7 @@ describe("[PCDN] DNS records", () => {
     const form = await openNew();
     api.expireStepUp();
     fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: "docs" } });
-    fireEvent.change(within(form).getByLabelText(/^CNAME/), { target: { value: "docs.example.net" } });
+    fill(form, "cname", "docs.example.net");
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Add the record docs?" })).getByRole("button", { name: "Add" }));
     const stepUp = await screen.findByRole("dialog", { name: "Confirm your sign-in" });
