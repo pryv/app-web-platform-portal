@@ -1,30 +1,45 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, FormField, Modal, Notice, Select, Table, TextArea, TextInput, useConfirm, usePortal, type Column } from "../../contract";
+import { Button, FormField, Modal, Notice, Select, Table, TextArea, TextInput, useConfirm, useFanOut, usePortal, type Column, type CoreRef } from "../../contract";
 import {
+  ACK_CAA_BLOCKS_CERTIFICATES,
+  ACK_NS_DELEGATES_AWAY,
+  APEX,
   deleteRecord,
   emptyForm,
   formOf,
+  getZone,
   isAcmeName,
-  listRecords,
+  readRecords,
   RECORD_TYPES,
   recordOf,
+  refreshZone,
   refusalOf,
   setRecord,
-  valuesOf,
+  type ApexRow,
+  type CaaRow,
   type DnsRecord,
   type FormValues,
+  type MxRow,
   type RecordType,
+  type WriteAnswer,
+  type ZoneView,
 } from "./api";
+import { ApexCard, type ApexChange } from "./ApexCard";
+import { CaaRowsEditor, MxRowsEditor } from "./editors";
+import { AnsweredByPlatform, AppliedOn, DomainMismatch, FromFiles, RecordValues } from "./ZoneSections";
 
 /**
- * Runtime DNS records of the platform's zone: list, add or replace, delete.
- * Held in the platform store, served by the DNS server of every core (the
- * writing core at once, the others at their next refresh). A write needs a
- * recent second factor. The core keeps two kinds of name out of reach of an
- * administrator session: the ACME challenge records (the platform's
- * certificate renewal writes them; listed here without an act) and new
- * records under a name the platform answers itself.
+ * The platform's DNS zone: the bare domain, the runtime records (list, add or
+ * replace, delete), the static entries of each core's configuration files and
+ * the names the platform answers itself. Records are held in the platform
+ * store and served by the DNS server of every core: after a write the page
+ * asks every core to reload them and shows where they are applied. A write
+ * needs a recent second factor; the bare domain and moving a static entry to
+ * the platform need `dns:zone` too. The core keeps two kinds of name out of
+ * reach of an administrator session: the ACME challenge records (the
+ * platform's certificate renewal writes them; listed here without an act) and
+ * new records under a name the platform answers itself.
  */
 
 type T = (key: string, options?: Record<string, unknown>) => string;
@@ -36,6 +51,10 @@ function refusalText(err: unknown, t: T, subdomain = ""): string {
       return t("error.held", { name: subdomain });
     case "reserved":
       return t(r.acme ? "error.reservedAcme" : "error.reservedPlatform", { name: subdomain });
+    case "cores-not-ready":
+      return t("error.coresNotReady", { cores: r.cores.join(", ") });
+    case "needs-zone":
+      return t("error.needsZone");
     case "step-up-cancelled":
       return t("error.stepUpCancelled");
     case "locked":
@@ -45,40 +64,29 @@ function refusalText(err: unknown, t: T, subdomain = ""): string {
     case "invalid":
       return t("error.invalid", { message: r.message });
     default:
-      return t("error.other", { message: r.message });
+      return t("error.other", { message: "message" in r ? r.message : "" });
   }
-}
-
-/** The values of a record, one line per type. */
-function RecordValues(props: { record: DnsRecord }) {
-  const { t } = useTranslation("dns");
-  return (
-    <ul>
-      {RECORD_TYPES.filter((type) => props.record.records[type] != null).map((type) => (
-        <li key={type} className="break-all">
-          <span className="text-muted">{t(`type.${type}`)}</span> {valuesOf(props.record.records[type]).join(", ")}
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 export default function DnsPage() {
   const { t } = useTranslation("dns");
-  const { api, core, context, readOnly } = usePortal();
-  const mayWrite = !readOnly && (context?.permissions ?? []).includes("dns:write");
+  const { api, core, cores, context, readOnly } = usePortal();
+  const permissions = context?.permissions ?? [];
+  const mayWrite = !readOnly && permissions.includes("dns:write");
+  const mayZone = mayWrite && permissions.includes("dns:zone");
   const [round, setRound] = useState(0);
   const key = `${core?.id}:${round}`;
-  const [result, setResult] = useState<{ key: string; rows?: DnsRecord[]; error?: string } | null>(null);
+  const [result, setResult] = useState<{ key: string; rows?: DnsRecord[]; apex?: ApexRow | null; error?: string } | null>(null);
   const [form, setForm] = useState<{ values: FormValues; isNew: boolean } | null>(null);
   const [message, setMessage] = useState<{ tone: "success" | "danger"; text: ReactNode } | null>(null);
   const [busy, setBusy] = useState(false);
   const [dialog, confirm] = useConfirm();
+  const { results: zones, reload: reloadZones } = useFanOut((c) => getZone(api, c), [round]);
 
   useEffect(() => {
     let live = true;
-    listRecords(api)
-      .then((rows) => live && setResult({ key, rows }))
+    readRecords(api)
+      .then(({ rows, apex }) => live && setResult({ key, rows, apex }))
       .catch((err: unknown) => live && setResult({ key, error: refusalText(err, t) }));
     return () => {
       live = false;
@@ -86,6 +94,83 @@ export default function DnsPage() {
   }, [api, key, t]);
   const current = result?.key === key ? result : null;
   const rows = current?.rows ?? [];
+  const here = zones.find((r) => r.core.id === core?.id);
+  const answered = here?.status === "ok" ? here.data : null;
+  // The last answer stays shown while the zone is read again (an open editor of the bare domain stays open).
+  const [last, setLast] = useState<{ coreId: string; zone: ZoneView } | null>(null);
+  if (answered != null && core != null && (last?.zone !== answered || last.coreId !== core.id)) setLast({ coreId: core.id, zone: answered });
+  const zone: ZoneView | null = answered ?? (here?.status === "loading" && last?.coreId === core?.id ? (last?.zone ?? null) : null);
+  const notReady = zone?.coresNotReady ?? [];
+
+  /** Every core reloads the store rows now (each answers its zone), then the page reads again. */
+  async function refreshAll() {
+    await Promise.allSettled(cores.filter((c) => c.available).map((c) => refreshZone(api, c)));
+    setRound((r) => r + 1);
+  }
+
+  async function retry(target: CoreRef) {
+    await refreshZone(api, target).catch(() => undefined);
+    reloadZones();
+  }
+
+  /**
+   * Runs a confirmed write: a refusal of a guard the administrator may pass
+   * knowingly (a CAA set that stops the certificate renewal, an NS set that
+   * delegates the zone away) is explained and, once confirmed, sent again
+   * with its acknowledgement. Then every core reloads. True when written.
+   */
+  async function run(work: (acknowledge: string[]) => Promise<WriteAnswer>, done: (answer: WriteAnswer) => string, subdomain: string): Promise<boolean> {
+    setBusy(true);
+    setMessage(null);
+    let acknowledge: string[] = [];
+    try {
+      for (;;) {
+        try {
+          const answer = await work(acknowledge);
+          const warnings = answer.warnings ?? [];
+          setMessage({
+            tone: "success",
+            text: (
+              <>
+                {done(answer)}
+                {warnings.length > 0 && (
+                  <ul className="mt-1 list-disc pl-5 text-sm" aria-label={t("done.warnings")}>
+                    {warnings.map((w) => (
+                      <li key={w}>{w}</li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            ),
+          });
+          await refreshAll();
+          return true;
+        } catch (err) {
+          const r = refusalOf(err, subdomain);
+          const ack = r.kind === "caa-blocks" ? ACK_CAA_BLOCKS_CERTIFICATES : r.kind === "lock-out" ? ACK_NS_DELEGATES_AWAY : null;
+          if (ack != null && !acknowledge.includes(ack)) {
+            const which = r.kind === "caa-blocks" ? "caa" : "ns";
+            const ok = await confirm({
+              title: t(`acknowledge.${which}Title`),
+              message: <p>{t(`acknowledge.${which}Body`)}</p>,
+              confirmLabel: t("acknowledge.confirm"),
+              tone: "danger",
+            });
+            if (ok) {
+              acknowledge = [...acknowledge, ack];
+              continue;
+            }
+            setMessage({ tone: "danger", text: t(`acknowledge.${which}Refused`) });
+            return false;
+          }
+          setMessage({ tone: "danger", text: refusalText(err, t, subdomain) });
+          return false;
+        }
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function save(record: DnsRecord, isNew: boolean) {
     const replaces = rows.some((r) => r.subdomain === record.subdomain);
@@ -93,7 +178,7 @@ export default function DnsPage() {
       title: t(replaces ? "confirm.replaceTitle" : "confirm.addTitle", { name: record.subdomain }),
       message: (
         <>
-          <RecordValues record={record} />
+          <RecordValues records={record.records} />
           <p className="mt-2">{t("confirm.body")}</p>
           {replaces && isNew && <p className="mt-2">{t("confirm.replacesExisting")}</p>}
         </>
@@ -101,18 +186,7 @@ export default function DnsPage() {
       confirmLabel: t(replaces ? "confirm.replace" : "confirm.add"),
     });
     if (!ok) return;
-    setBusy(true);
-    setMessage(null);
-    try {
-      await setRecord(api, record);
-      setMessage({ tone: "success", text: t("done.saved", { name: record.subdomain }) });
-      setForm(null);
-      setRound((r) => r + 1);
-    } catch (err) {
-      setMessage({ tone: "danger", text: refusalText(err, t, record.subdomain) });
-    } finally {
-      setBusy(false);
-    }
+    if (await run((ack) => setRecord(api, record, ack), () => t("done.saved", { name: record.subdomain }), record.subdomain)) setForm(null);
   }
 
   async function remove(record: DnsRecord) {
@@ -120,7 +194,7 @@ export default function DnsPage() {
       title: t("confirm.deleteTitle", { name: record.subdomain }),
       message: (
         <>
-          <RecordValues record={record} />
+          <RecordValues records={record.records} />
           <p className="mt-2">{t("confirm.deleteBody")}</p>
         </>
       ),
@@ -128,23 +202,64 @@ export default function DnsPage() {
       tone: "danger",
     });
     if (!ok) return;
-    setBusy(true);
-    setMessage(null);
-    try {
-      await deleteRecord(api, record.subdomain);
-      setMessage({ tone: "success", text: t("done.deleted", { name: record.subdomain }) });
-      if (form?.values.subdomain === record.subdomain) setForm(null);
-      setRound((r) => r + 1);
-    } catch (err) {
-      setMessage({ tone: "danger", text: refusalText(err, t, record.subdomain) });
-    } finally {
-      setBusy(false);
-    }
+    const deleted = await run(
+      async () => {
+        await deleteRecord(api, record.subdomain);
+        return {};
+      },
+      () => t("done.deleted", { name: record.subdomain }),
+      record.subdomain,
+    );
+    if (deleted && form?.values.subdomain === record.subdomain) setForm(null);
+  }
+
+  async function changeApex(change: ApexChange): Promise<boolean> {
+    const ok = await confirm({
+      title: t("apex.confirmTitle"),
+      message: (
+        <>
+          {change.summary}
+          <p>{t("apex.confirmBody")}</p>
+        </>
+      ),
+      confirmLabel: t("apex.confirm"),
+    });
+    if (!ok) return false;
+    const { row } = change;
+    return run(
+      async (ack) => {
+        if (row != null) return setRecord(api, { subdomain: APEX, records: row }, ack);
+        await deleteRecord(api, APEX);
+        return {};
+      },
+      () => change.done,
+      APEX,
+    );
+  }
+
+  async function move(from: CoreRef, entry: ZoneView["staticEntries"][number]) {
+    const ok = await confirm({
+      title: t("files.confirmTitle", { name: entry.subdomain }),
+      message: (
+        <>
+          <RecordValues records={entry.records} />
+          <p className="mt-2">{t("files.confirmBody", { core: from.id })}</p>
+          {entry.inStore === "different" && <p className="mt-2">{t("files.confirmReplaces")}</p>}
+        </>
+      ),
+      confirmLabel: t("files.move"),
+    });
+    if (!ok) return;
+    await run(
+      (ack) => setRecord(api, { subdomain: entry.subdomain, records: entry.records }, ack),
+      (answer) => t(answer.adopted === true ? "done.moved" : "done.saved", { name: entry.subdomain }),
+      entry.subdomain,
+    );
   }
 
   const columns: Column<DnsRecord>[] = [
     { key: "subdomain", header: t("col.name"), render: (r) => <code>{r.subdomain}</code> },
-    { key: "records", header: t("col.records"), render: (r) => <RecordValues record={r} /> },
+    { key: "records", header: t("col.records"), render: (r) => <RecordValues records={r.records} /> },
     ...(mayWrite
       ? [
           {
@@ -177,19 +292,32 @@ export default function DnsPage() {
       {readOnly && <Notice tone="warning">{t("readOnly")}</Notice>}
       {!readOnly && !mayWrite && <Notice>{t("noWrite")}</Notice>}
       {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
+      <AppliedOn zones={zones} writer={core?.id ?? null} onRetry={retry} />
+      <DomainMismatch zones={zones} />
+      {mayWrite && !mayZone && <Notice>{t("noZone")}</Notice>}
+      {notReady.length > 0 && <Notice tone="warning">{t("notReady", { cores: notReady.join(", ") })}</Notice>}
+      {here?.status === "loading" && zone == null && <p role="status">{t("loading")}</p>}
+      {here?.status === "error" && <Notice tone="danger">{t("zoneError", { message: here.error.message })}</Notice>}
+      {zone != null && (
+        <ApexCard zone={zone} stored={current?.rows != null ? (current.apex ?? null) : undefined} editable={mayZone && notReady.length === 0} busy={busy} onChange={changeApex} />
+      )}
       {current == null && <p role="status">{t("loading")}</p>}
       {current?.error != null && <Notice tone="danger">{current.error}</Notice>}
       {current?.rows != null && (
-        <div className="mb-4">
-          <h2 className="mb-2 text-lg font-medium">{t("stored")}</h2>
+        <section aria-labelledby="dns-records" className="mb-4">
+          <h2 id="dns-records" className="mb-2 text-lg font-medium">
+            {t("stored")}
+          </h2>
           <Table columns={columns} rows={rows} rowKey={(r) => r.subdomain} empty={t("none")} />
           {mayWrite && form == null && (
             <Button className="mt-2" onClick={() => setForm({ values: emptyForm(), isNew: true })}>
               {t("action.new")}
             </Button>
           )}
-        </div>
+        </section>
       )}
+      <FromFiles zones={zones} mayMove={mayZone} busy={busy} onMove={move} />
+      {zone != null && <AnsweredByPlatform zone={zone} />}
       {/* The form opens over the list, like the other editors. */}
       <Modal
         wide
@@ -203,46 +331,71 @@ export default function DnsPage() {
             initial={form.values}
             isNew={form.isNew}
             busy={busy}
+            notReady={notReady}
             onSubmit={(record) => save(record, form.isNew)}
             onClose={() => setForm(null)}
           />
         )}
       </Modal>
-      {/* After the form, so its confirmation shows over it. */}
+      {/* After the forms, so its confirmation shows over them. */}
       {dialog}
     </section>
   );
 }
 
-/** How each record type's values are typed: the hint, the field's height, and the problems that are its own. */
-const TYPE_FIELD: Record<RecordType, { hint: string; rows: number; problems: string[]; placeholder: string }> = {
+/** How each text record type's values are typed: the hint, the field's height, and the problems that are its own. */
+const TYPE_FIELD: Record<"a" | "aaaa" | "cname" | "txt", { hint: string; rows: number; problems: string[]; placeholder: string }> = {
   a: { hint: "form.listHint", rows: 2, problems: ["form.aInvalid"], placeholder: "192.0.2.10" },
   aaaa: { hint: "form.listHint", rows: 2, problems: ["form.aaaaInvalid"], placeholder: "2001:db8::10" },
-  cname: { hint: "form.cnameHint", rows: 1, problems: ["form.cnameInvalid", "form.cnameOne"], placeholder: "host.example.com" },
+  cname: { hint: "form.cnameHint", rows: 1, problems: ["form.cnameInvalid", "form.cnameOne", "form.cnameAlone"], placeholder: "host.example.com" },
   txt: { hint: "form.txtHint", rows: 2, problems: [], placeholder: "v=spf1 -all" },
 };
+const MX_PROBLEMS = ["form.mxTooMany", "form.mxPriority", "form.mxNull", "form.mxExchange"];
+const CAA_PROBLEMS = ["form.caaTooMany", "form.caaValue", "form.caaIodef", "form.caaIssuer"];
+
+interface Entry {
+  type: RecordType;
+  text: string;
+  mx: MxRow[];
+  caa: CaaRow[];
+}
+
+const hasValues = (values: FormValues, type: RecordType) =>
+  type === "mx" ? (values.mx ?? []).length > 0 : type === "caa" ? (values.caa ?? []).length > 0 : values[type].trim() !== "";
 
 /**
  * One name, its records as rows of a type (a list of the types the core
  * serves) and its values; another type is added with "Add a type" (each type
- * once per name).
+ * once per name). MX and CAA are typed as rows; while a core of an earlier
+ * release is listed they cannot be added (it would drop the whole record).
  */
-function RecordForm(props: { initial: FormValues; isNew: boolean; busy: boolean; onSubmit: (r: DnsRecord) => void; onClose: () => void }) {
+function RecordForm(props: { initial: FormValues; isNew: boolean; busy: boolean; notReady: string[]; onSubmit: (r: DnsRecord) => void; onClose: () => void }) {
   const { t } = useTranslation("dns");
   const [subdomain, setSubdomain] = useState(props.initial.subdomain);
-  const [entries, setEntries] = useState<Array<{ type: RecordType; text: string }>>(() => {
-    const present = RECORD_TYPES.filter((type) => props.initial[type].trim() !== "").map((type) => ({ type, text: props.initial[type] }));
-    return present.length > 0 ? present : [{ type: "a", text: "" }];
+  const [entries, setEntries] = useState<Entry[]>(() => {
+    const present = RECORD_TYPES.filter((type) => hasValues(props.initial, type)).map((type) => ({
+      type,
+      text: type === "mx" || type === "caa" ? "" : props.initial[type],
+      mx: props.initial.mx ?? [],
+      caa: props.initial.caa ?? [],
+    }));
+    return present.length > 0 ? present : [{ type: "a", text: "", mx: [], caa: [] }];
   });
   const [problem, setProblem] = useState<string | null>(null);
   const title = props.isNew ? t("form.newTitle") : t("form.editTitle", { name: props.initial.subdomain });
   const unused = RECORD_TYPES.filter((type) => !entries.some((e) => e.type === type));
-  const update = (i: number, patch: Partial<{ type: RecordType; text: string }>) => setEntries(entries.map((e, j) => (j === i ? { ...e, ...patch } : e)));
+  const blocked = (type: RecordType) => props.notReady.length > 0 && (type === "mx" || type === "caa");
+  const update = (i: number, patch: Partial<Entry>) => setEntries(entries.map((e, j) => (j === i ? { ...e, ...patch } : e)));
+  const addable = unused.filter((type) => !blocked(type));
 
   function submit(ev: FormEvent) {
     ev.preventDefault();
     const values: FormValues = { ...emptyForm(), subdomain };
-    for (const e of entries) values[e.type] = e.text;
+    for (const e of entries) {
+      if (e.type === "mx") values.mx = e.mx;
+      else if (e.type === "caa") values.caa = e.caa;
+      else values[e.type] = e.text;
+    }
     const { record, problem: p } = recordOf(values);
     setProblem(p);
     if (record != null) props.onSubmit(record);
@@ -253,17 +406,37 @@ function RecordForm(props: { initial: FormValues; isNew: boolean; busy: boolean;
       <FormField label={t("form.name")} hint={t("form.nameHint")} error={problem === "form.nameInvalid" || problem === "form.nameAcme" ? t(problem) : null}>
         <TextInput value={subdomain} readOnly={!props.isNew} onChange={(e) => setSubdomain(e.target.value)} autoComplete="off" spellCheck={false} />
       </FormField>
+      {props.notReady.length > 0 && <p className="mb-2 text-sm text-muted">{t("notReadyTypes", { cores: props.notReady.join(", ") })}</p>}
       {entries.map((entry, i) => {
-        const field = TYPE_FIELD[entry.type];
+        const typeName = t(`type.${entry.type}`);
+        let values: ReactNode;
+        if (entry.type === "mx") {
+          values = <MxRowsEditor legend={typeName} rows={entry.mx} onChange={(mx) => update(i, { mx })} error={problem != null && MX_PROBLEMS.includes(problem) ? t(problem) : null} />;
+        } else if (entry.type === "caa") {
+          values = <CaaRowsEditor legend={typeName} rows={entry.caa} onChange={(caa) => update(i, { caa })} error={problem != null && CAA_PROBLEMS.includes(problem) ? t(problem) : null} />;
+        } else {
+          const field = TYPE_FIELD[entry.type];
+          values = (
+            <FormField label={t("form.values", { type: typeName })} hint={t(field.hint)} error={problem != null && field.problems.includes(problem) ? t(problem) : null}>
+              <TextArea rows={field.rows} value={entry.text} placeholder={field.placeholder} onChange={(e) => update(i, { text: e.target.value })} className="font-mono" spellCheck={false} />
+            </FormField>
+          );
+        }
         return (
           <fieldset key={i} className="mb-3 rounded border border-divider p-3">
             <legend className="sr-only">{t("form.entry", { n: i + 1 })}</legend>
             <div className="flex flex-wrap items-end gap-2">
-              <div className="w-40">
+              <div className="w-48">
                 <FormField label={t("form.type")}>
-                  <Select value={entry.type} onChange={(e) => update(i, { type: e.target.value as RecordType })}>
+                  <Select
+                    value={entry.type}
+                    onChange={(e) => {
+                      const type = e.target.value as RecordType;
+                      update(i, { type, mx: type === "mx" && entry.mx.length === 0 ? [{ priority: "10", exchange: "" }] : entry.mx, caa: type === "caa" && entry.caa.length === 0 ? [{ critical: false, tag: "issue", value: "" }] : entry.caa });
+                    }}
+                  >
                     {RECORD_TYPES.filter((type) => type === entry.type || unused.includes(type)).map((type) => (
-                      <option key={type} value={type}>
+                      <option key={type} value={type} disabled={type !== entry.type && blocked(type)}>
                         {t(`type.${type}`)}
                       </option>
                     ))}
@@ -271,26 +444,17 @@ function RecordForm(props: { initial: FormValues; isNew: boolean; busy: boolean;
                 </FormField>
               </div>
               {entries.length > 1 && (
-                <Button variant="secondary" className="mb-3" onClick={() => setEntries(entries.filter((_, j) => j !== i))} aria-label={t("form.removeType", { type: t(`type.${entry.type}`) })}>
+                <Button variant="secondary" className="mb-3" onClick={() => setEntries(entries.filter((_, j) => j !== i))} aria-label={t("form.removeType", { type: typeName })}>
                   {t("form.remove")}
                 </Button>
               )}
             </div>
-            <FormField label={t("form.values", { type: t(`type.${entry.type}`) })} hint={t(field.hint)} error={problem != null && field.problems.includes(problem) ? t(problem) : null}>
-              <TextArea
-                rows={field.rows}
-                value={entry.text}
-                placeholder={field.placeholder}
-                onChange={(e) => update(i, { text: e.target.value })}
-                className="font-mono"
-                spellCheck={false}
-              />
-            </FormField>
+            {values}
           </fieldset>
         );
       })}
-      {unused.length > 0 && (
-        <Button variant="secondary" className="mb-3" onClick={() => setEntries([...entries, { type: unused[0], text: "" }])}>
+      {addable.length > 0 && (
+        <Button variant="secondary" className="mb-3" onClick={() => setEntries([...entries, { type: addable[0], text: "", mx: [], caa: [] }])}>
           {t("form.addType")}
         </Button>
       )}

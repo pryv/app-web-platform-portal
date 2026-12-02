@@ -3,8 +3,10 @@ import en from "./locales/en.json";
 import DnsPage from "./DnsPage";
 
 /**
- * Admin space: runtime DNS records of the platform's zone: list, add or
- * replace, delete (writes with a recent second factor).
+ * Admin space: the platform's DNS zone: the bare domain, the runtime records
+ * (list, add or replace, delete), the static entries of each core's files,
+ * and where the records are applied (writes with a recent second factor; the
+ * bare domain and moving a static entry with `dns:zone` too).
  */
 const dns = defineModule({
   id: "dns",

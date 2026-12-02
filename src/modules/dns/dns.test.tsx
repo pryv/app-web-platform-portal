@@ -6,21 +6,26 @@ import App from "../../shell/App";
 import { MockPortalApi } from "../../shell/api/mock";
 import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
 import { ShellProvider } from "../../shell/ShellProvider";
-import { ApiError } from "../../contract";
-import { defineMock } from "../../contract/mock";
+import { ApiError, ModuleContext, type CoreRef, type ModuleApi, type PortalModuleContext } from "../../contract";
+import { defineMock, matchPattern, type MockCall, type MockMethod, type MockRoute } from "../../contract/mock";
 import { renderModulePage } from "../config/testHarness";
-import { isIPv6, recordOf, refusalOf } from "./api";
+import { apexValueFromForm, caaOf, isIPv6, mergeApex, mxOf, parseZone, recordOf, refusalOf, servingOf } from "./api";
 import DnsPage from "./DnsPage";
 import dnsMock, { seedDns, type DnsMockState } from "./mock";
 
 const ALL = ["dns:read", "dns:write"];
+const ZONE = [...ALL, "dns:zone"];
 const stateOf = (h: { state: Record<string, unknown> }) => h.state as unknown as DnsMockState;
+
+/** The records list (its own section: the page holds other tables). */
+async function recordsTable() {
+  return within(await screen.findByRole("region", { name: "Records" })).findByRole("table");
+}
 
 async function openNew() {
   fireEvent.click(await screen.findByRole("button", { name: "Add a record" }));
   return screen.findByRole("form", { name: "New record" });
 }
-
 
 /** Types `value` as the values of record type `type`, adding that type to the form first when it has none. */
 function fill(form: HTMLElement, type: "a" | "aaaa" | "cname" | "txt", value: string) {
@@ -34,29 +39,100 @@ function fill(form: HTMLElement, type: "a" | "aaaa" | "cname" | "txt", value: st
   fireEvent.change(field, { target: { value } });
 }
 
+const CORES: CoreRef[] = [
+  { id: "core-a", url: "https://core-a.mock.test/", hosting: "eu-1", available: true },
+  { id: "core-b", url: "https://core-b.mock.test/", hosting: "eu-2", available: true },
+];
+
+/**
+ * The DNS page on a platform of two cores (the module harness has one): each
+ * call goes to the mock as the named core, after the admin gate's permission
+ * check and the step-up (always recent here). Writes go through core-a.
+ */
+function renderTwoCores(opts: { state?: DnsMockState; permissions?: string[] } = {}) {
+  const state = (opts.state ?? seedDns()) as unknown as Record<string, unknown>;
+  const permissions = opts.permissions ?? ZONE;
+  const calls: string[] = [];
+  const bodies: unknown[] = [];
+  function dispatch(core: CoreRef, path: string, init?: RequestInit): Promise<unknown> {
+    const [bare, query = ""] = path.split("?");
+    const method = (init?.method ?? "GET").toUpperCase() as MockMethod;
+    calls.push(`${core.id} ${method} ${bare}`);
+    const body = typeof init?.body === "string" && init.body !== "" ? (JSON.parse(init.body) as unknown) : null;
+    if (body != null) bodies.push(body);
+    for (const route of (dnsMock.admin ?? []) as MockRoute[]) {
+      if (route.method !== method) continue;
+      const params = matchPattern(route.path, bare);
+      if (params == null) continue;
+      if (route.permission != null && !permissions.includes(route.permission)) return Promise.reject(new ApiError(404, "unknown-resource", "Not found"));
+      const call: MockCall = { method, path: bare, params, query: new URLSearchParams(query), body, core, cores: CORES, username: "owner", permissions, stepUpFresh: true, state };
+      try {
+        route.check?.(call);
+        return Promise.resolve(route.handle(call));
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    }
+    return Promise.reject(new ApiError(404, "unknown-resource", `no route ${method} ${bare}`));
+  }
+  const refused = () => Promise.reject(new ApiError(0, "not-here", "not used"));
+  const api: ModuleApi = {
+    admin: <T,>(path: string, init?: RequestInit) => dispatch(CORES[0], path, init) as Promise<T>,
+    adminOn: <T,>(core: CoreRef, path: string, init?: RequestInit) => dispatch(core, path, init) as Promise<T>,
+    account: refused,
+    setup: refused,
+    setupFirstAdmin: refused,
+  };
+  const value: PortalModuleContext = {
+    space: "admin",
+    username: "owner",
+    core: CORES[0],
+    cores: CORES,
+    context: { coreId: "core-a", hosting: "eu-1", setup: "ready", capabilities: ["dns"], lockdown: {}, lockdownKeys: [], permissions, denied: [], localPolicy: null },
+    readOnly: false,
+    setup: null,
+    developer: null,
+    accountAppUrl: null,
+    api,
+  };
+  render(
+    <MemoryRouter>
+      <ModuleContext.Provider value={value}>
+        <DnsPage />
+      </ModuleContext.Provider>
+    </MemoryRouter>,
+  );
+  return { state: state as unknown as DnsMockState, calls, bodies };
+}
+
+const appliedOn = () => within(screen.getByRole("region", { name: "Applied on" }));
+const bareDomain = () => screen.findByRole("region", { name: /^Bare domain/ });
+
 describe("[PCDN] DNS records", () => {
   it("[PCDN0] a new record: its type from a list of the types the core serves, the value field after it; each type once", async () => {
     renderModulePage(<DnsPage />, { mock: dnsMock, permissions: ALL });
     const form = await openNew();
     const options = (select: HTMLElement) => within(select).getAllByRole("option").map((o) => o.textContent);
     const first = within(form).getByLabelText("Type");
-    expect(options(first)).toEqual(["A (IPv4)", "AAAA (IPv6)", "CNAME", "TXT"]);
+    expect(options(first)).toEqual(["A (IPv4)", "AAAA (IPv6)", "CNAME", "TXT", "MX (mail)", "CAA (certificate authorities)"]);
     expect(within(form).getByText("One address per line.")).toBeTruthy();
     fireEvent.change(first, { target: { value: "cname" } });
     expect((within(form).getByLabelText(/^CNAME/) as HTMLTextAreaElement).placeholder).toBe("host.example.com");
     expect(within(form).getByText("One host name.")).toBeTruthy();
     fireEvent.click(within(form).getByRole("button", { name: "Add a type" }));
     const second = within(form).getAllByLabelText("Type")[1];
-    expect(options(second)).toEqual(["A (IPv4)", "AAAA (IPv6)", "TXT"]);
+    expect(options(second)).toEqual(["A (IPv4)", "AAAA (IPv6)", "TXT", "MX (mail)", "CAA (certificate authorities)"]);
     fireEvent.click(within(form).getByRole("button", { name: "Remove the CNAME values" }));
     expect(within(form).getAllByLabelText("Type")).toHaveLength(1);
   });
 
   it("[PCDN1] lists the records; a new one is confirmed with its values, then stored", async () => {
     const h = renderModulePage(<DnsPage />, { mock: dnsMock, permissions: ALL });
-    const table = await screen.findByRole("table");
+    const table = await recordsTable();
     expect(within(table).getByText("status")).toBeTruthy();
     expect(within(table).getByText("10.0.0.10, 10.0.0.11")).toBeTruthy();
+    // The bare domain's row is not a record of the list.
+    expect(within(table).queryByText("@")).toBeNull();
     const form = await openNew();
     fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: "Docs" } });
     fill(form, "a", "192.0.2.1\n192.0.2.2");
@@ -98,7 +174,7 @@ describe("[PCDN] DNS records", () => {
   it("[PCDN8] an ACME challenge record is listed without an act, and a new one is refused before any call", async () => {
     const state = { ...seedDns(), records: { ...seedDns().records, "_acme-challenge.www": { txt: "renewal-token" } } };
     const h = renderModulePage(<DnsPage />, { mock: dnsMock, permissions: ALL, state: state as unknown as Record<string, unknown> });
-    const table = await screen.findByRole("table");
+    const table = await recordsTable();
     const acme = within(table).getByText("_acme-challenge.www").closest("tr") as HTMLElement;
     expect(within(acme).getByText("Written by the certificate renewal")).toBeTruthy();
     expect(within(acme).queryByRole("button")).toBeNull();
@@ -168,15 +244,17 @@ describe("[PCDN] DNS records", () => {
   it("[PCDN6] without dns:write: the list only", async () => {
     renderModulePage(<DnsPage />, { mock: dnsMock, permissions: ["dns:read"] });
     expect(await screen.findByText(/not change them \(dns:write/)).toBeTruthy();
-    await screen.findByRole("table");
-    expect(screen.queryByRole("button", { name: /^(Edit|Delete|Add)/ })).toBeNull();
+    await recordsTable();
+    await bareDomain();
+    expect(screen.queryByRole("button", { name: /^(Edit|Delete|Add|Take over|Back to|Move)/ })).toBeNull();
   });
 
   it("[PCDN10] locked read-only on this core, with dns:write held: the list only", async () => {
-    renderModulePage(<DnsPage />, { mock: dnsMock, permissions: ALL, readOnly: true });
+    renderModulePage(<DnsPage />, { mock: dnsMock, permissions: ZONE, readOnly: true });
     expect(await screen.findByText(/The operator locked DNS records on this core/)).toBeTruthy();
-    await screen.findByRole("table");
-    expect(screen.queryByRole("button", { name: /^(Edit|Delete|Add)/ })).toBeNull();
+    await recordsTable();
+    await bareDomain();
+    expect(screen.queryByRole("button", { name: /^(Edit|Delete|Add|Take over|Back to|Move)/ })).toBeNull();
   });
 
   it("[PCDN11] a write the core refuses for its lockdown, or out of reach, is told", async () => {
@@ -229,6 +307,233 @@ describe("[PCDN] DNS records", () => {
     expect(refusalOf(reserved("_acme-challenge.www"))).toEqual({ kind: "reserved", acme: true });
     expect(refusalOf(reserved("reg"))).toEqual({ kind: "reserved", acme: false });
     expect(refusalOf(new ApiError(409, "dns-name-reserved", "m"), "_acme-challenge")).toEqual({ kind: "reserved", acme: true });
+    expect(refusalOf(new ApiError(409, "dns-cores-not-ready", "m", { cores: ["core-c"] }))).toEqual({ kind: "cores-not-ready", cores: ["core-c"] });
+    expect(refusalOf(new ApiError(403, "forbidden", "m", { permission: "dns:zone" }))).toEqual({ kind: "needs-zone" });
+  });
+
+  it("[PCDN15] MX and CAA: validated as the core does, typed as rows, listed as values", async () => {
+    const mx = (priority: string, exchange: string) => mxOf([{ priority, exchange }]).problem;
+    expect(mx("10", "mail.example.net")).toBeNull();
+    expect(mxOf([{ priority: "10", exchange: "Mail.Example.NET." }]).value).toEqual([{ priority: 10, exchange: "mail.example.net" }]);
+    expect(mx("65536", "mail.example.net")).toBe("form.mxPriority");
+    expect(mx("-1", "mail.example.net")).toBe("form.mxPriority");
+    expect(mx("10", "192.0.2.1")).toBe("form.mxExchange");
+    expect(mx("10", "bad host")).toBe("form.mxExchange");
+    // The null MX: priority 0, alone.
+    expect(mxOf([{ priority: "0", exchange: "." }])).toEqual({ value: [{ priority: 0, exchange: "." }], problem: null });
+    expect(mx("10", ".")).toBe("form.mxNull");
+    expect(mxOf([{ priority: "0", exchange: "." }, { priority: "10", exchange: "mail.example.net" }]).problem).toBe("form.mxNull");
+    expect(mxOf(Array.from({ length: 17 }, () => ({ priority: "1", exchange: "m.example.net" }))).problem).toBe("form.mxTooMany");
+    // A row left blank is not a record.
+    expect(mxOf([{ priority: "10", exchange: "" }])).toEqual({ value: [], problem: null });
+    const caa = (tag: "issue" | "issuewild" | "iodef", value: string, critical = false) => caaOf([{ critical, tag, value }]);
+    expect(caa("issue", "letsencrypt.org", true)).toEqual({ value: [{ flags: 128, tag: "issue", value: "letsencrypt.org" }], problem: null });
+    expect(caa("issue", ";").problem).toBeNull();
+    expect(caa("issue", "letsencrypt.org; validationmethods=dns-01").problem).toBeNull();
+    expect(caa("issuewild", "192.0.2.1").problem).toBe("form.caaIssuer");
+    expect(caa("issue", "letsencrypt.org; bad param").problem).toBe("form.caaIssuer");
+    expect(caa("iodef", "mailto:security@example.net").problem).toBeNull();
+    expect(caa("iodef", "https://example.net/report").problem).toBeNull();
+    expect(caa("iodef", "http://example.net/report").problem).toBe("form.caaIodef");
+    expect(caa("issue", "letséncrypt.org").problem).toBe("form.caaValue");
+    expect(caa("issue", "x".repeat(256)).problem).toBe("form.caaValue");
+    expect(recordOf({ subdomain: "x", a: "", aaaa: "", cname: "y.example.net", txt: "", mx: [{ priority: "10", exchange: "m.example.net" }] }).problem).toBe("form.cnameAlone");
+
+    // In the form: an MX row the core refuses is caught before any call; a valid one is stored and listed.
+    const h = renderModulePage(<DnsPage />, { mock: dnsMock, permissions: ALL });
+    const form = await openNew();
+    fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: "mailer" } });
+    fireEvent.change(within(form).getByLabelText("Type"), { target: { value: "mx" } });
+    fireEvent.change(within(form).getByLabelText("Mail server 1"), { target: { value: "mx.example.net" } });
+    fireEvent.change(within(form).getByLabelText("Priority 1"), { target: { value: "70000" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(await within(form).findByText("An MX priority is a whole number from 0 to 65535.")).toBeTruthy();
+    expect(h.calls.filter((c) => c.startsWith("admin POST"))).toEqual([]);
+    fireEvent.change(within(form).getByLabelText("Priority 1"), { target: { value: "5" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add a type" }));
+    fireEvent.change(within(form).getAllByLabelText("Type").at(-1) as HTMLElement, { target: { value: "caa" } });
+    fireEvent.click(within(form).getByLabelText("Critical 1"));
+    fireEvent.change(within(form).getByLabelText("Tag 1"), { target: { value: "iodef" } });
+    fireEvent.change(within(form).getByLabelText("Value 1"), { target: { value: "letsencrypt.org" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(await within(form).findByText("An iodef value is a mailto: or https: URL.")).toBeTruthy();
+    fireEvent.change(within(form).getByLabelText("Tag 1"), { target: { value: "issue" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Add the record mailer?" })).getByRole("button", { name: "Add" }));
+    expect(await screen.findByText("Record mailer saved.")).toBeTruthy();
+    expect(stateOf(h).records.mailer).toEqual({ mx: [{ priority: 5, exchange: "mx.example.net" }], caa: [{ flags: 128, tag: "issue", value: "letsencrypt.org" }] });
+    const table = await recordsTable();
+    await waitFor(() => expect(within(table).getByText("5 mx.example.net")).toBeTruthy());
+    expect(within(table).getByText('128 issue "letsencrypt.org"')).toBeTruthy();
+  });
+
+  it("[PCDN16] the bare domain: sources shown; an edit writes the whole @ row, the stored types kept; a take-over writes the files' value", async () => {
+    const h = renderTwoCores();
+    const card = within(await bareDomain());
+    const row = (label: RegExp) => card.getAllByRole("row").find((r) => label.test(r.textContent ?? "")) as HTMLElement;
+    await waitFor(() => expect(within(row(/^CAA/)).getByText("platform")).toBeTruthy());
+    expect(within(row(/^MX/)).getByText("files")).toBeTruthy();
+    expect(within(row(/^AAAA/)).getByText("none")).toBeTruthy();
+    expect(within(row(/^NS/)).getByText("generated")).toBeTruthy();
+    expect(within(row(/^MX/)).getByText("10 mail.mock.test")).toBeTruthy();
+
+    fireEvent.click(await card.findByRole("button", { name: "Edit the bare domain's MX (mail)" }));
+    const form = await screen.findByRole("form", { name: "Bare domain: MX (mail)" });
+    expect((within(form).getByLabelText("Mail server 1") as HTMLInputElement).value).toBe("mail.mock.test");
+    fireEvent.change(within(form).getByLabelText("Mail server 1"), { target: { value: "mx.example.net" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change the bare domain's records?" });
+    expect(within(dialog).getByText("10 mx.example.net")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("The bare domain's MX (mail) saved.")).toBeTruthy();
+    // The row is written whole: the stored CAA kept, the server's time not sent back.
+    expect(h.bodies.at(-1)).toEqual({ subdomain: "@", records: { caa: [{ flags: 0, tag: "issue", value: "letsencrypt.org" }], mx: [{ priority: 10, exchange: "mx.example.net" }] } });
+    expect(h.state.records["@"]).toMatchObject({ caa: [{ flags: 0, tag: "issue", value: "letsencrypt.org" }], mx: [{ priority: 10, exchange: "mx.example.net" }] });
+
+    // TXT comes from the files: taken over as served.
+    await waitFor(() => expect(within(row(/^MX/)).getByText("platform")).toBeTruthy());
+    fireEvent.click(await card.findByRole("button", { name: "Take over TXT from the files" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Change the bare domain's records?" })).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Taken over from the files: TXT.")).toBeTruthy();
+    expect((h.bodies.at(-1) as { records: unknown }).records).toEqual({
+      caa: [{ flags: 0, tag: "issue", value: "letsencrypt.org" }],
+      mx: [{ priority: 10, exchange: "mx.example.net" }],
+      txt: ["v=spf1 mx -all"],
+    });
+    // Back to the files: the type leaves the row.
+    await waitFor(() => expect(within(row(/^TXT/)).getByText("platform")).toBeTruthy());
+    fireEvent.click(await card.findByRole("button", { name: "Back to the files for MX (mail)" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Change the bare domain's records?" })).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("The bare domain's MX (mail) is back to each core's files.")).toBeTruthy();
+    expect(Object.keys((h.bodies.at(-1) as { records: object }).records).sort()).toEqual(["caa", "txt"]);
+    // The merge itself.
+    expect(mergeApex({ a: ["192.0.2.1"], soa: { minimum: 30 } }, { soa: undefined, ns: ["core-a.mock.test"] })).toEqual({ a: ["192.0.2.1"], ns: ["core-a.mock.test"] });
+    expect(apexValueFromForm("soa", { text: "", mx: [], caa: [], soa: { admin: "", refresh: "", retry: "", expiration: "", minimum: "" } })).toEqual({ value: undefined, problem: null });
+    expect(apexValueFromForm("soa", { text: "", mx: [], caa: [], soa: { admin: "dns@example.org", refresh: "", retry: "x", expiration: "", minimum: "" } }).problem).toBe("form.soaNumber");
+  });
+
+  it("[PCDN17] a CAA set that stops the certificate renewal, an NS set that delegates away: explained, sent again with the acknowledgement once confirmed", async () => {
+    const h = renderTwoCores();
+    const card = within(await bareDomain());
+    fireEvent.click(await card.findByRole("button", { name: "Edit the bare domain's CAA (certificate authorities)" }));
+    const form = await screen.findByRole("form", { name: "Bare domain: CAA (certificate authorities)" });
+    fireEvent.change(within(form).getByLabelText("Value 1"), { target: { value: "pki.example.net" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Change the bare domain's records?" })).getByRole("button", { name: "Save" }));
+    const ack = await screen.findByRole("dialog", { name: "This CAA set stops the certificate renewal" });
+    expect(h.state.records["@"].caa).toEqual([{ flags: 0, tag: "issue", value: "letsencrypt.org" }]);
+    fireEvent.click(within(ack).getByRole("button", { name: "Save anyway" }));
+    expect(await screen.findByText("The bare domain's CAA (certificate authorities) saved.")).toBeTruthy();
+    expect(h.bodies.slice(-2)).toEqual([
+      { subdomain: "@", records: { caa: [{ flags: 0, tag: "issue", value: "pki.example.net" }] } },
+      { subdomain: "@", records: { caa: [{ flags: 0, tag: "issue", value: "pki.example.net" }] }, acknowledge: ["caa-blocks-certificates"] },
+    ]);
+
+    // NS, under "Advanced": the row is written whole, so the stored CAA set is acknowledged again first; then the NS set is refused.
+    fireEvent.click(await card.findByRole("button", { name: "Edit the bare domain's NS (name servers)" }));
+    const ns = await screen.findByRole("form", { name: "Bare domain: NS (name servers)" });
+    const field = within(ns).getByLabelText(/^NS/) as HTMLTextAreaElement;
+    expect(field.value).toBe("");
+    expect(field.placeholder).toBe("core-a.mock.test\ncore-b.mock.test");
+    fireEvent.change(field, { target: { value: "ns1.example.org" } });
+    fireEvent.click(within(ns).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Change the bare domain's records?" })).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "This CAA set stops the certificate renewal" })).getByRole("button", { name: "Save anyway" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "This NS set delegates the zone away" })).getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText(/Not saved: the NS set would delegate the zone away/)).toBeTruthy();
+    expect(h.state.records["@"].ns).toBeUndefined();
+    expect((h.bodies.at(-1) as { acknowledge: string[] }).acknowledge).toEqual(["caa-blocks-certificates"]);
+  });
+
+  it("[PCDN18] applied on: every core reloads after a write; a core still serving the previous records is told, with a retry", async () => {
+    const state = { ...seedDns(), lagging: ["core-b"] };
+    const h = renderTwoCores({ state });
+    await waitFor(() => expect(appliedOn().getByText("core-b: serves the current records")).toBeTruthy());
+    const form = await openNew();
+    fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: "docs" } });
+    fill(form, "a", "192.0.2.7");
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Add the record docs?" })).getByRole("button", { name: "Add" }));
+    expect(await screen.findByText("Record docs saved.")).toBeTruthy();
+    expect(h.calls.filter((c) => c.includes("POST admin/dns/refresh"))).toEqual(["core-a POST admin/dns/refresh", "core-b POST admin/dns/refresh"]);
+    expect(await appliedOn().findByText("Core core-b still serves the previous records.")).toBeTruthy();
+    expect(appliedOn().getByText("core-a: serves the current records")).toBeTruthy();
+    // The core catches up: a retry asks it to reload again.
+    h.state.lagging = [];
+    fireEvent.click(appliedOn().getByRole("button", { name: "Retry core-b" }));
+    expect(await appliedOn().findByText("core-b: serves the current records")).toBeTruthy();
+  });
+
+  it("[PCDN18b] applied on: a DNS server that did not answer is never ticked, a core without one is said so", async () => {
+    const z = (extra: Record<string, unknown>) => parseZone({ zone: { digest: "d", ...extra } });
+    expect(servingOf(z({ dnsServer: true }))).toBe("served");
+    expect(servingOf(z({ dnsServer: false }))).toBe("no-dns-server");
+    expect(servingOf(z({ dnsServer: false, noAnswer: true }))).toBe("no-answer");
+    expect(servingOf(z({}))).toBe("no-dns-server");
+    renderTwoCores({ state: { ...seedDns(), noAnswer: ["core-b"], noDnsServer: ["core-a"] } });
+    expect(await appliedOn().findByText("Core core-b did not confirm: its DNS server did not answer in time.")).toBeTruthy();
+    expect(appliedOn().getByText("core-a: no DNS server on this core")).toBeTruthy();
+    expect(appliedOn().queryByText(/serves the current records/)).toBeNull();
+    expect(appliedOn().getByRole("button", { name: "Retry core-b" })).toBeTruthy();
+  });
+
+  it("[PCDN19] without dns:zone the bare domain and the files' entries are read-only; cores of an earlier release grey out the bare domain, MX and CAA", async () => {
+    renderTwoCores({ permissions: ALL });
+    expect(await screen.findByText(/changing them needs the permission dns:zone/)).toBeTruthy();
+    const card = within(await bareDomain());
+    await waitFor(() => expect(card.getByText("10 mail.mock.test")).toBeTruthy());
+    expect(card.queryAllByRole("button")).toEqual([]);
+    expect(await screen.findByRole("region", { name: "Configuration files of core-a" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Move/ })).toBeNull();
+    // Records stay editable (dns:write).
+    expect(screen.getByRole("button", { name: "Edit status" })).toBeTruthy();
+  });
+
+  it("[PCDN19b] a core of an earlier release listed: the bare domain, MX and CAA cannot be changed, and the page says why", async () => {
+    renderTwoCores({ state: { ...seedDns(), coresNotReady: ["core-c"] } });
+    expect(await screen.findByText(/Cores of an earlier release: core-c/)).toBeTruthy();
+    const card = within(await bareDomain());
+    await waitFor(() => expect(card.getByText("10 mail.mock.test")).toBeTruthy());
+    expect(card.queryAllByRole("button")).toEqual([]);
+    const form = await openNew();
+    expect(within(form).getByText(/MX and CAA cannot be added while cores of an earlier release are listed \(core-c\)/)).toBeTruthy();
+    const options = within(within(form).getByLabelText("Type")).getAllByRole("option") as HTMLOptionElement[];
+    expect(options.filter((o) => o.disabled).map((o) => o.value)).toEqual(["mx", "caa"]);
+  });
+
+  it("[PCDN20] each core's static entries with their state; one is moved to the platform; a core serving another domain is in red; the generated names", async () => {
+    const h = renderTwoCores();
+    const filesA = within(await screen.findByRole("region", { name: "Configuration files of core-a" }));
+    const filesB = within(await screen.findByRole("region", { name: "Configuration files of core-b" }));
+    const rowOf = (files: typeof filesA, name: string) => within(files.getByText(name).closest("tr") as HTMLElement);
+    expect(rowOf(filesA, "status").getByText("Same value")).toBeTruthy();
+    expect(rowOf(filesA, "status").queryByRole("button")).toBeNull();
+    expect(rowOf(filesA, "www").getByText("Absent")).toBeTruthy();
+    expect(rowOf(filesB, "status").getByText("Another value: core-b serves its file's")).toBeTruthy();
+    fireEvent.click(rowOf(filesA, "www").getByRole("button", { name: "Move www of core-a to the platform" }));
+    const dialog = await screen.findByRole("dialog", { name: "Move www to the platform?" });
+    expect(within(dialog).getByText(/configuration files of core-a, which keeps serving/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move to the platform" }));
+    expect(await screen.findByText("www moved to the platform.")).toBeTruthy();
+    expect(h.state.records.www).toEqual({ cname: "core-a.mock.test" });
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "Configuration files of core-a" })).getAllByText("Same value")).toHaveLength(2));
+    // core-b serves another domain than the recorded one.
+    expect(screen.getByText(/Core core-b serves the domain mock-old\.test, but the platform recorded mock\.test/)).toBeTruthy();
+    const generated = within(screen.getByRole("region", { name: "Answered by the platform" }));
+    expect(generated.getByText("reg")).toBeTruthy();
+    expect(generated.getByText("sso")).toBeTruthy();
+    expect(generated.getByText("Hosted sites")).toBeTruthy();
+  });
+
+  it("[PCDN21] moving a static entry needs dns:zone at the core too", async () => {
+    const state = seedDns() as unknown as Record<string, unknown>;
+    const h = renderModulePage(<DnsPage />, { mock: dnsMock, permissions: ALL, state });
+    await recordsTable();
+    await expect(h.call("admin", "admin/dns/records", { method: "POST", body: JSON.stringify({ subdomain: "www", records: { cname: "x.example.net" } }) })).rejects.toMatchObject({
+      status: 403,
+      data: { permission: "dns:zone" },
+    });
+    await expect(h.call("admin", "admin/dns/records", { method: "POST", body: JSON.stringify({ subdomain: "@", records: { txt: ["x"] } }) })).rejects.toMatchObject({ status: 403 });
   });
 
   it("[PCDN7] in the portal: a new record asks for a recent second factor, then is stored once", async () => {
@@ -254,7 +559,7 @@ describe("[PCDN] DNS records", () => {
     fireEvent.click(within(stepUp).getByRole("button", { name: "Confirm" }));
     expect(await screen.findByText("Record docs saved.")).toBeTruthy();
     expect(api.calls).toContain("stepUpAdminSession");
-    await waitFor(() => expect(within(screen.getByRole("table")).getByText("docs")).toBeTruthy());
+    await waitFor(async () => expect(within(await recordsTable()).getByText("docs")).toBeTruthy());
   });
 
   it("[PCDN12] in the portal: a cancelled step-up says so, and nothing is stored", async () => {
@@ -276,6 +581,6 @@ describe("[PCDN] DNS records", () => {
     fireEvent.click(within(stepUp).getByRole("button", { name: "Cancel" }));
     expect(await screen.findByText("Cancelled: the act needs a recent second factor.")).toBeTruthy();
     expect(document.body.textContent).not.toContain("renew it with POST");
-    expect(within(screen.getByRole("table")).getByText("status")).toBeTruthy();
+    expect(within(await recordsTable()).getByText("status")).toBeTruthy();
   });
 });
