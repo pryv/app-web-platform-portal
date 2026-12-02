@@ -9,6 +9,10 @@
   "filter": "Key contains",
   "download": "Download as JSON",
   "noKey": "No key matches.",
+  "about": {
+    "label": "What {{key}} does",
+    "parent": "About {{key}}:"
+  },
   "redactedSet": "redacted ({{class}}, {{type}}, set)",
   "redactedUnset": "redacted ({{class}}, {{type}}, not set)",
   "fingerprint": "fingerprint {{fingerprint}}",

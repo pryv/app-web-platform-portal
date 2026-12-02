@@ -86,6 +86,8 @@ export interface Column<T> {
   header: ReactNode;
   /** The cell; without it, `row[key]` as text. */
   render?: (row: T) => ReactNode;
+  /** Classes of the column's header and cells (a width, `whitespace-nowrap`, ...). */
+  className?: string;
 }
 
 /** A plain data table; `empty` is shown when there is no row. */
@@ -99,7 +101,7 @@ export function Table<T>(props: { columns: Column<T>[]; rows: readonly T[]; rowK
         <thead>
           <tr className="border-b border-divider">
             {props.columns.map((c) => (
-              <th key={c.key} scope="col" className="py-1 pr-3 font-medium">
+              <th key={c.key} scope="col" className={`py-1 pr-3 font-medium ${c.className ?? ""}`}>
                 {c.header}
               </th>
             ))}
@@ -109,7 +111,7 @@ export function Table<T>(props: { columns: Column<T>[]; rows: readonly T[]; rowK
           {props.rows.map((row) => (
             <tr key={props.rowKey(row)} className="border-b border-divider">
               {props.columns.map((c) => (
-                <td key={c.key} className="py-1 pr-3 align-top">
+                <td key={c.key} className={`py-1 pr-3 align-top ${c.className ?? ""}`}>
                   {c.render != null ? c.render(row) : String((row as Record<string, unknown>)[c.key] ?? "")}
                 </td>
               ))}

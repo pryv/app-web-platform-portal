@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { parseConfigDocs } from "../../../scripts/config-docs-parse.mjs";
+import { docFor } from "./api";
+
+const YAML = `# === PER-CORE: network bind ===
+http:
+  # The port the core listens on.
+  port: 3000
+  ip: 0.0.0.0 # The address it binds.
+
+# A note far from any key.
+
+logs:
+  # Daily files, kept \`days\` days.
+  rotation:
+    days: 14
+  text: |
+    # not a comment: block text
+    inner: not a key
+custom:
+  systemStreams:
+    account:
+    # The email field.
+    - id: email
+      # Inside a list item.
+      isShown: true
+  quoted: "a # b" # After a quoted hash.
+`;
+
+describe("[CDOC] configuration key descriptions", () => {
+  it("[CDOC1] comment lines above a key and an inline comment describe it; banners read as their title", () => {
+    const docs = parseConfigDocs(YAML);
+    expect(docs).toEqual({
+      http: "PER-CORE: network bind",
+      "http.port": "The port the core listens on.",
+      "http.ip": "The address it binds.",
+      "logs.rotation": "Daily files, kept `days` days.",
+      "custom.quoted": "After a quoted hash.",
+    });
+  });
+
+  it("[CDOC2] a key without a description reads its nearest described parent's", () => {
+    const docs = parseConfigDocs(YAML);
+    expect(docFor(docs, "logs.rotation.days")).toEqual({ key: "logs.rotation", text: "Daily files, kept `days` days." });
+    expect(docFor(docs, "http.port")).toEqual({ key: "http.port", text: "The port the core listens on." });
+    expect(docFor(docs, "custom.systemStreams")).toBeNull();
+  });
+});

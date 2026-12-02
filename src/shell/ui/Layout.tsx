@@ -118,7 +118,11 @@ export default function Layout() {
       )}
       <div className="mx-auto flex max-w-(--layout-max) flex-col gap-6 px-4 py-6 lg:flex-row">
         {nav.length > 0 && (
-          <nav aria-label={t(`spaces.${space}`)} className="lg:w-(--layout-nav-width) lg:shrink-0">
+          // Wide screens: the menu stays in view while the page scrolls, and scrolls on its own when taller than the window.
+          <nav
+            aria-label={t(`spaces.${space}`)}
+            className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:w-(--layout-nav-width) lg:shrink-0 lg:self-start lg:overflow-y-auto"
+          >
             <ul className="space-y-1">
               {nav.map((item) => (
                 <li key={`${item.moduleId}:${item.path}`}>

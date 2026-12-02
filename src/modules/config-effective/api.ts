@@ -34,6 +34,21 @@ export function valueText(entry: KeyEntry, t: (key: string, opts?: Record<string
   return typeof entry.value === "string" ? entry.value : JSON.stringify(entry.value);
 }
 
+/** What configuration keys do, by dotted key (`config-docs.json`, from the core's `config/default-config.yml` comments). */
+export type KeyDocs = Record<string, string>;
+
+/**
+ * The description of `key`, or of its nearest parent key that has one
+ * (`logs.file.rotation.days` reads `logs.file.rotation`'s); null without any.
+ */
+export function docFor(docs: KeyDocs, key: string): { key: string; text: string } | null {
+  for (let at = key; at !== ""; at = at.includes(".") ? at.slice(0, at.lastIndexOf(".")) : "") {
+    const text = docs[at];
+    if (text != null) return { key: at, text };
+  }
+  return null;
+}
+
 export function short(digest: string): string {
   return digest.slice(0, 12);
 }

@@ -61,6 +61,21 @@ describe("[CEFF] effective configuration module", () => {
     expect(within(b).getByRole("button", { name: "Download as JSON" })).toBeTruthy();
   });
 
+  it("[CEFF5] what a key does: an 'i' button opens its description, or its nearest described parent's", async () => {
+    renderShell();
+    await signIn();
+    const b = await region("core-b");
+    fireEvent.click(await within(b).findByRole("button", { name: "Show the keys" }));
+    const about = await within(b).findByRole("button", { name: "What http.port does" });
+    expect(about.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(about);
+    expect(about.getAttribute("aria-expanded")).toBe("true");
+    expect(within(b).getByText("About http:")).toBeTruthy();
+    expect(within(b).getByText(/network bind/)).toBeTruthy();
+    // A key the configuration comments do not describe (nor any parent): no button.
+    expect(within(b).queryByRole("button", { name: "What service.name does" })).toBeNull();
+  });
+
   it("[CEFF4] a core the roles do not reach says so", async () => {
     renderShell({ permissions: { owner: { "core-a": ["cores:read", "configEffective:read"], "core-b": [] } } });
     await signIn();

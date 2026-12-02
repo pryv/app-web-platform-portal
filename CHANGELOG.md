@@ -20,8 +20,19 @@
   that core (pages of 1000 until its total). A "Columns" chooser adds or removes columns among the fields the cores'
   lists carry (username, email, language, account id, core, and any other field a core sends); the username column
   stays. Fan-out modules can narrow `useFanOut` to some cores with its new optional third argument (core ids).
+- Effective configuration: an "i" button next to a key opens what the key does (its own description, or its nearest
+  described parent's, marked "About <parent>:"), with the text also as the button's tooltip. The descriptions are the
+  comments of the core's `config/default-config.yml`, collected by `node scripts/config-docs.mjs <open-pryv.io
+  checkout> [--ref <commit>] [--check]` into `src/modules/config-effective/config-docs.json` (loaded with the keys, as
+  a chunk of its own).
+- `Column.className` (contract table): classes of a column's header and cells.
 
 ### Changed
+
+- Effective configuration: the key and value columns share the width (long keys and values wrap anywhere), "From"
+  and "Scope" do not wrap.
+- The navigation menu stays in view while the page scrolls (wide screens) and scrolls on its own when taller than the
+  window.
 
 - Server snapshot taken from open-pryv.io 2.0.0-rc.97 (`57b61fe5`): the managed storage routes
   (`/system/admin/managed-storage/...`, accounts and retained data), the `managedStorage:read`, `managedStorage:write`

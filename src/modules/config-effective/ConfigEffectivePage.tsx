@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, FanOut, FormField, Notice, Table, TextInput, useFanOut, usePortal, type CoreRef } from "../../contract";
-import { short, valueText, type ConfigMeta, type EffectiveConfig, type KeyEntry } from "./api";
+import { docFor, short, valueText, type ConfigMeta, type EffectiveConfig, type KeyDocs, type KeyEntry } from "./api";
 
 /**
  * Each core's effective configuration (secrets redacted by the core): first
  * the digests only (`?digest=true`), compared between cores, then a core's
- * keys on request, with a filter and a JSON download.
+ * keys on request, with a filter, a JSON download and what each key does
+ * (an "i" button opens the description).
  */
 export default function ConfigEffectivePage() {
   const { t } = useTranslation("config-effective");
@@ -75,7 +76,21 @@ function CoreKeys(props: { core: CoreRef }) {
   const [doc, setDoc] = useState<EffectiveConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  const [docs, setDocs] = useState<KeyDocs | null>(null);
+  const [opened, setOpened] = useState<string[]>([]);
   const { core } = props;
+
+  // What each key does: the core's configuration comments, loaded with the keys (a chunk of its own).
+  useEffect(() => {
+    let live = true;
+    import("./config-docs.json").then(
+      (m) => live && setDocs((m.default as { keys: KeyDocs }).keys),
+      () => live && setDocs({}),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
 
   // Read once when shown (the component is mounted on request).
   useEffect(() => {
@@ -129,10 +144,41 @@ function CoreKeys(props: { core: CoreRef }) {
         rowKey={([k]) => k}
         empty={t("noKey")}
         columns={[
-          { key: "key", header: t("col.key"), render: ([k]) => <code>{k}</code> },
-          { key: "value", header: t("col.value"), render: ([, e]) => <span className="break-all">{valueText(e, t)}</span> },
-          { key: "source", header: t("col.source"), render: ([, e]) => e.source },
-          { key: "scope", header: t("col.scope"), render: ([, e]) => t(`scope.${e.scope}`) },
+          {
+            key: "key",
+            header: t("col.key"),
+            className: "w-[40%]",
+            render: ([k]) => {
+              const about = docs != null ? docFor(docs, k) : null;
+              const open = opened.includes(k);
+              return (
+                <>
+                  <code className="[overflow-wrap:anywhere]">{k}</code>
+                  {about != null && (
+                    <button
+                      type="button"
+                      className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full border border-divider align-middle text-xs text-muted hover:text-ink"
+                      aria-label={t("about.label", { key: k })}
+                      aria-expanded={open}
+                      title={about.text}
+                      onClick={() => setOpened((prev) => (open ? prev.filter((x) => x !== k) : [...prev, k]))}
+                    >
+                      i
+                    </button>
+                  )}
+                  {about != null && open && (
+                    <p className="mt-1 text-sm text-muted">
+                      {about.key !== k && <span className="font-medium">{t("about.parent", { key: about.key })} </span>}
+                      {about.text}
+                    </p>
+                  )}
+                </>
+              );
+            },
+          },
+          { key: "value", header: t("col.value"), className: "w-[40%]", render: ([, e]) => <span className="[overflow-wrap:anywhere]">{valueText(e, t)}</span> },
+          { key: "source", header: t("col.source"), className: "whitespace-nowrap", render: ([, e]) => e.source },
+          { key: "scope", header: t("col.scope"), className: "whitespace-nowrap", render: ([, e]) => t(`scope.${e.scope}`) },
         ]}
       />
     </>

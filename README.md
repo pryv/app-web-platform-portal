@@ -466,6 +466,7 @@ npm run lint        # oxlint
 npm run typecheck   # tsc
 npm run build       # production build in dist/, with per-route pages and the CSP check
 node scripts/server-snapshot.mjs ../open-pryv.io --check   # the server snapshot still matches a core checkout
+node scripts/config-docs.mjs ../open-pryv.io --check       # the configuration key descriptions still match it
 ```
 
 Serve the dev server behind [backloop.dev](https://backloop.dev) when it talks to a real platform over HTTPS.
