@@ -60,6 +60,21 @@ describe("[PBCF] platform configuration editor", () => {
     expect(within(pinned).getByText("Change it on a core that does not pin it")).toBeTruthy();
   });
 
+  it("[PBCF19] sections fold away; an 'i' opens what a key does (a level key reads its setting's text)", async () => {
+    renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL });
+    expect(await screen.findByText("Platform name")).toBeTruthy();
+    const about = within(rowOf("service.name")).getByRole("button", { name: "What service.name does" });
+    fireEvent.click(about);
+    expect(within(rowOf("service.name")).getByText(/shown by apps, the sign-in pages and the mails/)).toBeTruthy();
+    fireEvent.click(within(rowOf("oauth.clientRegistration.levels.nonValidated.consent")).getByRole("button", { name: /What .* does/ }));
+    expect(screen.getByText(/Whether accounts may consent to an app of this level/)).toBeTruthy();
+    const identity = screen.getByRole("button", { name: "Identity of the platform" });
+    expect(identity.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(identity);
+    expect(identity.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("Platform name")).toBeNull();
+  });
+
   it("[PBCF2] a change is confirmed with before, after and when it applies, and carries the revision read", async () => {
     const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL });
     await change("service.home", "https://example.com/");

@@ -5,6 +5,8 @@ import { Button, FormField, Modal, Notice, Select, Table, TextArea, TextInput, u
 import { keyPath, parseList, shownValue, writeFailure, type ConfigEntry, type ConfigList, type WriteFailure } from "./api";
 import { ALL_SECTIONS, editorFor, fromDraft, sectionOf, showValue, toDraft, type Editor, type SectionId } from "./keys";
 import ShownSection from "./ShownSection";
+import { AboutButton } from "../config-effective/AboutButton";
+import { useKeyDocs } from "../config-effective/keyDocs";
 
 /**
  * The platform configuration held in the platform store, edited key by key
@@ -29,6 +31,10 @@ export default function ConfigPage() {
   const [message, setMessage] = useState<{ tone: "success" | "danger"; text: ReactNode } | null>(null);
   const [busy, setBusy] = useState(false);
   const [dialog, confirm] = useConfirm();
+  const docs = useKeyDocs();
+  // Keys whose description is open; sections folded away.
+  const [opened, setOpened] = useState<string[]>([]);
+  const [folded, setFolded] = useState<string[]>([]);
 
   useEffect(() => {
     let live = true;
@@ -133,20 +139,51 @@ export default function ConfigPage() {
   const sectionsShown = section == null ? ALL_SECTIONS : [section];
   const restartKeys = entries.filter((e) => e.appliesAt === "restart" && e.source === "platform-db").map((e) => e.key);
 
+  /** What a key does: the portal's text for a store key, else the core's configuration comment. */
+  const aboutOf = (key: string): string | null => {
+    const level = /^oauth\.clientRegistration\.levels\.[^.]+\.(consent|scopeTemplate|maxGrants)$/.exec(key);
+    const own = t(level != null ? `about.level.${level[1]}` : `about.${key}`, { defaultValue: "" });
+    return own !== "" ? own : (docs?.[key] ?? null);
+  };
+
   const columns: Column<ConfigEntry>[] = [
     {
       key: "key",
       header: t("col.key"),
-      render: (e) => (
-        <>
-          <span className="font-medium">{t(`label.${e.key}`, { defaultValue: e.key })}</span>
-          <code className="block text-sm text-muted">{e.key}</code>
-        </>
-      ),
+      className: "whitespace-nowrap",
+      render: (e) => {
+        const about = opened.includes(e.key) ? aboutOf(e.key) : null;
+        return (
+          <>
+            <span className="font-medium">{t(`label.${e.key}`, { defaultValue: e.key })}</span>
+            <code className="block text-sm text-muted">{e.key}</code>
+            {about != null && <p className="mt-1 max-w-prose text-sm whitespace-normal text-muted">{about}</p>}
+          </>
+        );
+      },
+    },
+    {
+      key: "about",
+      header: <span className="sr-only">{t("about.column")}</span>,
+      className: "w-8",
+      render: (e) => {
+        const about = aboutOf(e.key);
+        if (about == null) return null;
+        const open = opened.includes(e.key);
+        return (
+          <AboutButton
+            label={t("about.label", { key: e.key })}
+            text={about}
+            open={open}
+            onToggle={() => setOpened((prev) => (open ? prev.filter((x) => x !== e.key) : [...prev, e.key]))}
+          />
+        );
+      },
     },
     {
       key: "value",
       header: t("col.value"),
+      className: "w-full",
       render: (e) => (
         <>
           <span className="break-all">{shownValue(e, e.effective, showValue, t("state.hidden"))}</span>
@@ -251,11 +288,25 @@ export default function ConfigPage() {
           if (s === "registration" || s === "account-policy") return <ShownSection key={s} section={s} />;
           const rows = entries.filter((e) => sectionOf(e.key) === s);
           if (rows.length === 0 && (section == null || s === "other")) return null;
+          const open = !folded.includes(s);
           return (
             <div key={s} className="mb-6" data-section={s}>
-              <h2 className="mb-1 text-lg font-medium">{t(`section.${s}`)}</h2>
+              {/* A section is the root of its keys: it folds away. */}
+              <h2 className="mb-1 text-lg font-medium">
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  className="hover:text-primary"
+                  onClick={() => setFolded((prev) => (open ? [...prev, s] : prev.filter((x) => x !== s)))}
+                >
+                  <span aria-hidden="true" className="inline-block w-5 text-muted">
+                    {open ? "▾" : "▸"}
+                  </span>
+                  {t(`section.${s}`)}
+                </button>
+              </h2>
               <p className="mb-2 text-sm text-muted">{t(`sectionHint.${s}`)}</p>
-              <Table columns={columns} rows={rows} rowKey={(e) => e.key} empty={t("sectionEmpty")} />
+              {open && <Table columns={columns} rows={rows} rowKey={(e) => e.key} empty={t("sectionEmpty")} />}
             </div>
           );
         })}

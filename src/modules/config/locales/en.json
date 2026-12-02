@@ -160,5 +160,24 @@
       "label": "Account policy",
       "hint": "Password and second-factor rules (shown; changed in the core's files)."
     }
-  }
+  },
+  "about": {
+    "label": "What {{key}} does",
+    "column": "What it does",
+    "service.name": "The platform's name, shown by apps, the sign-in pages and the mails.",
+    "service.home": "The platform's home page (https), linked from apps and mails.",
+    "service.support": "Where account holders get help (https), linked from apps and mails.",
+    "service.terms": "The terms of use account holders accept (https).",
+    "service.eventTypes": "The event types catalogue every core validates events with (https). Read by service info at once; event validation takes it at each core's next start.",
+    "service.assets.definitions": "What every app's sign-in button and the sign-in pages load (https): logos, colours, texts.",
+    "oauth.clientRegistration.mode": "How OAuth apps are registered: curated (the operator registers them) or delegated (developers register their own through the developer space).",
+    "oauth.clientRegistration.whoMayRegister": "In delegated mode, which accounts may register apps: validatedPublishers (accounts whose publisher the operator validated) or anyAccount.",
+    "level.consent": "Whether accounts may consent to an app of this level: allow, testers (only the app's testers) or refuse.",
+    "level.scopeTemplate": "The widest scope an app of this level may get; a request for more is refused.",
+    "level.maxGrants": "How many accounts an app of this level may reach (1 to 100 000); past it a new consent is refused.",
+    "portal.spaces": "The spaces this portal shows on the platform: admin, developer, or both.",
+    "portal.modules.disabled": "Module ids this portal hides on the platform (no navigation entry; their pages say so).",
+    "portal.modules.order": "Module ids in the order the navigation lists them."
+  },
+  "sectionToggle": "Show or hide {{section}}"
 }

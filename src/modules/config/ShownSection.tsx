@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { ApiError, Table, usePortal, type Column } from "../../contract";
 import { registrationMode, showValue, type EffectiveEntry as KeyEntry } from "./keys";
+import { AboutButton } from "../config-effective/AboutButton";
+import { useKeyDocs } from "../config-effective/keyDocs";
 
 /**
  * A section decided by each core's configuration files, not by the platform
@@ -21,6 +23,9 @@ export default function ShownSection(props: { section: "registration" | "account
   const coreId = core?.id;
   const allowed = (context?.permissions ?? []).includes("configEffective:read");
   const [result, setResult] = useState<{ core: string | undefined; keys?: Record<string, KeyEntry>; error?: string } | null>(null);
+  const docs = useKeyDocs();
+  const [opened, setOpened] = useState<string[]>([]);
+  const [unfolded, setUnfolded] = useState(true);
 
   useEffect(() => {
     if (!allowed) return;
@@ -50,19 +55,54 @@ export default function ShownSection(props: { section: "registration" | "account
   const manageTokens = (context?.capabilities ?? []).includes("invitations") && permissions.includes("invitations:read");
 
   const columns: Column<Row>[] = [
-    { key: "key", header: t("col.key"), render: (r) => <code>{r.key}</code> },
-    { key: "value", header: t("col.value"), render: (r) => (r.entry.redacted === true ? t("shown.redacted") : showValue(r.entry.value)) },
-    { key: "source", header: t("col.source"), render: (r) => r.entry.source ?? "" },
+    {
+      key: "key",
+      header: t("col.key"),
+      className: "whitespace-nowrap",
+      render: (r) => (
+        <>
+          <code>{r.key}</code>
+          {opened.includes(r.key) && docs?.[r.key] != null && <p className="mt-1 max-w-prose text-sm whitespace-normal text-muted">{docs[r.key]}</p>}
+        </>
+      ),
+    },
+    {
+      key: "about",
+      header: <span className="sr-only">{t("about.column")}</span>,
+      className: "w-8",
+      render: (r) => {
+        const about = docs?.[r.key];
+        if (about == null) return null;
+        const open = opened.includes(r.key);
+        return (
+          <AboutButton
+            label={t("about.label", { key: r.key })}
+            text={about}
+            open={open}
+            onToggle={() => setOpened((prev) => (open ? prev.filter((x) => x !== r.key) : [...prev, r.key]))}
+          />
+        );
+      },
+    },
+    { key: "value", header: t("col.value"), className: "w-full", render: (r) => (r.entry.redacted === true ? t("shown.redacted") : showValue(r.entry.value)) },
+    { key: "source", header: t("col.source"), className: "whitespace-nowrap", render: (r) => r.entry.source ?? "" },
   ];
 
   return (
     <div className="mb-6" data-section={props.section}>
-      <h2 className="mb-1 text-lg font-medium">{t(`section.${props.section}`)}</h2>
+      <h2 className="mb-1 text-lg font-medium">
+        <button type="button" aria-expanded={unfolded} className="hover:text-primary" onClick={() => setUnfolded(!unfolded)}>
+          <span aria-hidden="true" className="inline-block w-5 text-muted">
+            {unfolded ? "▾" : "▸"}
+          </span>
+          {t(`section.${props.section}`)}
+        </button>
+      </h2>
       <p className="mb-2 text-sm text-muted">{t(`sectionHint.${props.section}`)}</p>
-      {!allowed && <p className="text-muted">{t("shown.noPermission")}</p>}
-      {allowed && current == null && <p role="status">{t("loading")}</p>}
-      {current?.error != null && <p className="text-muted">{t("shown.error", { message: current.error })}</p>}
-      {current?.keys != null && (
+      {unfolded && !allowed && <p className="text-muted">{t("shown.noPermission")}</p>}
+      {unfolded && allowed && current == null && <p role="status">{t("loading")}</p>}
+      {unfolded && current?.error != null && <p className="text-muted">{t("shown.error", { message: current.error })}</p>}
+      {unfolded && current?.keys != null && (
         <>
           {props.section === "registration" && (
             <>

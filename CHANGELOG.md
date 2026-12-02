@@ -36,6 +36,9 @@
 - Mail and Platform configuration: a template or a key opens in a dialog over the list (it opened below a long
   list, out of sight, so "Edit" seemed to do nothing); its confirmation shows over it. `Modal` takes `wide` (an
   editor: wider, scrolls inside).
+- Platform configuration: each section is the root of its keys and folds away; an "i" column opens what a key does
+  (the portal's own text for the platform-store keys, the core's configuration comment for the others, also in the
+  Registration and Account policy sections); key names never break, the value takes the rest of the width.
 - DNS records: the record form opens in a dialog; each type is a row with a "Type" list of the types the core serves
   for runtime records (A, AAAA, CNAME, TXT) and its values field after it (hint and example adapted to the type);
   "Add a type" adds another (each type once per name), "Remove" takes one off.

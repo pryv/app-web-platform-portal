@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, FanOut, FormField, Notice, Table, TextInput, useFanOut, usePortal, type CoreRef } from "../../contract";
-import { groupsOf, short, treeRows, valueText, type ConfigMeta, type EffectiveConfig, type KeyDocs, type TreeRow } from "./api";
+import { groupsOf, short, treeRows, valueText, type ConfigMeta, type EffectiveConfig, type TreeRow } from "./api";
+import { AboutButton } from "./AboutButton";
+import { useKeyDocs } from "./keyDocs";
 
 /**
  * Each core's effective configuration (secrets redacted by the core): first
@@ -77,23 +79,12 @@ function CoreKeys(props: { core: CoreRef }) {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [onlyKeys, setOnlyKeys] = useState(false);
-  const [docs, setDocs] = useState<KeyDocs | null>(null);
+  // What each key does: the core's configuration comments (a chunk of its own).
+  const docs = useKeyDocs();
   const [opened, setOpened] = useState<string[]>([]);
   // Groups of keys open in the tree (without a filter).
   const [expanded, setExpanded] = useState<string[]>([]);
   const { core } = props;
-
-  // What each key does: the core's configuration comments, loaded with the keys (a chunk of its own).
-  useEffect(() => {
-    let live = true;
-    import("./config-docs.json").then(
-      (m) => live && setDocs((m.default as { keys: KeyDocs }).keys),
-      () => live && setDocs({}),
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
 
   // Read once when shown (the component is mounted on request).
   useEffect(() => {
@@ -211,16 +202,12 @@ function CoreKeys(props: { core: CoreRef }) {
               if (about == null) return null;
               const aboutOpen = opened.includes(r.path);
               return (
-                <button
-                  type="button"
-                  className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-divider text-xs text-muted hover:text-ink"
-                  aria-label={t("about.label", { key: r.path })}
-                  aria-expanded={aboutOpen}
-                  title={about}
-                  onClick={() => setOpened((prev) => (aboutOpen ? prev.filter((x) => x !== r.path) : [...prev, r.path]))}
-                >
-                  i
-                </button>
+                <AboutButton
+                  label={t("about.label", { key: r.path })}
+                  text={about}
+                  open={aboutOpen}
+                  onToggle={() => setOpened((prev) => (aboutOpen ? prev.filter((x) => x !== r.path) : [...prev, r.path]))}
+                />
               );
             },
           },
