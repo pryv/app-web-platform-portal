@@ -66,7 +66,11 @@ export interface OauthMockState {
   delegates?: Record<string, string[]>;
   /** Accounts with a delegate recorded by username only that the home core cannot resolve. */
   unverified?: string[];
-  /** Accounts whose home core cannot read the delegation records now (503). */
+  /** Active team members (account ids) of each account, as its home core reads its membership accesses. */
+  members?: Record<string, string[]>;
+  /** Accounts with a membership recorded without account id whose member the home core cannot resolve. */
+  membershipUnverified?: string[];
+  /** Accounts whose home core cannot read the delegation records or memberships now (503). */
   checkUnavailable?: string[];
   [key: string]: unknown;
 }
@@ -330,12 +334,15 @@ const CONFLICT_TEXT: Record<string, string> = {
   "own-account": "the reviewing administrator's account is the owner",
   "delegate-of-owner": "the reviewing administrator's account is an active delegate of the owner",
   "delegation-unverified": "a delegate of the owner could not be told apart from the reviewing administrator's account",
+  "member-of-owner": "the reviewing administrator's account is a member of the owner's account",
+  "membership-unverified": "a member of the owner's account could not be told apart from the reviewing administrator's account",
 };
 
 /**
  * Separation of duties, as the core checks it for an administrator session
  * (every caller of the mock is one): the reviewer's own account (decided on
- * any core), then, on the owner's home core only, the owner's delegates.
+ * any core), then, on the owner's home core only, the owner's delegates and
+ * its team members (memberships).
  * Every other core answers 421 `not-home-core` (`data.check:
  * 'review-conflict'`), having written nothing; a home core that cannot read
  * the delegation records answers 503 `review-conflict-unavailable`.
@@ -357,10 +364,13 @@ function reviewConflict(call: MockCall, ownerId: string | undefined, data: Recor
     throw new ApiError(421, "not-home-core", `The account that owns ${subject} is not on this core: its home core serves this request.`, { ...data, check: "review-conflict" });
   }
   if ((s.checkUnavailable ?? []).includes(ownerId)) {
-    throw new ApiError(503, "review-conflict-unavailable", `Whether the reviewing administrator acts for the owner of ${subject} could not be checked: nothing was done, retry later.`, { ...data, check: "review-conflict" });
+    throw new ApiError(503, "review-conflict-unavailable", `Whether the reviewing administrator is related to the owner of ${subject} could not be checked: nothing was done, retry later.`, { ...data, check: "review-conflict" });
   }
   if ((s.delegates?.[ownerId] ?? []).includes(reviewer)) refuse("delegate-of-owner");
   if ((s.unverified ?? []).includes(ownerId)) refuse("delegation-unverified");
+  // Then the owner's team members (any team, any level), after the delegates.
+  if ((s.members?.[ownerId] ?? []).includes(reviewer)) refuse("member-of-owner");
+  if ((s.membershipUnverified ?? []).includes(ownerId)) refuse("membership-unverified");
 }
 
 /** One act: params checked, the row read, `decide` answers the next row (or null: unchanged). `separation`: checked for a conflict of interest. */

@@ -52,6 +52,9 @@
   and `managedStorage:delete` permissions (write and delete ask for a recent second factor) and the `managedStorage`
   capability, offered only when the core's managed storage is active. No route the portal calls changed. No module
   uses them yet.
+- OAuth review: the refusals for a team member of the account the act is about, which the core gives from
+  open-pryv.io 2.0.0-rc.98 (`member-of-owner`, `membership-unverified`), are worded like the other conflict
+  reasons instead of the generic text; the mock API refuses them too.
 - `scripts/server-snapshot.mjs` reads every route list an area file exports, and a list made of other lists
   (`...OTHER_ROUTES`), as the core's managed storage file does.
 
