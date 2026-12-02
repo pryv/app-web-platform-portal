@@ -55,6 +55,9 @@
 - OAuth review: the refusals for a team member of the account the act is about, which the core gives from
   open-pryv.io 2.0.0-rc.98 (`member-of-owner`, `membership-unverified`), are worded like the other conflict
   reasons instead of the generic text; the mock API refuses them too.
+- OAuth review: the refusals for an active delegate of a team member of the account the act is about, which the
+  core gives from open-pryv.io 2.0.0-rc.98 (`delegate-of-member`, `member-delegation-unverified`), are worded the
+  same way; the mock API refuses them for the members on the owner's home core, as the core does.
 - `scripts/server-snapshot.mjs` reads every route list an area file exports, and a list made of other lists
   (`...OTHER_ROUTES`), as the core's managed storage file does.
 

@@ -114,6 +114,39 @@ describe("[OARC] review acts decided on the owner's home core", () => {
     expect(h.s.clients["dev-sleep-tracker"].validation).toBeUndefined();
   });
 
+  it("[OARC4e] an active delegate of a team member on the owner's core: refused with the reason, nothing changed", async () => {
+    const h = open("/oauth-review/client#id=dev-sleep-tracker", {
+      change: (s) => {
+        s.members = { "id-dev-alice": ["id-carol"] };
+        s.delegates = { "id-carol": ["id-owner"] };
+        s.homeCores["id-carol"] = "core-a";
+      },
+    });
+    await approve();
+    expect(await screen.findByText("Refused: your account acts as a delegate for a team member of this account. Another reviewer decides; nothing was changed.")).toBeTruthy();
+    expect(h.s.clients["dev-sleep-tracker"].validation).toBeUndefined();
+  });
+
+  it("[OARC4f] member-delegation-unverified", async () => {
+    const h = open("/oauth-review/client#id=dev-sleep-tracker", { change: (s) => (s.memberDelegationUnverified = ["id-dev-alice"]) });
+    await approve();
+    expect(await screen.findByText(/a delegate of a team member of this account could not be told apart from your account/)).toBeTruthy();
+    expect(h.s.clients["dev-sleep-tracker"].validation).toBeUndefined();
+  });
+
+  it("[OARC4g] a delegate of a team member whose account is on another core is not seen: the act is done", async () => {
+    const h = open("/oauth-review/client#id=dev-sleep-tracker", {
+      change: (s) => {
+        s.members = { "id-dev-alice": ["id-carol"] };
+        s.delegates = { "id-carol": ["id-owner"] };
+        s.homeCores["id-carol"] = "core-b";
+      },
+    });
+    await approve();
+    expect(await screen.findByText("Approved. Decided on core-a, the core of the account that owns it.")).toBeTruthy();
+    expect(h.s.clients["dev-sleep-tracker"].validation?.app).toBeDefined();
+  });
+
   it("[OARC5] the home core cannot check now (503): a retryable error, never a pass; the search stops there", async () => {
     // core-c fails the first time (not reached), then answers 421 like any core that does not hold the account.
     let failOnce = true;
