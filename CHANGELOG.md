@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0 - <date>
+## 0.5.0 - 2026-12-02
 
 Administration pages tuned for daily use, and the DNS zone. A second factor set up from the portal when
 administrators need one, an account menu, the accounts list searched per core with its own columns, the effective
