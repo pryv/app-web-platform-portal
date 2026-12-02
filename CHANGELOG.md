@@ -1,8 +1,30 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - <date>
+
+Administration pages tuned for daily use, and the DNS zone. A second factor set up from the portal when
+administrators need one, an account menu, the accounts list searched per core with its own columns, the effective
+configuration as a tree with key descriptions, platform configuration sections that fold, editors in dialogs, the
+whole window width with the navigation in view, and a DNS page that shows the platform's whole zone (the bare
+domain, MX and CAA records, the configuration files' entries, where each core stands) with the core's lockdown of
+`dns:zone` respected. The OAuth review words the team-member refusals of the core. Checked with the mock API and
+the contract test against the core's sources of 2.0.0-rc.98. The default entry of core 2.0.0-rc.98.
 
 ### Added
+
+- DNS records: the page shows the platform's whole zone, read through the current core.
+  - The bare domain: each type with where it comes from (the platform store, the core's configuration files, or
+    generated), editors for A, AAAA, MX, TXT and CAA, NS and SOA under "Advanced", "Take over from the files" and
+    "Back to the files". Changing it needs the owner's permission `dns:zone`.
+  - MX and CAA records in the record dialog, next to A, AAAA, CNAME and TXT.
+  - "Applied on": after a write every core is asked to reload the records (`POST /system/admin/dns/refresh`) and
+    each one's digest (`GET /system/admin/dns/zone`) says whether it serves the current records, still serves the
+    previous ones, did not confirm or runs no DNS server, with a retry per core.
+  - A CAA set that would stop the certificate renewal, or an NS set that would delegate the zone away, is
+    explained and sent again only once confirmed. Cores of an earlier release grey out the bare domain, MX and CAA.
+  - The static entries of each core's configuration files, with their state against the platform store, and "Move
+    to the platform" (`dns:zone`); the names the platform answers itself; a core whose DNS domain differs from the
+    recorded one is shown in red.
 
 - When administrators must sign in with a second factor and the sign-in used none, the admin entry, the claim page
   (which now says the code was not used and stays valid until it expires) and the setup step "First administrator"
@@ -45,13 +67,12 @@
   (the portal's own text for the platform-store keys, the core's configuration comment for the others, also in the
   Registration and Account policy sections); key names never break, the value takes the rest of the width.
 - DNS records: the record form opens in a dialog; each type is a row with a "Type" list of the types the core serves
-  for runtime records (A, AAAA, CNAME, TXT) and its values field after it (hint and example adapted to the type);
+  for runtime records (A, AAAA, CNAME, TXT, and MX and CAA) and its values field after it (hint and example adapted to the type);
   "Add a type" adds another (each type once per name), "Remove" takes one off.
 - The page uses the whole window width (`--layout-max: none`; a theme may set a cap). Effective configuration: key
   names never break inside, the value takes the rest of the width.
 - The navigation menu stays in view while the page scrolls (wide screens) and scrolls on its own when taller than the
   window.
-
 - Server snapshot taken from open-pryv.io 2.0.0-rc.98 (`3647be2d`): the DNS zone routes (`GET
   /system/admin/dns/zone` and `POST /system/admin/dns/refresh`, permission `dns:read`) and the `dns:zone`
   permission (the owner's only, a platform-wide write), which the DNS page uses; their mock routes are no longer
