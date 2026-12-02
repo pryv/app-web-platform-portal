@@ -618,6 +618,8 @@ export type Refusal =
   | { kind: "lock-out" }
   /** 403 naming `dns:zone`: the bare domain, or moving a static entry, needs it. */
   | { kind: "needs-zone" }
+  /** 403 `admin-lockdown-permission` naming `dns:zone`: this core's lockdown refuses the bare domain and the moves. */
+  | { kind: "zone-locked" }
   | { kind: "step-up-cancelled" }
   | { kind: "locked" }
   | { kind: "not-here" }
@@ -636,6 +638,7 @@ export function refusalOf(err: unknown, subdomain = ""): Refusal {
   if (err.status === 409 && err.id === "dns-caa-blocks-certificates") return { kind: "caa-blocks" };
   if (err.status === 409 && err.id === "would-lock-out") return { kind: "lock-out" };
   if (err.id === "step-up-cancelled") return { kind: "step-up-cancelled" };
+  if (err.status === 403 && err.id === "admin-lockdown-permission" && data.permission === "dns:zone") return { kind: "zone-locked" };
   if (err.status === 403 && err.id != null && err.id.startsWith("admin-lockdown")) return { kind: "locked" };
   if (err.status === 403 && data.permission === "dns:zone") return { kind: "needs-zone" };
   if (err.status === 404) return { kind: "not-here" };

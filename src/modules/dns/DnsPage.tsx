@@ -55,6 +55,8 @@ function refusalText(err: unknown, t: T, subdomain = ""): string {
       return t("error.coresNotReady", { cores: r.cores.join(", ") });
     case "needs-zone":
       return t("error.needsZone");
+    case "zone-locked":
+      return t("error.zoneLocked");
     case "step-up-cancelled":
       return t("error.stepUpCancelled");
     case "locked":
@@ -73,7 +75,9 @@ export default function DnsPage() {
   const { api, core, cores, context, readOnly } = usePortal();
   const permissions = context?.permissions ?? [];
   const mayWrite = !readOnly && permissions.includes("dns:write");
-  const mayZone = mayWrite && permissions.includes("dns:zone");
+  // This core's lockdown may refuse the acts of dns:zone whatever the roles (`admin.lockdown.permissions.refused`).
+  const zoneLocked = (context?.refusedPermissions ?? []).includes("dns:zone");
+  const mayZone = mayWrite && permissions.includes("dns:zone") && !zoneLocked;
   const [round, setRound] = useState(0);
   const key = `${core?.id}:${round}`;
   const [result, setResult] = useState<{ key: string; rows?: DnsRecord[]; apex?: ApexRow | null; error?: string } | null>(null);
@@ -294,7 +298,8 @@ export default function DnsPage() {
       {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
       <AppliedOn zones={zones} writer={core?.id ?? null} onRetry={retry} />
       <DomainMismatch zones={zones} />
-      {mayWrite && !mayZone && <Notice>{t("noZone")}</Notice>}
+      {mayWrite && zoneLocked && <Notice tone="warning">{t("zoneLocked")}</Notice>}
+      {mayWrite && !zoneLocked && !mayZone && <Notice>{t("noZone")}</Notice>}
       {notReady.length > 0 && <Notice tone="warning">{t("notReady", { cores: notReady.join(", ") })}</Notice>}
       {here?.status === "loading" && zone == null && <p role="status">{t("loading")}</p>}
       {here?.status === "error" && <Notice tone="danger">{t("zoneError", { message: here.error.message })}</Notice>}

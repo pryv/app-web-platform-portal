@@ -49,7 +49,7 @@ const CORES: CoreRef[] = [
  * call goes to the mock as the named core, after the admin gate's permission
  * check and the step-up (always recent here). Writes go through core-a.
  */
-function renderTwoCores(opts: { state?: DnsMockState; permissions?: string[] } = {}) {
+function renderTwoCores(opts: { state?: DnsMockState; permissions?: string[]; refusedPermissions?: string[] } = {}) {
   const state = (opts.state ?? seedDns()) as unknown as Record<string, unknown>;
   const permissions = opts.permissions ?? ZONE;
   const calls: string[] = [];
@@ -88,7 +88,7 @@ function renderTwoCores(opts: { state?: DnsMockState; permissions?: string[] } =
     username: "owner",
     core: CORES[0],
     cores: CORES,
-    context: { coreId: "core-a", hosting: "eu-1", setup: "ready", capabilities: ["dns"], lockdown: {}, lockdownKeys: [], permissions, denied: [], localPolicy: null },
+    context: { coreId: "core-a", hosting: "eu-1", setup: "ready", capabilities: ["dns"], lockdown: {}, lockdownKeys: [], refusedPermissions: opts.refusedPermissions, permissions, denied: [], localPolicy: null },
     readOnly: false,
     setup: null,
     developer: null,
@@ -309,6 +309,7 @@ describe("[PCDN] DNS records", () => {
     expect(refusalOf(new ApiError(409, "dns-name-reserved", "m"), "_acme-challenge")).toEqual({ kind: "reserved", acme: true });
     expect(refusalOf(new ApiError(409, "dns-cores-not-ready", "m", { cores: ["core-c"] }))).toEqual({ kind: "cores-not-ready", cores: ["core-c"] });
     expect(refusalOf(new ApiError(403, "forbidden", "m", { permission: "dns:zone" }))).toEqual({ kind: "needs-zone" });
+    expect(refusalOf(new ApiError(403, "admin-lockdown-permission", "m", { permission: "dns:zone" }))).toEqual({ kind: "zone-locked" });
   });
 
   it("[PCDN15] MX and CAA: validated as the core does, typed as rows, listed as values", async () => {
@@ -480,6 +481,19 @@ describe("[PCDN] DNS records", () => {
   it("[PCDN19] without dns:zone the bare domain and the files' entries are read-only; cores of an earlier release grey out the bare domain, MX and CAA", async () => {
     renderTwoCores({ permissions: ALL });
     expect(await screen.findByText(/changing them needs the permission dns:zone/)).toBeTruthy();
+    const card = within(await bareDomain());
+    await waitFor(() => expect(card.getByText("10 mail.mock.test")).toBeTruthy());
+    expect(card.queryAllByRole("button")).toEqual([]);
+    expect(await screen.findByRole("region", { name: "Configuration files of core-a" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Move/ })).toBeNull();
+    // Records stay editable (dns:write).
+    expect(screen.getByRole("button", { name: "Edit status" })).toBeTruthy();
+  });
+
+  it("[PCDN19c] dns:zone refused by the core's lockdown: the bare domain and the files' entries are read-only for an owner, and the page says why", async () => {
+    renderTwoCores({ refusedPermissions: ["dns:zone"] });
+    expect(await screen.findByText(/The operator refuses the permission dns:zone on this core/)).toBeTruthy();
+    expect(screen.queryByText(/changing them needs the permission dns:zone/)).toBeNull();
     const card = within(await bareDomain());
     await waitFor(() => expect(card.getByText("10 mail.mock.test")).toBeTruthy());
     expect(card.queryAllByRole("button")).toEqual([]);

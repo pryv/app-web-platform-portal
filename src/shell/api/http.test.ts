@@ -160,6 +160,7 @@ describe("[HTTP] portal API over HTTP", () => {
       capabilities: ["users", "cores"],
       lockdown: {},
       lockdownKeys: [],
+      refusedPermissions: [],
       permissions: ["cores:read", "users:read"],
       denied: [],
       localPolicy: null,
@@ -357,7 +358,7 @@ describe("[HTTP] portal API over HTTP", () => {
               ],
             },
             capabilities: ["config", "dns"],
-            lockdown: { capabilities: { dns: "readonly", mail: "hidden", users: "editable" }, platformConfig: { readonly: ["service.name"] } },
+            lockdown: { capabilities: { dns: "readonly", mail: "hidden", users: "editable" }, platformConfig: { readonly: ["service.name"] }, permissions: { refused: ["dns:zone"] } },
             localPolicy: { acceptReplicatedGrants: true, requireLocalScope: ["config:write"], localRoles: [] },
           },
           ...META,
@@ -367,6 +368,7 @@ describe("[HTTP] portal API over HTTP", () => {
     const ctx = await new HttpPortalApi(ROOT, impl).portalContext(session(), core);
     expect(ctx.lockdown).toEqual({ dns: "readonly", mail: "hidden" });
     expect(ctx.lockdownKeys).toEqual(["service.name"]);
+    expect(ctx.refusedPermissions).toEqual(["dns:zone"]);
     expect(ctx.denied).toEqual([
       { permission: "config:write", reason: "local-policy" },
       { permission: "dns:write", reason: "scope" },

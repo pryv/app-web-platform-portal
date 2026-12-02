@@ -63,6 +63,8 @@ export interface MockScenario {
   capabilities: string[];
   lockdown: PortalContext["lockdown"];
   lockdownKeys: string[];
+  /** Permissions whose own acts the core refuses (`admin.lockdown.permissions.refused`). */
+  refusedPermissions: string[];
   localPolicy: LocalPolicyView | null;
   /** Administrator codes not redeemed yet. */
   claimCodes: Record<string, { role: string; scope: string }>;
@@ -126,6 +128,7 @@ export function defaultScenario(): MockScenario {
     capabilities: [...SERVER_CAPABILITIES],
     lockdown: {},
     lockdownKeys: [],
+    refusedPermissions: [],
     localPolicy: null,
     claimCodes: { [MOCK_CLAIM_CODE]: { role: "viewer", scope: "platform" } },
     setupCode: MOCK_SETUP_CODE,
@@ -374,6 +377,7 @@ export class MockPortalApi implements PortalApi {
       capabilities: this.scenario.capabilities.filter((c) => this.scenario.lockdown[c] !== "hidden"),
       lockdown: this.scenario.lockdown,
       lockdownKeys: this.scenario.lockdownKeys,
+      refusedPermissions: this.scenario.refusedPermissions,
       permissions: this.permissionsOn(username, core.id),
       denied: this.scenario.denied[username]?.[core.id] ?? [],
       localPolicy: this.scenario.localPolicy,

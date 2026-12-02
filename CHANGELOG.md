@@ -28,6 +28,11 @@
   checkout> [--ref <commit>] [--check]` into `src/modules/config-effective/config-docs.json` (loaded with the keys, as
   a chunk of its own).
 - `Column.className` (contract table): classes of a column's header and cells.
+- A core's lockdown may refuse a permission's own acts whatever the roles (`lockdown.permissions.refused` in the
+  portal context, from open-pryv.io 2.0.0-rc.98): modules get it as `PortalContext.refusedPermissions`
+  (optional). When it refuses `dns:zone`, the DNS page shows the bare domain and the configuration files' entries
+  read-only, even for an owner, and says why; a write the core refuses with `admin-lockdown-permission` is told
+  the same way.
 
 ### Changed
 

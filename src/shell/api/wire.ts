@@ -114,7 +114,8 @@ function parseLocalPolicy(raw: unknown): LocalPolicyView | null {
  * `GET /system/admin/portal/context`: `{ portalContext: { core: { id, url },
  * setup: { state }, subject: { kind, userId, permissions, denied },
  * capabilities, portal, adminSession, lockdown?: { capabilities: { <name>:
- * state }, platformConfig: { readonly: [keys] } }, localPolicy? } }`, mapped
+ * state }, platformConfig: { readonly: [keys] }, permissions?: { refused:
+ * [names] } }, localPolicy? } }`, mapped
  * to the module contract's `PortalContext`. `core` is the core the call went
  * to (its hosting comes from the core list).
  */
@@ -135,6 +136,7 @@ export function parsePortalContext(body: unknown, core: CoreRef): PortalContext 
     capabilities: strings(ctx.capabilities),
     lockdown,
     lockdownKeys: strings(sub(lockdownRaw.platformConfig).readonly),
+    refusedPermissions: strings(sub(lockdownRaw.permissions).refused),
     permissions: strings(subject.permissions),
     denied: parseDenied(subject.denied),
     localPolicy: parseLocalPolicy(ctx.localPolicy),

@@ -135,6 +135,11 @@ export interface PortalContext {
   lockdown: Record<string, LockdownState>;
   /** Platform configuration keys that cannot be changed through this core (`admin.lockdown.platformConfig.readonly`). */
   lockdownKeys: string[];
+  /**
+   * Permissions whose own acts this core refuses whatever the roles (`admin.lockdown.permissions.refused`,
+   * for example `dns:zone`); absent or empty when it refuses none (a core before 2.0.0-rc.98 never sends it).
+   */
+  refusedPermissions?: string[];
   /** Permission names the caller holds on this core (`users:read`, ...). */
   permissions: string[];
   /** Permissions of the caller's roles not held on this core, with the reason. */
