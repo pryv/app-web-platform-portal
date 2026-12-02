@@ -70,6 +70,8 @@ export interface OauthMockState {
   members?: Record<string, string[]>;
   /** Accounts with a membership recorded without account id whose member the home core cannot resolve. */
   membershipUnverified?: string[];
+  /** Accounts one of whose members (on the home core) has a delegate recorded without account id that the home core cannot resolve. */
+  memberDelegationUnverified?: string[];
   /** Accounts whose home core cannot read the delegation records or memberships now (503). */
   checkUnavailable?: string[];
   [key: string]: unknown;
@@ -336,13 +338,16 @@ const CONFLICT_TEXT: Record<string, string> = {
   "delegation-unverified": "a delegate of the owner could not be told apart from the reviewing administrator's account",
   "member-of-owner": "the reviewing administrator's account is a member of the owner's account",
   "membership-unverified": "a member of the owner's account could not be told apart from the reviewing administrator's account",
+  "delegate-of-member": "the reviewing administrator's account is an active delegate of a member of the owner's account",
+  "member-delegation-unverified": "a delegate of a member of the owner's account could not be told apart from the reviewing administrator's account",
 };
 
 /**
  * Separation of duties, as the core checks it for an administrator session
  * (every caller of the mock is one): the reviewer's own account (decided on
- * any core), then, on the owner's home core only, the owner's delegates and
- * its team members (memberships).
+ * any core), then, on the owner's home core only, the owner's delegates, its
+ * team members (memberships), and the active delegates of the members whose
+ * account is on that core (a member on another core is not read).
  * Every other core answers 421 `not-home-core` (`data.check:
  * 'review-conflict'`), having written nothing; a home core that cannot read
  * the delegation records answers 503 `review-conflict-unavailable`.
@@ -371,6 +376,11 @@ function reviewConflict(call: MockCall, ownerId: string | undefined, data: Recor
   // Then the owner's team members (any team, any level), after the delegates.
   if ((s.members?.[ownerId] ?? []).includes(reviewer)) refuse("member-of-owner");
   if ((s.membershipUnverified ?? []).includes(ownerId)) refuse("membership-unverified");
+  // Last, the active delegates of the members on the owner's home core; a match decides first.
+  const home = homeOf(call, ownerId);
+  const localMembers = (s.members?.[ownerId] ?? []).filter((m) => m !== ownerId && homeOf(call, m) === home);
+  if (localMembers.some((m) => (s.delegates?.[m] ?? []).includes(reviewer))) refuse("delegate-of-member");
+  if ((s.memberDelegationUnverified ?? []).includes(ownerId)) refuse("member-delegation-unverified");
 }
 
 /** One act: params checked, the row read, `decide` answers the next row (or null: unchanged). `separation`: checked for a conflict of interest. */
