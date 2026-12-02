@@ -37,16 +37,65 @@ export function valueText(entry: KeyEntry, t: (key: string, opts?: Record<string
 /** What configuration keys do, by dotted key (`config-docs.json`, from the core's `config/default-config.yml` comments). */
 export type KeyDocs = Record<string, string>;
 
+/** One line of the key tree: a group of keys (a dotted prefix) or a key. */
+export interface TreeRow {
+  /** The dotted path (`logs.file.rotation`). */
+  path: string;
+  /** Its last part (`rotation`). */
+  name: string;
+  depth: number;
+  /** Keys below it (0 for a key without keys below). */
+  count: number;
+}
+
+interface TreeNode {
+  children: Map<string, TreeNode>;
+  count: number;
+}
+
 /**
- * The description of `key`, or of its nearest parent key that has one
- * (`logs.file.rotation.days` reads `logs.file.rotation`'s); null without any.
+ * The visible lines of the tree of `keys` (dotted paths), groups and keys in
+ * name order: the lines below a group only when `isOpen(group path)`.
  */
-export function docFor(docs: KeyDocs, key: string): { key: string; text: string } | null {
-  for (let at = key; at !== ""; at = at.includes(".") ? at.slice(0, at.lastIndexOf(".")) : "") {
-    const text = docs[at];
-    if (text != null) return { key: at, text };
+export function treeRows(keys: readonly string[], isOpen: (path: string) => boolean): TreeRow[] {
+  const root: TreeNode = { children: new Map(), count: 0 };
+  for (const key of keys) {
+    let node = root;
+    for (const part of key.split(".")) {
+      let child = node.children.get(part);
+      if (child == null) {
+        child = { children: new Map(), count: 0 };
+        node.children.set(part, child);
+      }
+      node = child;
+    }
   }
-  return null;
+  const countOf = (node: TreeNode): number => {
+    node.count = [...node.children.values()].reduce((n, c) => n + (c.children.size === 0 ? 1 : countOf(c)), 0);
+    return node.count;
+  };
+  countOf(root);
+  const rows: TreeRow[] = [];
+  const walk = (node: TreeNode, prefix: string, depth: number) => {
+    for (const name of [...node.children.keys()].sort()) {
+      const child = node.children.get(name) as TreeNode;
+      const path = prefix === "" ? name : `${prefix}.${name}`;
+      rows.push({ path, name, depth, count: child.count });
+      if (child.children.size > 0 && isOpen(path)) walk(child, path, depth + 1);
+    }
+  };
+  walk(root, "", 0);
+  return rows;
+}
+
+/** Every group (dotted prefix) above the given keys. */
+export function groupsOf(keys: readonly string[]): string[] {
+  const groups = new Set<string>();
+  for (const key of keys) {
+    const parts = key.split(".");
+    for (let i = 1; i < parts.length; i++) groups.add(parts.slice(0, i).join("."));
+  }
+  return [...groups];
 }
 
 export function short(digest: string): string {

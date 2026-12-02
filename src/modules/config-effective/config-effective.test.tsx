@@ -53,27 +53,45 @@ describe("[CEFF] effective configuration module", () => {
     await signIn();
     const b = await region("core-b");
     fireEvent.click(await within(b).findByRole("button", { name: "Show the keys" }));
+    fireEvent.click(await within(b).findByRole("button", { name: "Expand all" }));
     expect(await within(b).findByText("redacted (secret, string, set)")).toBeTruthy();
     expect(within(b).getByText("Mock platform")).toBeTruthy();
     expect(api.calls).toContain("admin core-b admin/config/effective");
-    fireEvent.change(within(b).getByLabelText("Key contains"), { target: { value: "http" } });
-    await waitFor(() => expect(within(b).getAllByRole("row")).toHaveLength(2));
+    fireEvent.click(within(b).getByLabelText("Only keys"));
+    fireEvent.change(within(b).getByLabelText(/^Filter/), { target: { value: "http" } });
+    // The header, the group `http` and its key `port`.
+    await waitFor(() => expect(within(b).getAllByRole("row")).toHaveLength(3));
+    // `http` is the core's "network bind" group: no key name says so; what the keys do (the default) does.
+    fireEvent.change(within(b).getByLabelText(/^Filter/), { target: { value: "network bind" } });
+    await waitFor(() => expect(within(b).queryAllByRole("row")).toHaveLength(0));
+    fireEvent.click(within(b).getByLabelText("Only keys"));
+    await waitFor(() => expect(within(b).getAllByRole("row")).toHaveLength(3));
+    expect(within(b).getByText("port")).toBeTruthy();
     expect(within(b).getByRole("button", { name: "Download as JSON" })).toBeTruthy();
   });
 
-  it("[CEFF5] what a key does: an 'i' button opens its description, or its nearest described parent's", async () => {
+  it("[CEFF5] the keys as a tree: groups open and close; an 'i' button opens what a group or key does", async () => {
     renderShell();
     await signIn();
     const b = await region("core-b");
     fireEvent.click(await within(b).findByRole("button", { name: "Show the keys" }));
-    const about = await within(b).findByRole("button", { name: "What http.port does" });
-    expect(about.getAttribute("aria-expanded")).toBe("false");
+    const service = await within(b).findByRole("button", { name: "service" });
+    expect(service.getAttribute("aria-expanded")).toBe("false");
+    expect(within(b).queryByText("Mock platform")).toBeNull();
+    fireEvent.click(service);
+    expect(service.getAttribute("aria-expanded")).toBe("true");
+    expect(within(b).getByText("name")).toBeTruthy();
+    expect(within(b).getByText("Mock platform")).toBeTruthy();
+    fireEvent.click(service);
+    expect(within(b).queryByText("Mock platform")).toBeNull();
+    // The group `http` is described by the configuration comments, its key `port` is not.
+    const about = within(b).getByRole("button", { name: "What http does" });
     fireEvent.click(about);
     expect(about.getAttribute("aria-expanded")).toBe("true");
-    expect(within(b).getByText("About http:")).toBeTruthy();
     expect(within(b).getByText(/network bind/)).toBeTruthy();
-    // A key the configuration comments do not describe (nor any parent): no button.
-    expect(within(b).queryByRole("button", { name: "What service.name does" })).toBeNull();
+    fireEvent.click(within(b).getByRole("button", { name: "http" }));
+    expect(within(b).getByText("port")).toBeTruthy();
+    expect(within(b).queryByRole("button", { name: "What http.port does" })).toBeNull();
   });
 
   it("[CEFF4] a core the roles do not reach says so", async () => {

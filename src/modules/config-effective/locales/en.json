@@ -6,12 +6,22 @@
   "reload": "Read again",
   "loading": "Loading...",
   "showKeys": "Show the keys",
-  "filter": "Key contains",
+  "filter": {
+    "label": "Filter",
+    "hint": "Matches key names and what they do.",
+    "hintKeys": "Matches key names only.",
+    "onlyKeys": "Only keys"
+  },
   "download": "Download as JSON",
   "noKey": "No key matches.",
   "about": {
-    "label": "What {{key}} does",
-    "parent": "About {{key}}:"
+    "label": "What {{key}} does"
+  },
+  "tree": {
+    "expandAll": "Expand all",
+    "collapseAll": "Collapse all",
+    "count_one": "{{count}} key",
+    "count_other": "{{count}} keys"
   },
   "redactedSet": "redacted ({{class}}, {{type}}, set)",
   "redactedUnset": "redacted ({{class}}, {{type}}, not set)",
@@ -27,6 +37,7 @@
   },
   "col": {
     "key": "Key",
+    "about": "What it does",
     "value": "Value",
     "source": "From",
     "scope": "Scope"

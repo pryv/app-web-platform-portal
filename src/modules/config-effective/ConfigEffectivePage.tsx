@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, FanOut, FormField, Notice, Table, TextInput, useFanOut, usePortal, type CoreRef } from "../../contract";
-import { docFor, short, valueText, type ConfigMeta, type EffectiveConfig, type KeyDocs, type KeyEntry } from "./api";
+import { groupsOf, short, treeRows, valueText, type ConfigMeta, type EffectiveConfig, type KeyDocs, type TreeRow } from "./api";
 
 /**
  * Each core's effective configuration (secrets redacted by the core): first
@@ -76,8 +76,11 @@ function CoreKeys(props: { core: CoreRef }) {
   const [doc, setDoc] = useState<EffectiveConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  const [onlyKeys, setOnlyKeys] = useState(false);
   const [docs, setDocs] = useState<KeyDocs | null>(null);
   const [opened, setOpened] = useState<string[]>([]);
+  // Groups of keys open in the tree (without a filter).
+  const [expanded, setExpanded] = useState<string[]>([]);
   const { core } = props;
 
   // What each key does: the core's configuration comments, loaded with the keys (a chunk of its own).
@@ -106,12 +109,16 @@ function CoreKeys(props: { core: CoreRef }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [core.id]);
 
+  const needle = filter.trim().toLowerCase();
   const rows = useMemo(() => {
-    const needle = filter.trim().toLowerCase();
-    return Object.entries(doc?.keys ?? {})
-      .filter(([k]) => needle === "" || k.toLowerCase().includes(needle))
-      .sort(([a], [b]) => (a < b ? -1 : 1));
-  }, [doc, filter]);
+    // A key matches by its name, or (unless "only keys") by its description or a group's above it.
+    const described = (k: string) => [k, ...groupsOf([k])].some((p) => docs?.[p]?.toLowerCase().includes(needle) === true);
+    const matches = Object.keys(doc?.keys ?? {}).filter((k) => needle === "" || k.toLowerCase().includes(needle) || (!onlyKeys && described(k)));
+    // A filter opens every group holding a matching key.
+    const open = new Set(needle === "" ? expanded : groupsOf(matches));
+    return treeRows(matches, (p) => open.has(p));
+  }, [doc, docs, needle, onlyKeys, expanded]);
+  const allGroups = useMemo(() => groupsOf(Object.keys(doc?.keys ?? {})), [doc]);
 
   function download() {
     if (doc == null || typeof URL.createObjectURL !== "function") return;
@@ -131,54 +138,110 @@ function CoreKeys(props: { core: CoreRef }) {
     <>
       <div className="mb-2 flex flex-wrap items-end gap-2">
         <div className="grow">
-          <FormField label={t("filter")}>
+          <FormField label={t("filter.label")} hint={t(onlyKeys ? "filter.hintKeys" : "filter.hint")}>
             <TextInput value={filter} onChange={(e) => setFilter(e.target.value)} autoComplete="off" />
           </FormField>
         </div>
+        <label className="mb-3 flex items-center gap-1 self-center text-sm">
+          <input type="checkbox" checked={onlyKeys} onChange={(e) => setOnlyKeys(e.target.checked)} />
+          {t("filter.onlyKeys")}
+        </label>
         <Button variant="secondary" className="mb-3" onClick={download}>
           {t("download")}
         </Button>
       </div>
-      <Table<[string, KeyEntry]>
+      <div className="mb-2 flex gap-2">
+        <Button variant="secondary" disabled={needle !== ""} onClick={() => setExpanded(allGroups)}>
+          {t("tree.expandAll")}
+        </Button>
+        <Button variant="secondary" disabled={needle !== ""} onClick={() => setExpanded([])}>
+          {t("tree.collapseAll")}
+        </Button>
+      </div>
+      <Table<TreeRow>
         rows={rows}
-        rowKey={([k]) => k}
+        rowKey={(r) => r.path}
         empty={t("noKey")}
         columns={[
           {
             key: "key",
             header: t("col.key"),
             className: "w-[40%]",
-            render: ([k]) => {
-              const about = docs != null ? docFor(docs, k) : null;
-              const open = opened.includes(k);
+            render: (r) => {
+              const entry = doc.keys[r.path];
+              const group = r.count > 0;
+              const open = needle !== "" || expanded.includes(r.path);
+              const about = docs?.[r.path];
+              const aboutOpen = opened.includes(r.path);
               return (
-                <>
-                  <code className="[overflow-wrap:anywhere]">{k}</code>
-                  {about != null && (
+                // The description, once opened with the "i" of its line, reads under the name.
+                <div style={{ paddingLeft: `${r.depth * 1.25}rem` }}>
+                  {group ? (
                     <button
                       type="button"
-                      className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full border border-divider align-middle text-xs text-muted hover:text-ink"
-                      aria-label={t("about.label", { key: k })}
                       aria-expanded={open}
-                      title={about.text}
-                      onClick={() => setOpened((prev) => (open ? prev.filter((x) => x !== k) : [...prev, k]))}
+                      disabled={needle !== ""}
+                      title={r.path}
+                      className="font-mono [overflow-wrap:anywhere] hover:text-primary"
+                      onClick={() => setExpanded((prev) => (open ? prev.filter((x) => x !== r.path && !x.startsWith(`${r.path}.`)) : [...prev, r.path]))}
                     >
-                      i
+                      <span aria-hidden="true" className="inline-block w-4 text-muted">
+                        {open ? "▾" : "▸"}
+                      </span>
+                      {r.name}
                     </button>
+                  ) : (
+                    <code title={r.path} className="ml-4 [overflow-wrap:anywhere]">
+                      {r.name}
+                    </code>
                   )}
-                  {about != null && open && (
-                    <p className="mt-1 text-sm text-muted">
-                      {about.key !== k && <span className="font-medium">{t("about.parent", { key: about.key })} </span>}
-                      {about.text}
-                    </p>
-                  )}
-                </>
+                  {entry == null && group && <span className="ml-2 text-sm text-muted">{t("tree.count", { count: r.count })}</span>}
+                  {about != null && aboutOpen && <p className="mt-1 ml-4 text-sm text-muted">{about}</p>}
+                </div>
               );
             },
           },
-          { key: "value", header: t("col.value"), className: "w-[40%]", render: ([, e]) => <span className="[overflow-wrap:anywhere]">{valueText(e, t)}</span> },
-          { key: "source", header: t("col.source"), className: "whitespace-nowrap", render: ([, e]) => e.source },
-          { key: "scope", header: t("col.scope"), className: "whitespace-nowrap", render: ([, e]) => t(`scope.${e.scope}`) },
+          {
+            key: "about",
+            header: <span className="sr-only">{t("col.about")}</span>,
+            className: "w-8",
+            render: (r) => {
+              const about = docs?.[r.path];
+              if (about == null) return null;
+              const aboutOpen = opened.includes(r.path);
+              return (
+                <button
+                  type="button"
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-divider text-xs text-muted hover:text-ink"
+                  aria-label={t("about.label", { key: r.path })}
+                  aria-expanded={aboutOpen}
+                  title={about}
+                  onClick={() => setOpened((prev) => (aboutOpen ? prev.filter((x) => x !== r.path) : [...prev, r.path]))}
+                >
+                  i
+                </button>
+              );
+            },
+          },
+          {
+            key: "value",
+            header: t("col.value"),
+            className: "w-[40%]",
+            render: (r) => {
+              const entry = doc.keys[r.path];
+              return entry != null ? <span className="[overflow-wrap:anywhere]">{valueText(entry, t)}</span> : null;
+            },
+          },
+          { key: "source", header: t("col.source"), className: "whitespace-nowrap", render: (r) => doc.keys[r.path]?.source ?? null },
+          {
+            key: "scope",
+            header: t("col.scope"),
+            className: "whitespace-nowrap",
+            render: (r) => {
+              const entry = doc.keys[r.path];
+              return entry != null ? t(`scope.${entry.scope}`) : null;
+            },
+          },
         ]}
       />
     </>

@@ -20,8 +20,10 @@
   that core (pages of 1000 until its total). A "Columns" chooser adds or removes columns among the fields the cores'
   lists carry (username, email, language, account id, core, and any other field a core sends); the username column
   stays. Fan-out modules can narrow `useFanOut` to some cores with its new optional third argument (core ids).
-- Effective configuration: an "i" button next to a key opens what the key does (its own description, or its nearest
-  described parent's, marked "About <parent>:"), with the text also as the button's tooltip. The descriptions are the
+- Effective configuration: the keys are a tree of their dotted groups (closed by default, "Expand all" / "Collapse
+  all", a group shows its key count). "Filter" matches key names and what they do (a key's description or a group's
+  above it); "Only keys" matches names only; a filter opens the groups holding a match. An "i" column opens what a
+  group or key does (its description under its name, and as the button's tooltip). The descriptions are the
   comments of the core's `config/default-config.yml`, collected by `node scripts/config-docs.mjs <open-pryv.io
   checkout> [--ref <commit>] [--check]` into `src/modules/config-effective/config-docs.json` (loaded with the keys, as
   a chunk of its own).

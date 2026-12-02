@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseConfigDocs } from "../../../scripts/config-docs-parse.mjs";
-import { docFor } from "./api";
+import { groupsOf, treeRows, type TreeRow } from "./api";
 
 const YAML = `# === PER-CORE: network bind ===
 http:
@@ -39,10 +39,19 @@ describe("[CDOC] configuration key descriptions", () => {
     });
   });
 
-  it("[CDOC2] a key without a description reads its nearest described parent's", () => {
-    const docs = parseConfigDocs(YAML);
-    expect(docFor(docs, "logs.rotation.days")).toEqual({ key: "logs.rotation", text: "Daily files, kept `days` days." });
-    expect(docFor(docs, "http.port")).toEqual({ key: "http.port", text: "The port the core listens on." });
-    expect(docFor(docs, "custom.systemStreams")).toBeNull();
+  it("[CDOC2] the key tree: groups in name order with their key counts, lines below a group only when it is open", () => {
+    const keys = ["logs.file.path", "logs.file.rotation.days", "http.port", "logs.console.level", "auth.adminAccessKey"];
+    const line = (r: TreeRow) => `${"  ".repeat(r.depth)}${r.name}${r.count > 0 ? ` (${r.count})` : ""}`;
+    expect(treeRows(keys, () => false).map(line)).toEqual(["auth (1)", "http (1)", "logs (3)"]);
+    expect(treeRows(keys, (p) => ["logs", "logs.file"].includes(p)).map(line)).toEqual([
+      "auth (1)",
+      "http (1)",
+      "logs (3)",
+      "  console (1)",
+      "  file (2)",
+      "    path",
+      "    rotation (1)",
+    ]);
+    expect(groupsOf(keys).sort()).toEqual(["auth", "http", "logs", "logs.console", "logs.file", "logs.file.rotation"]);
   });
 });
