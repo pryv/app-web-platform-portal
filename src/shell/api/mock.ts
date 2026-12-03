@@ -486,7 +486,9 @@ export class MockPortalApi implements PortalApi {
     const req = request(path, init);
     if (req.method === "GET" && req.path === "admin/cores") {
       if (!granted.includes("cores:read")) throw notFound();
-      return { cores: this.scenario.cores.map((c, i) => ({ ...c, userCount: 10 * (i + 1) })) } as T;
+      // As the next core release: each core's release, and its secrets' fingerprints to `config:security` only.
+      const fingerprints = granted.includes("config:security") ? { secretFingerprints: { "auth.adminAccessKey": "1a2b3c4d", "cluster.peerKey": "5e6f7a8b" } } : {};
+      return { cores: this.scenario.cores.map((c, i) => ({ ...c, userCount: 10 * (i + 1), release: "2.0.0-mock", ...fingerprints })) } as T;
     }
     if (req.method === "GET" && req.path === "admin/session") {
       return { adminSession: await this.sessionInfo(session, core) } as T;

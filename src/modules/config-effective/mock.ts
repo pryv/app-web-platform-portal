@@ -1,6 +1,6 @@
 import { ApiError } from "../../contract/errors";
 import { defineMock, type MockCall } from "../../contract/mock";
-import type { ConfigMeta, KeyEntry } from "./api";
+import type { ConfigMeta, FileLine, KeyEntry } from "./api";
 
 /**
  * Mock route of the effective configuration (`npm run dev:mock`, tests): the
@@ -36,6 +36,17 @@ function keys(call: MockCall): Record<string, KeyEntry> {
   };
 }
 
+/** The files report of the next core release (absent with `?digest=true`). */
+function files(): Record<string, FileLine> {
+  return {
+    "core.id": { status: "floor", reason: "identity of this core: read before the defaults", layers: ["override-file"] },
+    "auth.adminAccessKey": { status: "floor", reason: "a secret that works with the platform store down", layers: ["override-file"] },
+    "service.name": { status: "removable", reason: "equal to the platform store row, which this core applies", layers: ["override-file"] },
+    "service.support": { status: "movable", reason: "the platform store can hold it (bin/platform-config.js seed, or the portal)", layers: ["override-file", "env"] },
+    "http.port": { status: "removable", reason: "equal to the default: the core reads the same value without this line", layers: ["env"] },
+  };
+}
+
 export default defineMock({
   admin: [
     {
@@ -45,7 +56,7 @@ export default defineMock({
       handle: (call) => {
         const digest = call.query.get("digest");
         if (digest != null && digest !== "true" && digest !== "false") throw new ApiError(400, "invalid-parameters-format", "`digest` must be `true` or `false`.");
-        return digest === "true" ? { configMeta: meta(call) } : { configMeta: meta(call), keys: keys(call) };
+        return digest === "true" ? { configMeta: meta(call) } : { configMeta: meta(call), keys: keys(call), files: files() };
       },
     },
   ],

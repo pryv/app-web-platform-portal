@@ -24,6 +24,40 @@ export type KeyEntry = {
 export interface EffectiveConfig {
   configMeta: ConfigMeta;
   keys: Record<string, KeyEntry>;
+  /** The lines of this core's configuration files and what can be done with each; absent on a core that does not report it. */
+  files?: Record<string, FileLine>;
+}
+
+/**
+ * One key set in the core's operator layers (`files` of the effective
+ * configuration): `removable` (the core reads the same value without the
+ * line), `movable` (the platform store can hold it), `floor` (it stays in the
+ * files), with the core's reason and the layers that set it.
+ */
+export interface FileLine {
+  status: "floor" | "movable" | "removable";
+  reason: string;
+  layers: string[];
+}
+
+export const FILE_STATUSES = ["removable", "movable", "floor"] as const;
+
+/** The report's lines, by status (the order of `FILE_STATUSES`), each sorted by key; malformed lines left out. */
+export function fileGroups(files: unknown): Record<FileLine["status"], Array<FileLine & { key: string }>> {
+  const out: Record<FileLine["status"], Array<FileLine & { key: string }>> = { removable: [], movable: [], floor: [] };
+  if (files == null || typeof files !== "object") return out;
+  for (const [key, raw] of Object.entries(files as Record<string, unknown>)) {
+    const line = raw as Partial<FileLine> | null;
+    if (line == null || !FILE_STATUSES.includes(line.status as FileLine["status"])) continue;
+    out[line.status as FileLine["status"]].push({
+      key,
+      status: line.status as FileLine["status"],
+      reason: typeof line.reason === "string" ? line.reason : "",
+      layers: Array.isArray(line.layers) ? line.layers.filter((l): l is string => typeof l === "string") : [],
+    });
+  }
+  for (const s of FILE_STATUSES) out[s].sort((a, b) => a.key.localeCompare(b.key));
+  return out;
 }
 
 export function valueText(entry: KeyEntry, t: (key: string, opts?: Record<string, unknown>) => string): string {

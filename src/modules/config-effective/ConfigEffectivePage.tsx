@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Button, FanOut, FormField, Notice, Table, TextInput, useFanOut, usePortal, type CoreRef } from "../../contract";
 import { groupsOf, short, treeRows, valueText, type ConfigMeta, type EffectiveConfig, type TreeRow } from "./api";
 import { AboutButton } from "./AboutButton";
+import { CoreFiles } from "./CoreFiles";
 import { useKeyDocs } from "./keyDocs";
 
 /**
@@ -39,6 +40,7 @@ function CoreConfig(props: { core: CoreRef; meta: ConfigMeta; reference: ConfigM
   const { t } = useTranslation("config-effective");
   const { meta, reference } = props;
   const [open, setOpen] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false);
   return (
     <>
       <dl className="mb-3 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
@@ -61,13 +63,24 @@ function CoreConfig(props: { core: CoreRef; meta: ConfigMeta; reference: ConfigM
         </dd>
       </dl>
       {meta.unknownTopLevelKeys.length > 0 && <Notice tone="warning">{t("meta.unknownKeys", { keys: meta.unknownTopLevelKeys.join(", ") })}</Notice>}
-      {open ? (
-        <CoreKeys core={props.core} />
-      ) : (
-        <Button variant="secondary" onClick={() => setOpen(true)}>
-          {t("showKeys")}
+      <div className="mb-2 flex flex-wrap gap-2">
+        {!open && (
+          <Button variant="secondary" onClick={() => setOpen(true)}>
+            {t("showKeys")}
+          </Button>
+        )}
+        <Button variant="secondary" aria-expanded={filesOpen} onClick={() => setFilesOpen((v) => !v)}>
+          {t(filesOpen ? "files.hide" : "files.show")}
         </Button>
+      </div>
+      {filesOpen && (
+        <div className="mb-3">
+          <h3 className="mb-1 text-base font-medium">{t("files.title")}</h3>
+          <p className="mb-2 text-sm text-muted">{t("files.intro")}</p>
+          <CoreFiles core={props.core} />
+        </div>
       )}
+      {open && <CoreKeys core={props.core} />}
     </>
   );
 }

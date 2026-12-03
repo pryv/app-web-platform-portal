@@ -6,6 +6,10 @@ import App from "../../shell/App";
 import { MockPortalApi, defaultScenario, type MockScenario } from "../../shell/api/mock";
 import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
 import { ShellProvider } from "../../shell/ShellProvider";
+import { defineMock } from "../../contract/mock";
+import { renderModulePage } from "../config/testHarness";
+import ConfigEffectivePage from "./ConfigEffectivePage";
+import effectiveMock from "./mock";
 
 function renderShell(scenario: Partial<MockScenario> = {}) {
   const api = new MockPortalApi({ mfa: [], ...scenario });
@@ -92,6 +96,44 @@ describe("[CEFF] effective configuration module", () => {
     fireEvent.click(within(b).getByRole("button", { name: "http" }));
     expect(within(b).getByText("port")).toBeTruthy();
     expect(within(b).queryByRole("button", { name: "What http.port does" })).toBeNull();
+  });
+
+  it("[CEFF6] a core's configuration files: each line grouped by what can be done with it, no value shown", async () => {
+    const api = renderShell();
+    await signIn();
+    const b = await region("core-b");
+    fireEvent.click(await within(b).findByRole("button", { name: "Configuration files" }));
+    expect(await within(b).findByText("2 can be removed, 1 can move to the platform store, 2 stay in the files.")).toBeTruthy();
+    const removable = within(b).getByRole("region", { name: "Can be removed" });
+    expect(within(removable).getByText("service.name")).toBeTruthy();
+    expect(within(removable).getByText("http.port")).toBeTruthy();
+    expect(within(removable).getByText("equal to the default: the core reads the same value without this line")).toBeTruthy();
+    const movable = within(b).getByRole("region", { name: "Can move to the platform store" });
+    expect(within(movable).getByText("override file, environment")).toBeTruthy();
+    const floor = within(b).getByRole("region", { name: "Stay in the files" });
+    expect(within(floor).getByText("auth.adminAccessKey")).toBeTruthy();
+    expect(api.calls).toContain("admin core-b admin/config/effective");
+    fireEvent.click(within(b).getByRole("button", { name: "Hide the configuration files" }));
+    expect(within(b).queryByRole("region", { name: "Can be removed" })).toBeNull();
+  });
+
+  it("[CEFF7] a core that does not report its files says so", async () => {
+    const mock = defineMock({
+      admin: [
+        {
+          method: "GET",
+          path: "admin/config/effective",
+          permission: "configEffective:read",
+          handle: (call) => {
+            const { files: _files, ...older } = effectiveMock.admin![0].handle(call) as Record<string, unknown>;
+            return older;
+          },
+        },
+      ],
+    });
+    renderModulePage(<ConfigEffectivePage />, { mock });
+    fireEvent.click(await screen.findByRole("button", { name: "Configuration files" }));
+    expect(await screen.findByText(/does not report its configuration files/)).toBeTruthy();
   });
 
   it("[CEFF4] a core the roles do not reach says so", async () => {

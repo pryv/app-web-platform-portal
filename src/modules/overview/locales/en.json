@@ -9,6 +9,27 @@
     "id": "Core",
     "hosting": "Hosting",
     "status": "Status",
+    "release": "Release",
     "users": "Accounts"
+  },
+  "secrets": {
+    "title": "Shared secrets",
+    "intro": "Each core holds the platform-wide secrets in its own files. A fingerprint (a keyed hash, which tells nothing of the secret) shows whether two cores hold the same one.",
+    "ownerOnly": "Whether the cores hold the same secrets is visible to the owner (config:security).",
+    "noneSent": "No core publishes the fingerprints of its secrets (a release before them, or secrets not set or too weak to publish).",
+    "allSame": "Every core that publishes a secret's fingerprint holds the same secret.",
+    "differs": "The cores do not hold the same secret for: {{keys}}. Copy the right value into the files of the cores that differ, then restart them.",
+    "col": {
+      "key": "Secret",
+      "state": "On the cores",
+      "detail": "Fingerprints"
+    },
+    "state": {
+      "same": "same",
+      "differs": "differs",
+      "unpublished": "not published"
+    },
+    "group": "{{fingerprint}}: {{cores}}",
+    "notPublished": "not published by {{cores}}"
   }
 }

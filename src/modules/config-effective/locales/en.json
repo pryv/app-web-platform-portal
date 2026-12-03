@@ -45,5 +45,37 @@
   "scope": {
     "platform": "platform",
     "core": "this core"
+  },
+  "files": {
+    "show": "Configuration files",
+    "hide": "Hide the configuration files",
+    "title": "Configuration files",
+    "intro": "The keys this core's own files and environment set, and what can be done with each line. Values are not shown; the files are changed on the core's host.",
+    "notReported": "This core does not report its configuration files (a release before the files report).",
+    "none": "This core's files and environment set no key.",
+    "summary": "{{removable}} can be removed, {{movable}} can move to the platform store, {{floor}} stay in the files.",
+    "status": {
+      "removable": "Can be removed",
+      "movable": "Can move to the platform store",
+      "floor": "Stay in the files"
+    },
+    "hint": {
+      "removable": "The core reads the same value without the line (the default, or the platform store value it applies).",
+      "movable": "The platform store can hold the key: set it there (the portal's platform configuration or the command line), then remove the line.",
+      "floor": "Needed before the platform store answers, specific to this core, or kept on purpose."
+    },
+    "col": {
+      "reason": "Why",
+      "layers": "Set in"
+    },
+    "layer": {
+      "override-file": "override file",
+      "bootstrap-file": "bootstrap file",
+      "host-config": "host configuration",
+      "argv": "command line",
+      "env": "environment",
+      "base-file": "base file",
+      "base": "base file"
+    }
   }
 }
