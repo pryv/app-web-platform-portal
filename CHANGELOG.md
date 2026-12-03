@@ -23,6 +23,14 @@ report and secret fingerprints; every new field is optional, so a page keeps wor
 - Overview: each core's release, and "Shared secrets" for the owner (`config:security`): whether every core holds
   the same platform-wide secrets, compared by fingerprint, and which cores differ.
 
+### Fixed
+
+- DNS topology without `platform.apiRoot` (the portal served as `https://<site>.<domain>/`): `/system/*` calls
+  no longer go to `https://reg.<domain>/`, where a core answers 404. The portal finds a core at boot: its own
+  origin when a core answers `/system/setup/status` there, else the first core of the platform's hostings
+  (`GET /hostings` on the API root) that answers, never a `reg.`, `access.` or `mfa.` host. Service info and
+  registration stay on the API root; an explicit `platform.apiRoot` still wins.
+
 ## 0.5.0 - 2026-12-02
 
 Administration pages tuned for daily use, and the DNS zone. A second factor set up from the portal when

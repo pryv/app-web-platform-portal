@@ -22,11 +22,11 @@ void (async () => {
   const local = await loadLocalSettings(basePath);
   applyTheme(local.theme);
   const platform = resolvePlatform(window.location, basePath, local.apiRoot);
-  const api = await createPortalApi(platform.apiRoot);
+  const { api, systemRoot } = await createPortalApi(platform, window.location.origin);
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <BrowserRouter basename={routerBasename(basePath)}>
-        <ShellProvider api={api} apiRoot={platform.apiRoot} local={local} modules={MODULES}>
+        <ShellProvider api={api} apiRoot={platform.apiRoot} systemRoot={systemRoot} local={local} modules={MODULES}>
           <App modules={MODULES} />
         </ShellProvider>
       </BrowserRouter>

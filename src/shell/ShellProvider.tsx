@@ -97,6 +97,8 @@ interface PendingStepUp {
 export function ShellProvider(props: {
   api: PortalApi;
   apiRoot: string;
+  /** The core `/system/*` goes to (default: the API root); null when none was found. */
+  systemRoot?: string | null;
   local: LocalSettings;
   modules: readonly PortalModule[];
   debug?: boolean;
@@ -850,6 +852,7 @@ export function ShellProvider(props: {
     boot,
     local,
     apiRoot: props.apiRoot,
+    systemRoot: props.systemRoot === undefined ? props.apiRoot : props.systemRoot,
     allModules,
     modules,
     session,

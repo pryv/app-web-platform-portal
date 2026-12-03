@@ -6,7 +6,7 @@
  * `static:` folder may set:
  *
  *   {
- *     "platform": { "apiRoot": "https://reg.example.com/" },
+ *     "platform": { "apiRoot": "https://core-a.example.com/" },
  *     "session": { "idleMinutes": 15 },
  *     "theme": { "default": "system" },
  *     "debug": { "showGatedModules": false }

@@ -97,7 +97,7 @@ from the published build, not from your platform):
 
 | Key | Meaning |
 |---|---|
-| `platform.apiRoot` | Where the platform's API is. Unset: derived from the portal's own address (see [Serving](#serving)). Set it for a portal hosted outside the platform. On a DNS-topology platform it is a core's URL (`https://<core id>.<domain>/`, the core's `publicUrl`), never `https://reg.<domain>/`: a core answers `/system/*` on its own host only (on `reg.` the path is read as `/reg/system/...` and answers 404, so the portal says "The platform cannot be reached"). Never read from a link. |
+| `platform.apiRoot` | Where the platform's API is. Unset: derived from the portal's own address, and on a DNS-topology platform the portal finds a core for `/system/*` itself (see [Serving](#serving)). Set it for a portal hosted outside the platform, or to pin one core. On a DNS-topology platform it is a core's URL (`https://<core id>.<domain>/`, the core's `publicUrl`), never `https://reg.<domain>/`: a core answers `/system/*` on its own host only (on `reg.` the path is read as `/reg/system/...` and answers 404, so the portal says "The platform cannot be reached"). Never read from a link. |
 | `session.idleMinutes` | Sign-out after this many minutes without a click or key press (1 to 60, default 15). |
 | `theme.default` | `light`, `dark` or `system` (follows the device). |
 | `debug.showGatedModules` | For module developers: show modules whose capability, permission or lockdown gate fails. The server still refuses the calls. |
@@ -111,7 +111,7 @@ holding an unpacked release.
 | Topology | Address of the portal | API root the portal uses |
 |---|---|---|
 | Without DNS (single core) | `<publicUrl>/<site>/`, for example `https://core.example.com/admin/` | `<publicUrl>/`, same origin |
-| DNS | `https://<site>.<domain>/`, for example `https://admin.pryv.example.com/` | `https://reg.<domain>/` |
+| DNS | `https://<site>.<domain>/`, for example `https://admin.pryv.example.com/` | `https://reg.<domain>/`, and a core found at boot for `/system/*` (below) |
 | Outside the platform | anywhere | `platform.apiRoot` in `settings.json` |
 
 **One build serves every address.** Asset URLs in the build are relative, and each route is published as a
@@ -132,10 +132,20 @@ pasted link keeps the selection; it stays in the browser's own history. Filters 
 the query string.
 
 The DNS-topology rule assumes the portal's host is exactly `<site>.<dns.domain>` (a `hostedSites` entry). On
-any other host, set `platform.apiRoot` to a core's URL. As of open-pryv.io 2.0.0-rc.98 the derived
-`https://reg.<domain>/` does not answer `/system/*` (see `platform.apiRoot` above), so a DNS-topology platform
-sets `platform.apiRoot` to a core's URL in its own `settings.json` (`static:` with an unpacked release, or a
-portal hosted outside the platform).
+any other host, set `platform.apiRoot` to a core's URL. The derived `https://reg.<domain>/` serves the service
+info and the registration, but a core does not answer `/system/*` there (see `platform.apiRoot` above). So,
+without `platform.apiRoot`, the portal finds a core at boot and sends every `/system/*` call to it:
+
+1. its own origin (`https:`), when a core answers `GET /system/setup/status` there (a proxy in front of the
+   portal that routes `/system/` to a core; a hosted site answers that path with its own 404 and is not taken
+   for a core);
+2. else the first core of the platform's hostings (`GET https://reg.<domain>/hostings`, public, each hosting's
+   `availableCore`) that answers `GET /system/setup/status`: an `https:` host of the platform only, never a
+   `reg.`, `access.` or `mfa.` host;
+3. else none: the portal says "The platform cannot be reached" and names `platform.apiRoot`.
+
+An explicit `platform.apiRoot` always wins and turns the search off (a portal outside the platform, or one core
+pinned).
 
 **Content Security Policy.** The build runs under the policy a core adds on the hosted site
 (`portalSiteCsp()` of the core), exactly:
@@ -161,7 +171,7 @@ with a release tarball whose checksum they verified (see [Publishing](#publishin
 
 **Tokens.** The admin session token and the account token live in memory and in this tab's `sessionStorage`,
 never in `localStorage`, never in a URL. No cookie is used: every call carries a bearer header, and only goes
-to the platform's API root, the signed-in account's API endpoint (or that of an account it acts for as a
+to the platform's API root, the core found for `/system/*` (above), the signed-in account's API endpoint (or that of an account it acts for as a
 delegate, see below), and the cores it lists (or the home core a
 core names when it refuses to open an admin session) when they are on the platform's hosts: the API root's
 origin, or `https:` under the API root's parent domain (`reg.example.com` -> `*.example.com`). Signing out,

@@ -14,7 +14,8 @@
     "unreachableBody": "The portal could not read the platform's state. Check that the platform is running, then reload this page.",
     "unsupportedTitle": "This portal version does not match the platform",
     "unsupportedBody": "The platform uses portal contract {{contract}}, which this portal version does not support. Ask the operator to point the portal entry at a matching version.",
-    "builtInSetup": "The platform's built-in setup page stays available at"
+    "builtInSetup": "The platform's built-in setup page stays available at",
+    "noCore": "No core of the platform answered. The operator can name a core in the portal's settings.json (platform.apiRoot)."
   },
   "signIn": {
     "title": "Sign in",

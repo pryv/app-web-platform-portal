@@ -6,7 +6,8 @@
  * - dnsLess (site served at `<publicUrl>/<site>/`): the API root is the
  *   parent of the base path, on the same origin.
  * - DNS topology (site served at `https://<site>.<domain>/`): the API root is
- *   `https://reg.<domain>/`.
+ *   `https://reg.<domain>/`. A core does not answer `/system/*` there: those
+ *   calls go to a core the portal finds at boot (`findSystemRoot`).
  * - A custom build or a portal hosted outside the platform sets
  *   `platform.apiRoot` in its `settings.json`.
  */
@@ -42,11 +43,11 @@ export function apiEndpointFor(apiTemplate: string, username: string): string {
 /**
  * The base URL of an account's home core for `/system/*` calls: the origin of
  * its API endpoint when the template puts the username in the host (DNS
- * topology), else the platform's API root.
+ * topology), else `fallback` (the address the portal sends `/system/*` to).
  */
-export function homeCoreRoot(apiTemplate: string, apiEndpoint: string, apiRoot: string): string {
+export function homeCoreRoot(apiTemplate: string, apiEndpoint: string, fallback: string): string {
   const host = apiTemplate.replace(/^https?:\/\//, "").split("/")[0];
-  return host.includes("{username}") ? new URL(apiEndpoint).origin + "/" : apiRoot;
+  return host.includes("{username}") ? new URL(apiEndpoint).origin + "/" : fallback;
 }
 
 /**

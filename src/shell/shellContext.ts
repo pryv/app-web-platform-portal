@@ -31,6 +31,8 @@ export interface ShellValue {
   boot: BootState;
   local: LocalSettings;
   apiRoot: string;
+  /** The core the portal sends `/system/*` to; null when none was found (the boot then fails). */
+  systemRoot: string | null;
   /** Every module of the build (routes exist for all; disabled ones answer "not available"). */
   allModules: readonly PortalModule[];
   /** The modules this platform runs, in the operator's order. */

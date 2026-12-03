@@ -15,7 +15,7 @@ import { ModuleRoute, SetupFrame, SpaceHome } from "./ui/routes";
 export default function App(props: { modules: readonly PortalModule[] }) {
   const shell = useShell();
   const { t } = useTranslation();
-  const builtIn = `${shell.apiRoot}system/setup/`;
+  const builtIn = shell.systemRoot == null ? null : `${shell.systemRoot}system/setup/`;
 
   if (shell.boot.status === "loading") return <Centered><Loading /></Centered>;
   if (shell.boot.status === "unreachable" || shell.boot.status === "unsupported") {
@@ -28,12 +28,16 @@ export default function App(props: { modules: readonly PortalModule[] }) {
               ? t("boot.unsupportedBody", { contract: (shell.boot as { contract: number }).contract })
               : t("boot.unreachableBody")}
           </p>
-          <p className="text-muted">
-            {t("boot.builtInSetup")}{" "}
-            <a href={builtIn} className="text-primary underline">
-              {builtIn}
-            </a>
-          </p>
+          {builtIn == null ? (
+            <p className="text-muted">{t("boot.noCore")}</p>
+          ) : (
+            <p className="text-muted">
+              {t("boot.builtInSetup")}{" "}
+              <a href={builtIn} className="text-primary underline">
+                {builtIn}
+              </a>
+            </p>
+          )}
         </Card>
       </Centered>
     );

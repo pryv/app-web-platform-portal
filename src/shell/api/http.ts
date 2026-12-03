@@ -34,22 +34,38 @@ export const PORTAL_APP_ID = "pryv-platform-portal";
 type FetchImpl = typeof fetch;
 
 /**
- * The portal API over HTTP. It only ever calls the platform's API root, core
- * URLs listed by the platform, and the signed-in account's API endpoint;
- * never a path of the site the portal is served from.
+ * The portal API over HTTP. It only ever calls the platform's API root (service
+ * info, registration), the core it sends `/system/*` to (`systemRoot`, see
+ * `findSystemRoot`), core URLs listed by the platform, and the signed-in
+ * account's API endpoint; never another path of the site the portal is served from.
  */
 export class HttpPortalApi implements PortalApi {
   private serviceInfo: Promise<ServiceInfo> | null = null;
   private readonly apiRoot: string;
+  private readonly systemRoot: string | null;
   private readonly fetchImpl: FetchImpl;
 
-  constructor(apiRoot: string, fetchImpl: FetchImpl = (...args) => fetch(...args)) {
+  /** `systemRoot`: where `/system/*` goes (default: the API root); null when no core was found. */
+  constructor(apiRoot: string, fetchImpl: FetchImpl = (...args) => fetch(...args), opts: { systemRoot?: string | null } = {}) {
     this.apiRoot = apiRoot;
+    this.systemRoot = opts.systemRoot === undefined ? apiRoot : opts.systemRoot;
     this.fetchImpl = fetchImpl;
   }
 
+  /** The core `/system/*` goes to, or a refusal before any request when no core was found. */
+  private root(): string {
+    if (this.systemRoot == null) {
+      throw new ApiError(0, "no-core", "no core of this platform answered: set platform.apiRoot in settings.json to a core's URL");
+    }
+    return this.systemRoot;
+  }
+
+  private system(): string {
+    return this.root() + "system/";
+  }
+
   async setupStatus(): Promise<SetupStatus> {
-    return parseSetupStatus(await this.json<unknown>(this.apiRoot + "system/setup/status"));
+    return parseSetupStatus(await this.json<unknown>(this.system() + "setup/status"));
   }
 
   async accountAppUrl(): Promise<string | null> {
@@ -62,7 +78,7 @@ export class HttpPortalApi implements PortalApi {
 
   async portalSettings(): Promise<CorePortalSettings> {
     try {
-      return await this.json<CorePortalSettings>(this.apiRoot + "system/portal/settings");
+      return await this.json<CorePortalSettings>(this.system() + "portal/settings");
     } catch (err) {
       // A core that does not publish portal settings yet: contract 1, both spaces, every module.
       if (err instanceof ApiError && err.status === 404) return defaultPortalSettings();
@@ -123,7 +139,7 @@ export class HttpPortalApi implements PortalApi {
 
   async openSetupSession(code: string): Promise<SetupSession> {
     return parseSetupSession(
-      await this.json<unknown>(this.apiRoot + "system/setup/session", {
+      await this.json<unknown>(this.system() + "setup/session", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ code }),
@@ -132,7 +148,7 @@ export class HttpPortalApi implements PortalApi {
   }
 
   setupCall<T>(setup: SetupSession, path: string, init: RequestInit = {}): Promise<T> {
-    return this.json<T>(resolveUnder(this.apiRoot + "system/", path), {
+    return this.json<T>(resolveUnder(this.system(), path), {
       ...init,
       headers: { ...headersOf(init), authorization: `SetupSession ${setup.token}` },
     });
@@ -164,7 +180,7 @@ export class HttpPortalApi implements PortalApi {
    */
   private async onHomeCore<T>(account: AccountSession, fn: (homeCoreUrl: string) => Promise<T>): Promise<T> {
     const { api } = await this.loadServiceInfo();
-    const first = homeCoreRoot(api, account.apiEndpoint, this.apiRoot);
+    const first = homeCoreRoot(api, account.apiEndpoint, this.root());
     try {
       return await fn(first);
     } catch (err) {

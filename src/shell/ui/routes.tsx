@@ -175,7 +175,8 @@ export function SpaceHome(props: { space: SpaceId }) {
 export function SetupFrame() {
   const { t } = useTranslation();
   const shell = useShell();
-  const builtIn = `${shell.apiRoot}system/setup/`;
+  // Set once the boot succeeded (its calls went there).
+  const builtIn = `${shell.systemRoot ?? shell.apiRoot}system/setup/`;
   const steps = shell.modules
     .filter((m) => m.wizardStep != null)
     .sort((a, b) => (a.wizardStep?.order ?? 0) - (b.wizardStep?.order ?? 0));
