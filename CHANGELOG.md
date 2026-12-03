@@ -1,27 +1,45 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 - <date>
 
-For the core release after 2.0.0-rc.98 that adds restart tracking, the change history, the configuration files
-report and secret fingerprints; every new field is optional, so a page keeps working against 2.0.0-rc.98.
+Platform configuration foundations. Which cores need a restart, with "Apply on all cores" (a rolling restart of the
+workers, core after core), the history of changes with revert, the core's check of a value before the confirmation,
+owner-only keys, each core's configuration files report, its release and whether the cores hold the same secrets.
+On a DNS-topology platform the portal finds a core for `/system` calls by itself. For the core release that adds
+restart tracking, the change history, the configuration files report and secret fingerprints (2.0.0-rc.99); every
+new field is optional and the contract stays 1, so a page keeps working against 2.0.0-rc.98. Checked with the mock
+API and the contract test against that core's sources. The default entry of core 2.0.0-rc.99.
 
 ### Added
 
 - Platform configuration: "Restart needed" lists the cores whose workers started before a change of a value read
   at start (`restartPending`), with "Apply on all cores": the workers of each core are restarted one core after
   the other (`POST /system/admin/core/restart-workers`, progress from `GET` of the same path), each core checked
-  out of the list before the next, and the first failure stops the run. Cores whose service must restart on its
-  host (`hostRestartPending`) are named. Needs `cores:write`; read-only otherwise.
+  out of the list before the next, and the first restart that fails stops the run. A core that cannot be reached
+  (not listed, marked unavailable, or not answering) is left out and the others go on. A request whose answer does
+  not come (503 with `noAnswer`) is never repeated: the core's state says whether it started, and
+  `masterStartedAt` whether the service restarted meanwhile (which applies the change too). Cores whose service
+  must restart on its host (`hostRestartPending`) are named. Needs `cores:write`; read-only otherwise.
 - Platform configuration: "History of changes" (`GET /system/admin/platform-config/history`), newest first, with
   Revert: the value a change replaced is written back through the normal write (confirmed, with the revision
-  read), or the store value removed when there was none. Sensitive changes show a fingerprint only.
+  read), or the store value removed when there was none. Sensitive changes show a fingerprint at most, the changes
+  of a key the core does not know show no value; neither can be reverted.
 - Platform configuration: before the confirmation the core checks the value (`validateOnly`, sent in the body so
   that a core without it refuses the parameter instead of writing): schema, cross-check and permission refusals
   are shown in the form. Owner-only keys need `config:security`.
 - Effective configuration: "Configuration files" per core, from the core's files report: the lines that can be
-  removed, that can move to the platform store, that stay in the files, with the reason. No value is shown.
+  removed, that can move to the platform store, that stay in the files, with the reason. No value is shown; a core
+  without the report (an earlier release, or a report that failed) says so.
 - Overview: each core's release, and "Shared secrets" for the owner (`config:security`): whether every core holds
-  the same platform-wide secrets, compared by fingerprint, and which cores differ.
+  the same platform-wide secrets, compared by fingerprint, and which cores differ. A secret not set or too weak is
+  not published by its core.
+
+### Changed
+
+- Server snapshot taken from open-pryv.io (`8591059b`): the routes `GET /system/admin/platform-config/history` and
+  `GET` / `POST /system/admin/core/restart-workers`, the owner-only permission `config:security`, and the methods
+  that ask for a second factor. The mock routes are no longer marked planned, the mock owner holds
+  `config:security`. The effective configuration's key descriptions are taken from the same commit.
 
 ### Fixed
 
