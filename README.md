@@ -88,7 +88,7 @@ from the published build, not from your platform):
 
 ```json
 {
-  "platform": { "apiRoot": "https://reg.example.com/" },
+  "platform": { "apiRoot": "https://core-1.example.com/" },
   "session": { "idleMinutes": 15 },
   "theme": { "default": "system" },
   "debug": { "showGatedModules": false }
@@ -97,7 +97,7 @@ from the published build, not from your platform):
 
 | Key | Meaning |
 |---|---|
-| `platform.apiRoot` | Where the platform's API is. Unset: derived from the portal's own address (see [Serving](#serving)). Set it for a portal hosted outside the platform. Never read from a link. |
+| `platform.apiRoot` | Where the platform's API is. Unset: derived from the portal's own address (see [Serving](#serving)). Set it for a portal hosted outside the platform. On a DNS-topology platform it is a core's URL (`https://<core id>.<domain>/`, the core's `publicUrl`), never `https://reg.<domain>/`: a core answers `/system/*` on its own host only (on `reg.` the path is read as `/reg/system/...` and answers 404, so the portal says "The platform cannot be reached"). Never read from a link. |
 | `session.idleMinutes` | Sign-out after this many minutes without a click or key press (1 to 60, default 15). |
 | `theme.default` | `light`, `dark` or `system` (follows the device). |
 | `debug.showGatedModules` | For module developers: show modules whose capability, permission or lockdown gate fails. The server still refuses the calls. |
@@ -132,7 +132,10 @@ pasted link keeps the selection; it stays in the browser's own history. Filters 
 the query string.
 
 The DNS-topology rule assumes the portal's host is exactly `<site>.<dns.domain>` (a `hostedSites` entry). On
-any other host, set `platform.apiRoot`.
+any other host, set `platform.apiRoot` to a core's URL. As of open-pryv.io 2.0.0-rc.98 the derived
+`https://reg.<domain>/` does not answer `/system/*` (see `platform.apiRoot` above), so a DNS-topology platform
+sets `platform.apiRoot` to a core's URL in its own `settings.json` (`static:` with an unpacked release, or a
+portal hosted outside the platform).
 
 **Content Security Policy.** The build runs under the policy a core adds on the hosted site
 (`portalSiteCsp()` of the core), exactly:
