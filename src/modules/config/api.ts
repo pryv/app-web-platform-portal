@@ -8,10 +8,17 @@ export interface ConfigEntry {
   /** What this core reads. */
   effective: unknown;
   source: "platform-db" | "local";
-  appliesAt: "live" | "restart";
+  /**
+   * When a change applies: at once (`live`), after the core's workers restart
+   * (`restart`), or after the service restarts on its host (`host-restart`, a
+   * value the core's main process reads).
+   */
+  appliesAt: "live" | "restart" | "host-restart";
   sensitive: boolean;
   /** A write needs a recent second factor. */
   stepUp?: boolean;
+  /** A write also needs the owner's permission `config:security` (absent on a core that does not mark keys so). */
+  ownerOnly?: boolean;
   /** The administration capability the key belongs to: a write needs `<capability>:write` too when it is not `config`. */
   capability: string;
   /** The operator locked the key (or its capability) on this core. */
@@ -31,18 +38,108 @@ export interface ConfigList {
   entries: ConfigEntry[];
   /** Cores whose processes run an older revision (null: none loaded yet). */
   coresBehind: Array<{ coreId: string; rev: number | null }>;
+  /**
+   * Cores whose workers started before the last change of a value read at
+   * boot: a restart of their workers applies it. Undefined when the core does
+   * not say (a release without restart tracking).
+   */
+  restartPending?: string[];
+  /** Cores whose service must restart on its host to apply a value its main process reads. */
+  hostRestartPending?: string[];
 }
 
+const idList = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : undefined);
+
 export function parseList(body: unknown): ConfigList {
-  const b = (body ?? {}) as Partial<ConfigList>;
+  const b = (body ?? {}) as Partial<Record<keyof ConfigList, unknown>>;
   return {
     rev: typeof b.rev === "number" ? b.rev : 0,
-    entries: Array.isArray(b.entries) ? b.entries.filter((e) => typeof e?.key === "string") : [],
-    coresBehind: Array.isArray(b.coresBehind) ? b.coresBehind : [],
+    entries: Array.isArray(b.entries) ? (b.entries as ConfigEntry[]).filter((e) => typeof e?.key === "string") : [],
+    coresBehind: Array.isArray(b.coresBehind) ? (b.coresBehind as ConfigList["coresBehind"]) : [],
+    restartPending: idList(b.restartPending),
+    hostRestartPending: idList(b.hostRestartPending),
   };
 }
 
 export const keyPath = (key: string) => `admin/platform-config/${encodeURIComponent(key)}`;
+
+/** A value in the change history: the value, a sensitive value (never shown), or null (no store value: the files). */
+export type HistoryValue = { value: unknown } | { set: true; fingerprint?: string } | null;
+
+export interface HistoryChange {
+  key: string;
+  before: HistoryValue;
+  after: HistoryValue;
+  /** The core can write `before` back now. */
+  revertible: boolean;
+  /** Why not, when it cannot. */
+  notRevertible?: string;
+}
+
+/** One revision of `GET /system/admin/platform-config/history` (newest first). */
+export interface HistoryEntry {
+  rev: number;
+  at: number;
+  updatedBy: { kind: string; userId?: string; coreId: string } | null;
+  changes: HistoryChange[];
+}
+
+function historyValue(v: unknown): HistoryValue {
+  if (v == null || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  if (o.set === true) return typeof o.fingerprint === "string" ? { set: true, fingerprint: o.fingerprint } : { set: true };
+  return Object.prototype.hasOwnProperty.call(o, "value") ? { value: o.value } : null;
+}
+
+/** The history answer, malformed rows left out. */
+export function parseHistory(body: unknown): HistoryEntry[] {
+  const list = (body as { entries?: unknown } | null)?.entries;
+  if (!Array.isArray(list)) return [];
+  const out: HistoryEntry[] = [];
+  for (const raw of list) {
+    const e = raw as Record<string, unknown> | null;
+    if (e == null || typeof e.rev !== "number" || !Array.isArray(e.changes)) continue;
+    const changes: HistoryChange[] = [];
+    for (const c of e.changes as Array<Record<string, unknown> | null>) {
+      if (c == null || typeof c.key !== "string") continue;
+      changes.push({
+        key: c.key,
+        before: historyValue(c.before),
+        after: historyValue(c.after),
+        revertible: c.revertible === true,
+        ...(typeof c.notRevertible === "string" ? { notRevertible: c.notRevertible } : {}),
+      });
+    }
+    const by = e.updatedBy as HistoryEntry["updatedBy"];
+    out.push({ rev: e.rev, at: typeof e.at === "number" ? e.at : 0, updatedBy: by != null && typeof by.kind === "string" ? by : null, changes });
+  }
+  return out;
+}
+
+/**
+ * The checks of a write without the write: `PUT <key>` with `validateOnly`
+ * in the body. Sent in the body, not the query: a core that does not know
+ * `validateOnly` then refuses the unknown parameter (400) instead of writing.
+ * Answers null when the core accepts the value or does not check ahead (that
+ * refusal), else what the write would be refused with.
+ */
+export async function validateWrite(
+  admin: (path: string, init?: RequestInit) => Promise<unknown>,
+  key: string,
+  value: unknown,
+  ifRev: number,
+): Promise<WriteFailure | null> {
+  try {
+    await admin(keyPath(key), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value, ifRev, validateOnly: true }) });
+    return null;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 400) {
+      const parameters = (err.data as { parameters?: unknown } | null)?.parameters;
+      if (Array.isArray(parameters) && parameters.includes("validateOnly")) return null;
+    }
+    return writeFailure(err);
+  }
+}
 
 /**
  * A value as the page shows it: a key the core marks `sensitive` is never
@@ -55,6 +152,8 @@ export function shownValue(entry: Pick<ConfigEntry, "sensitive">, value: unknown
 export type WriteFailure =
   | { kind: "stale" }
   | { kind: "invalid"; messages: string[] }
+  | { kind: "cross-check"; messages: string[] }
+  | { kind: "owner-only" }
   | { kind: "locked" }
   | { kind: "pinned" }
   | { kind: "step-up" }
@@ -69,7 +168,13 @@ export function writeFailure(err: unknown): WriteFailure {
   if (err.stepUpRequired || err.id === "step-up-cancelled") return { kind: "step-up" };
   if (err.status === 403 && err.id != null && err.id.startsWith("admin-lockdown")) return { kind: "locked" };
   if (err.status === 403 && err.id === "platform-config-pinned") return { kind: "pinned" };
+  if (err.status === 403 && (err.data as { permission?: unknown } | null)?.permission === "config:security") return { kind: "owner-only" };
   if (err.status === 403) return { kind: "permission", message: err.message };
+  if (err.status === 400 && err.id === "platform-config-cross-check") {
+    const problems = (err.data as { problems?: unknown } | null)?.problems;
+    const messages = Array.isArray(problems) ? problems.map((p) => (typeof p === "string" ? p : JSON.stringify(p))) : [];
+    return { kind: "cross-check", messages: messages.length > 0 ? messages : [err.message] };
+  }
   if (err.status === 400) {
     const errors = (err.data as { errors?: unknown } | null)?.errors;
     const messages = Array.isArray(errors)

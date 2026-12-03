@@ -26,6 +26,15 @@ async function change(key: string, value: string) {
   fireEvent.click(within(form).getByRole("button", { name: "Save" }));
 }
 
+/** The confirmation of a write (it opens once the core checked the value first). */
+async function confirmation(): Promise<HTMLElement> {
+  return (await screen.findByRole("button", { name: "Change it" })).closest('[role="dialog"]') as HTMLElement;
+}
+
+async function confirmChange() {
+  fireEvent.click(await screen.findByRole("button", { name: "Change it" }));
+}
+
 const effectiveRoute: MockRoute = {
   method: "GET",
   path: "admin/config/effective",
@@ -101,8 +110,9 @@ describe("[PBCF] platform configuration editor", () => {
       body: JSON.stringify({ value: "https://other.test/help" }),
     });
     await change("service.home", "https://example.com/");
-    fireEvent.click(within((await screen.findAllByRole("dialog")).at(-1) as HTMLElement).getByRole("button", { name: "Change it" }));
+    // The check before the confirmation already carries the revision read: no confirmation is asked.
     expect(await screen.findByText(/Another administrator changed the platform configuration/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Change it" })).toBeNull();
     expect((h.state as unknown as ConfigMockState).rows["service.home"]).toBeUndefined();
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Reload" }));
@@ -129,8 +139,9 @@ describe("[PBCF] platform configuration editor", () => {
     });
     const h = renderModulePage(<ConfigPage />, { mock: strict, permissions: ALL });
     await change("service.terms", "https://example.com/terms");
-    fireEvent.click(within((await screen.findAllByRole("dialog")).at(-1) as HTMLElement).getByRole("button", { name: "Change it" }));
+    // Refused at the check before the confirmation, shown in the form.
     expect(await screen.findByText(/Unknown parameter\(s\): ifRev/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Change it" })).toBeNull();
     expect(h.calls.filter((c) => c === "admin PUT admin/platform-config/service.terms")).toHaveLength(1);
     expect((h.state as unknown as ConfigMockState).rows["service.terms"]).toBeUndefined();
   });
@@ -148,7 +159,7 @@ describe("[PBCF] platform configuration editor", () => {
     expect((within(form).getByRole("textbox") as HTMLInputElement).value).toBe("");
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "https://secret.test/new" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
-    const dialog = (await screen.findAllByRole("dialog")).at(-1) as HTMLElement;
+    const dialog = await confirmation();
     expect(within(dialog).getAllByText("(hidden: sensitive)").length).toBe(2);
     expect(document.body.textContent).not.toContain("s3cr3t");
     expect(document.body.textContent).not.toContain("https://secret.test/new");
@@ -158,13 +169,14 @@ describe("[PBCF] platform configuration editor", () => {
     let fresh = false;
     const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, stepUpFresh: () => fresh });
     await change("service.eventTypes", "https://example.com/types.json");
-    fireEvent.click(within((await screen.findAllByRole("dialog")).at(-1) as HTMLElement).getByRole("button", { name: "Change it" }));
+    // The check before the confirmation asks no second factor (nothing is written).
+    await confirmChange();
     expect(await screen.findByText("This change needs a recent second factor: confirm your sign-in, then try again.")).toBeTruthy();
     expect((h.state as unknown as ConfigMockState).rows["service.eventTypes"]).toBeUndefined();
     // A key without step-up is written as before.
     fresh = false;
     await change("service.terms", "https://example.com/terms");
-    fireEvent.click(within((await screen.findAllByRole("dialog")).at(-1) as HTMLElement).getByRole("button", { name: "Change it" }));
+    await confirmChange();
     expect(await screen.findByText(/service\.terms changed\./)).toBeTruthy();
   });
 
@@ -193,8 +205,10 @@ describe("[PBCF] platform configuration editor", () => {
     expect(within(rowOf("service.terms")).getByRole("img", { name: "Locked" })).toBeTruthy();
     expect(within(rowOf("service.terms")).queryByRole("button", { name: /Change/ })).toBeNull();
     await change("service.support", "not a url");
-    fireEvent.click(within((await screen.findAllByRole("dialog")).at(-1) as HTMLElement).getByRole("button", { name: "Change it" }));
-    expect(await screen.findByText("The core refused this value: must be an http(s) URL")).toBeTruthy();
+    // Refused by the core's check before any confirmation, in the form.
+    const form = await screen.findByRole("form", { name: "Change service.support" });
+    expect(await within(form).findByText("The core refused this value: must be an http(s) URL")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Change it" })).toBeNull();
   });
 
   it("[PBCF8] giving a key back to the files deletes the row with the revision read", async () => {
@@ -216,7 +230,7 @@ describe("[PBCF] platform configuration editor", () => {
     const form = await screen.findByRole("form");
     fireEvent.change(within(form).getByRole("combobox"), { target: { value: "delegated" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
-    const dialog = (await screen.findAllByRole("dialog")).at(-1) as HTMLElement;
+    const dialog = await confirmation();
     expect(within(dialog).getByText("A change needs a recent second factor")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
     expect(await screen.findByText(/Not applied on this core: no OAuth extension/)).toBeTruthy();
@@ -298,11 +312,12 @@ describe("[PBCF] platform configuration editor", () => {
     await screen.findByText("Mock Platform");
     api.expireStepUp();
     await change("service.eventTypes", "https://example.com/types.json");
-    fireEvent.click(within((await screen.findAllByRole("dialog")).at(-1) as HTMLElement).getByRole("button", { name: "Change it" }));
+    await confirmChange();
     const stepUp = await screen.findByRole("dialog", { name: "Confirm your sign-in" });
     fireEvent.change(within(stepUp).getByLabelText(/Password/), { target: { value: "any-password" } });
     fireEvent.click(within(stepUp).getByRole("button", { name: "Confirm" }));
     expect(await screen.findByText(/service\.eventTypes changed\./)).toBeTruthy();
-    expect(api.calls.filter((c) => c === "admin core-a admin/platform-config/service.eventTypes")).toHaveLength(2);
+    // The check first (no step-up asked), the write refused for the step-up, the write repeated after it.
+    expect(api.calls.filter((c) => c === "admin core-a admin/platform-config/service.eventTypes")).toHaveLength(3);
   });
 });

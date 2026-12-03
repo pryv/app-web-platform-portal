@@ -2,9 +2,15 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button, FormField, Modal, Notice, Select, Table, TextArea, TextInput, useConfirm, usePortal, type Column } from "../../contract";
-import { keyPath, parseList, shownValue, writeFailure, type ConfigEntry, type ConfigList, type WriteFailure } from "./api";
+import { keyPath, parseList, shownValue, validateWrite, writeFailure, type ConfigEntry, type ConfigList, type HistoryChange, type WriteFailure } from "./api";
 import { ALL_SECTIONS, editorFor, fromDraft, sectionOf, showValue, toDraft, type Editor, type SectionId } from "./keys";
 import ShownSection from "./ShownSection";
+import RestartBanner from "./RestartBanner";
+import HistoryPanel from "./HistoryPanel";
+
+/** The text of `config:appliesAt.*` for a key. */
+const appliesKey = (e: Pick<ConfigEntry, "appliesAt">) =>
+  e.appliesAt === "restart" ? "appliesAt.restart" : e.appliesAt === "host-restart" ? "appliesAt.host-restart" : "appliesAt.live";
 import { AboutButton } from "../config-effective/AboutButton";
 import { useKeyDocs } from "../config-effective/keyDocs";
 
@@ -48,6 +54,9 @@ export default function ConfigPage() {
   }, [api, coreId, round]);
   const current = result?.core === coreId && result?.round === round ? result : null;
   const list = current?.list ?? null;
+  // The last list read through this core, kept while a newer one loads (the restart banner stays in place).
+  const lastList = result?.core === coreId ? (result?.list ?? null) : null;
+  const [historyOpen, setHistoryOpen] = useState(false);
   const reload = useCallback(() => {
     setStale(false);
     setEditing(null);
@@ -63,21 +72,45 @@ export default function ConfigPage() {
     if (lockedHere(e)) return t("blocked.locked");
     if (e.pinnedLocal === true) return t("blocked.pinned");
     if (e.capability !== "config" && !permissions.includes(`${e.capability}:write`)) return t("blocked.capability", { permission: `${e.capability}:write` });
+    if (e.ownerOnly === true && !permissions.includes("config:security")) return t("blocked.capability", { permission: "config:security" });
     return null;
   };
+
+  function failureText(f: Exclude<WriteFailure, { kind: "stale" }>): string {
+    if (f.kind === "invalid") return t("error.invalid", { errors: f.messages.join("; ") });
+    if (f.kind === "cross-check") return t("error.cross-check", { problems: f.messages.join("; ") });
+    if (f.kind === "other" || f.kind === "permission") return t("error.other", { message: f.message });
+    return t(`error.${f.kind}`);
+  }
 
   function failed(f: WriteFailure) {
     if (f.kind === "stale") {
       setStale(true);
       return;
     }
-    const text =
-      f.kind === "invalid"
-        ? t("error.invalid", { errors: f.messages.join("; ") })
-        : f.kind === "other" || f.kind === "permission"
-          ? t("error.other", { message: f.message })
-          : t(`error.${f.kind}`);
-    setMessage({ tone: "danger", text });
+    setMessage({ tone: "danger", text: failureText(f) });
+  }
+
+  /**
+   * The core's checks of a value before the confirmation (`validateOnly`):
+   * true when the write may be asked. A refusal is shown where the value was
+   * typed (the form), else in the page; a revision that moved marks the page
+   * stale.
+   */
+  async function checkFirst(entry: ConfigEntry, value: unknown, inForm: boolean): Promise<boolean> {
+    if (list == null) return false;
+    setBusy(true);
+    let f: WriteFailure | null;
+    try {
+      f = await validateWrite(api.admin, entry.key, value, list.rev);
+    } finally {
+      setBusy(false);
+    }
+    if (f == null) return true;
+    if (f.kind === "stale") setStale(true);
+    else if (inForm && editing != null) setEditing({ ...editing, error: failureText(f) });
+    else setMessage({ tone: "danger", text: failureText(f) });
+    return false;
   }
 
   async function write(method: "PUT" | "DELETE", entry: ConfigEntry, value?: unknown) {
@@ -94,7 +127,7 @@ export default function ConfigPage() {
       }
       setMessage({
         tone: "success",
-        text: t(method === "PUT" ? "done.set" : "done.unset", { key: entry.key }) + " " + t(entry.appliesAt === "restart" ? "appliesAt.restart" : "appliesAt.live"),
+        text: t(method === "PUT" ? "done.set" : "done.unset", { key: entry.key }) + " " + t(appliesKey(entry)),
       });
       setEditing(null);
       setRound((r) => r + 1);
@@ -113,6 +146,7 @@ export default function ConfigPage() {
       setEditing({ ...editing, error: t(parsed.error) });
       return;
     }
+    if (!(await checkFirst(entry, parsed.value, true))) return;
     const ok = await confirm({
       title: t("confirm.setTitle", { key: entry.key }),
       message: <WriteSummary entry={entry} after={parsed.value} />,
@@ -135,9 +169,30 @@ export default function ConfigPage() {
     if (ok) await write("DELETE", entry);
   }
 
+  /** Write back the value a change replaced (or remove the store value when there was none), confirmed first. */
+  async function revert(change: HistoryChange, rev: number) {
+    const entry = list?.entries.find((e) => e.key === change.key);
+    if (entry == null || (change.before != null && !("value" in change.before))) return;
+    const before = change.before;
+    if (before != null && !(await checkFirst(entry, before.value, false))) return;
+    const ok = await confirm({
+      title: t("history.confirmTitle", { key: entry.key, rev }),
+      message: (
+        <>
+          <p className="mb-2">{t(before == null ? "history.confirmUnset" : "history.confirmSet")}</p>
+          <WriteSummary entry={entry} after={before == null ? undefined : before.value} />
+        </>
+      ),
+      confirmLabel: t("history.confirm"),
+    });
+    if (!ok) return;
+    if (before == null) await write("DELETE", entry);
+    else await write("PUT", entry, before.value);
+  }
+
   const entries = list?.entries ?? [];
   const sectionsShown = section == null ? ALL_SECTIONS : [section];
-  const restartKeys = entries.filter((e) => e.appliesAt === "restart" && e.source === "platform-db").map((e) => e.key);
+  const restartKeys = (lastList?.entries ?? []).filter((e) => e.appliesAt === "restart" && e.source === "platform-db").map((e) => e.key);
 
   /** What a key does: the portal's text for a store key, else the core's configuration comment. */
   const aboutOf = (key: string): string | null => {
@@ -247,6 +302,9 @@ export default function ConfigPage() {
     <section>
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
       <p className="mb-3 text-muted">{t("intro", { core: coreId ?? "" })}</p>
+      <Button variant="secondary" className="mb-3" onClick={() => setHistoryOpen(true)}>
+        {t("history.open")}
+      </Button>
       <nav aria-label={t("sections")} className="mb-4 flex flex-wrap gap-3">
         <Link to="?" className={section == null ? "font-medium" : "text-primary underline"}>
           {t("section.all")}
@@ -267,7 +325,10 @@ export default function ConfigPage() {
       {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
       {current?.error != null && <Notice tone="danger">{t("error.load", { message: current.error })}</Notice>}
       {current == null && <p role="status">{t("loading")}</p>}
-      {list != null && (list.coresBehind.length > 0 || restartKeys.length > 0) && (
+      {lastList?.restartPending != null && (
+        <RestartBanner pending={lastList.restartPending} hostPending={lastList.hostRestartPending ?? []} keys={restartKeys} onDone={() => setRound((r) => r + 1)} />
+      )}
+      {list != null && (list.coresBehind.length > 0 || (list.restartPending == null && restartKeys.length > 0)) && (
         <Notice tone="warning">
           {list.coresBehind.length > 0 && (
             <div className="mb-1" data-testid="cores-behind">
@@ -280,7 +341,7 @@ export default function ConfigPage() {
               <p className="text-sm">{t("behind.hint")}</p>
             </div>
           )}
-          {restartKeys.length > 0 && <p data-testid="restart-keys">{t("restart", { keys: restartKeys.join(", ") })}</p>}
+          {list.restartPending == null && restartKeys.length > 0 && <p data-testid="restart-keys">{t("restart", { keys: restartKeys.join(", ") })}</p>}
         </Notice>
       )}
       {list != null &&
@@ -339,7 +400,23 @@ export default function ConfigPage() {
         </form>
       )}
       </Modal>
-      {/* After the editor, so its confirmation shows over it. */}
+      <Modal wide open={historyOpen} title={t("history.title")} onClose={() => setHistoryOpen(false)}>
+        <p className="mb-3 text-sm text-muted">{t("history.intro")}</p>
+        {stale && (
+          <Notice tone="danger">
+            <p className="mb-2">{t("stale")}</p>
+            <Button onClick={reload}>{t("action.reload")}</Button>
+          </Notice>
+        )}
+        {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
+        {historyOpen && <HistoryPanel round={round} entries={entries} blocked={blocked} busy={busy || stale || list == null} onRevert={(c, rev) => void revert(c, rev)} />}
+        <div className="mt-2 flex justify-end">
+          <Button variant="secondary" onClick={() => setHistoryOpen(false)}>
+            {t("history.close")}
+          </Button>
+        </div>
+      </Modal>
+      {/* After the editor and the history, so its confirmation shows over them. */}
       {dialog}
     </section>
   );
@@ -371,7 +448,8 @@ function KeyState(props: { entry: ConfigEntry; locked: boolean }) {
   if (e.notApplied != null) lines.push(<span key="notApplied">{t("state.notApplied", { reason: e.notApplied })}</span>);
   if (e.sensitive === true) lines.push(<span key="sensitive">{t("state.sensitive")}</span>);
   if (e.stepUp === true) lines.push(<span key="stepUp">{t("state.stepUp")}</span>);
-  lines.push(<span key="applies">{t(e.appliesAt === "restart" ? "state.restart" : "state.live")}</span>);
+  if (e.ownerOnly === true) lines.push(<span key="ownerOnly">{t("state.ownerOnly")}</span>);
+  lines.push(<span key="applies">{t(e.appliesAt === "restart" ? "state.restart" : e.appliesAt === "host-restart" ? "state.host-restart" : "state.live")}</span>);
   return (
     <ul className="text-sm">
       {lines.map((l, i) => (
@@ -399,7 +477,7 @@ function WriteSummary(props: { entry: ConfigEntry; after: unknown }) {
           : shownValue(e, props.after, showValue, hidden)}
       </dd>
       <dd className="mb-1">{t("confirm.everyCore")}</dd>
-      <dd className="mb-1">{t(e.appliesAt === "restart" ? "appliesAt.restart" : "appliesAt.live")}</dd>
+      <dd className="mb-1">{t(appliesKey(e))}</dd>
       {e.stepUp === true && <dd>{t("state.stepUp")}</dd>}
     </dl>
   );

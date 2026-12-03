@@ -10,20 +10,53 @@ import { defineMock, type MockCall } from "../../contract/mock";
  * of the next core release, with a key pinned to this core's files
  * (`pinnedLocal`), one that cannot apply here (`notApplied`) and one the
  * operator locked (`locked`).
+ *
+ * Routes of the next core release (`planned`): the list adds `restartPending`
+ * / `hostRestartPending`, a `PUT` takes `validateOnly` (every check, nothing
+ * written, no step-up), owner-only keys need `config:security`, a value the
+ * key's `crossCheck` refuses answers 400 `platform-config-cross-check`;
+ * `GET admin/platform-config/history` lists the recorded changes (newest
+ * first, `revertible` or `notRevertible`); `POST|GET admin/core/restart-workers`
+ * restart a core's workers and tell how far it is (each read finds one more
+ * worker replaced; `restartPlan` makes a core fail or answer 503).
  */
 
 export interface MockKeyDef {
   /** What the core's own files say (null: nothing). */
   local: unknown;
-  appliesAt: "live" | "restart";
+  appliesAt: "live" | "restart" | "host-restart";
   sensitive?: boolean;
   stepUp?: boolean;
+  /** A write also needs `config:security`. */
+  ownerOnly?: boolean;
   capability: string;
   locked?: boolean;
   pinnedLocal?: boolean;
   notApplied?: string;
   /** Accepted values, checked like a closed schema. */
   check?: (value: unknown) => string | null;
+  /** What the value would break in the core's configuration (`crossCheck`): refused with these problems. */
+  crossCheck?: (value: unknown) => string[];
+}
+
+/** A value of the change history: the value, a sensitive one (presence only), or null (no row). */
+export type MockHistoryValue = { value: unknown } | { set: true; fingerprint?: string } | null;
+
+export interface MockHistoryEntry {
+  rev: number;
+  at: number;
+  updatedBy: { kind: string; userId?: string; coreId: string };
+  changes: Array<{ key: string; before: MockHistoryValue; after: MockHistoryValue }>;
+}
+
+/** A core's last restart of its workers, as `GET admin/core/restart-workers` answers it. */
+export interface MockRestart {
+  state: "idle" | "running" | "done" | "failed";
+  startedAt?: number;
+  finishedAt?: number;
+  total?: number;
+  replaced?: number;
+  error?: string;
 }
 
 export interface MockRow {
@@ -38,6 +71,18 @@ export interface ConfigMockState {
   rows: Record<string, MockRow>;
   /** The revision each core's processes run. */
   coreRevs: Record<string, number>;
+  /** The last revisions that changed a value read at start: by the workers (`rev`), by the main process (`hostRev`). */
+  restartRev: number;
+  hostRestartRev: number;
+  /** The revision each core's workers started with (`bootRev`), and its main process (`hostBootRev`). */
+  bootRevs: Record<string, number>;
+  hostBootRevs: Record<string, number>;
+  /** Each core's last restart of its workers. */
+  restarts: Record<string, MockRestart>;
+  /** How a core's next restart goes: `fail` (a new worker exits), `no-master` (503), else it succeeds. */
+  restartPlan: Record<string, "fail" | "no-master">;
+  /** Recorded changes, oldest first (the core keeps the last 100). */
+  history: MockHistoryEntry[];
 }
 
 const httpUrl = (v: unknown) => (typeof v === "string" && /^https?:\/\/[^\s"'<>\\@/]+(\/[^\s"'<>\\]*)?$/.test(v) ? null : "must be an http(s) URL");
@@ -86,12 +131,56 @@ export function seedConfig(): ConfigMockState {
       "service.name": { value: "Mock Platform", updatedAt: 1_700_000_000_000, updatedBy: { kind: "session", userId: "id-owner", coreId: "core-a" } },
     },
     coreRevs: { "core-a": 3, "core-b": 3 },
+    restartRev: 0,
+    hostRestartRev: 0,
+    bootRevs: { "core-a": 3, "core-b": 3 },
+    hostBootRevs: { "core-a": 3, "core-b": 3 },
+    restarts: {},
+    restartPlan: {},
+    history: [
+      {
+        rev: 3,
+        at: 1_700_000_000_000,
+        updatedBy: { kind: "session", userId: "id-owner", coreId: "core-a" },
+        changes: [{ key: "service.name", before: null, after: { value: "Mock Platform" } }],
+      },
+    ],
   };
+}
+
+/** The cores to restart: their workers (or main process) started before the last change of a value read at start. */
+function restartPending(s: ConfigMockState, cores: string[]): { workers: string[]; host: string[] } {
+  return {
+    workers: s.restartRev > 0 ? cores.filter((id) => (s.bootRevs[id] ?? 0) < s.restartRev) : [],
+    host: s.hostRestartRev > 0 ? cores.filter((id) => (s.hostBootRevs[id] ?? 0) < s.hostRestartRev) : [],
+  };
+}
+
+function historyValue(def: MockKeyDef, row: MockRow | undefined): MockHistoryValue {
+  if (row == null) return null;
+  return def.sensitive === true ? { set: true, fingerprint: "0f1e2d3c" } : { value: row.value };
+}
+
+/** As the core: a change can be undone while its key is known, not sensitive, and still holds what the change wrote. */
+function revertProblem(s: ConfigMockState, c: MockHistoryEntry["changes"][number]): string | null {
+  if (s.keys[c.key] == null) return "not a key of this release";
+  if ((c.before != null && !("value" in c.before)) || (c.after != null && !("value" in c.after))) return "a sensitive value: its history keeps a fingerprint only";
+  const row = s.rows[c.key];
+  const now = row == null ? null : { value: row.value };
+  if (JSON.stringify(now) !== JSON.stringify(c.after)) return "changed since: revert the later changes first, or write the value";
+  return null;
 }
 
 function stateOf(call: MockCall): ConfigMockState {
   const s = call.state as Partial<ConfigMockState>;
   if (s.keys == null) Object.assign(s, seedConfig());
+  s.restartRev ??= 0;
+  s.hostRestartRev ??= 0;
+  s.bootRevs ??= {};
+  s.hostBootRevs ??= {};
+  s.restarts ??= {};
+  s.restartPlan ??= {};
+  s.history ??= [];
   return s as ConfigMockState;
 }
 
@@ -106,6 +195,7 @@ function entryView(key: string, def: MockKeyDef, row: MockRow | undefined): Reco
     stepUp: def.sensitive === true || def.stepUp === true,
     capability: def.capability,
     locked: def.locked === true,
+    ownerOnly: def.ownerOnly === true,
   };
   if (def.pinnedLocal === true) out.pinnedLocal = true;
   if (def.notApplied != null && row != null) out.notApplied = def.notApplied;
@@ -127,27 +217,45 @@ function keyOf(call: MockCall, s: ConfigMockState): [string, MockKeyDef] {
 
 /**
  * The refusals a core answers before writing a key, in the core's order: the
- * lock, the key's capability, the pin, the key's step-up (a sensitive or
- * step-up key needs a recent second factor), then the revision.
+ * lock, the key's capability, the owner's permission of an owner-only key,
+ * the pin (a removal skips it).
  */
-function checkWrite(call: MockCall, s: ConfigMockState, key: string, def: MockKeyDef, ifRev: unknown): void {
+function checkAllowed(call: MockCall, key: string, def: MockKeyDef, pin: boolean): void {
   if (def.locked === true) throw new ApiError(403, "admin-lockdown-key", `"${key}" is managed outside the API on this core.`);
   if (def.capability !== "config" && !call.permissions.includes(`${def.capability}:write`)) {
     throw new ApiError(403, "forbidden", `Writing "${key}" also needs ${def.capability}:write.`);
   }
-  if (def.pinnedLocal === true) throw new ApiError(403, "platform-config-pinned", `"${key}" is pinned to this core's files.`);
+  if (def.ownerOnly === true && !call.permissions.includes("config:security")) {
+    throw new ApiError(403, "forbidden", `Writing "${key}" also needs config:security.`, { permission: "config:security" });
+  }
+  if (pin && def.pinnedLocal === true) throw new ApiError(403, "platform-config-pinned", `"${key}" is pinned to this core's files.`);
+}
+
+/** Then, for a write: the key's step-up (a sensitive or step-up key needs a recent second factor), then the revision. */
+function checkWrite(call: MockCall, s: ConfigMockState, def: MockKeyDef, ifRev: unknown): void {
   if ((def.sensitive === true || def.stepUp === true) && !call.stepUpFresh) {
     throw new ApiError(403, "forbidden", "This act needs a recent second factor: renew it with POST /system/admin/session/step-up, then repeat the request.", { stepUp: true });
   }
+  checkRev(s, ifRev);
+}
+
+function checkRev(s: ConfigMockState, ifRev: unknown): void {
   if (ifRev != null && ifRev !== s.rev) {
     throw new ApiError(409, "platform-config-rev-changed", "The platform configuration changed since this revision.", { rev: s.rev });
   }
 }
 
-function written(call: MockCall, s: ConfigMockState): void {
+/** A write landed: a new revision, its history row, and the restart revision for a value read at start. */
+function written(call: MockCall, s: ConfigMockState, key: string, def: MockKeyDef, before: MockRow | undefined, updatedBy: MockRow["updatedBy"]): void {
   s.rev += 1;
   for (const id of Object.keys(s.coreRevs)) if (id === call.core?.id) s.coreRevs[id] = s.rev;
+  if (def.appliesAt === "restart") s.restartRev = s.rev;
+  if (def.appliesAt === "host-restart") s.hostRestartRev = s.rev;
+  s.history.push({ rev: s.rev, at: Date.now(), updatedBy, changes: [{ key, before: historyValue(def, before), after: historyValue(def, s.rows[key]) }] });
+  if (s.history.length > 100) s.history.splice(0, s.history.length - 100);
 }
+
+const updatedByOf = (call: MockCall): MockRow["updatedBy"] => ({ kind: "session", userId: `id-${call.username}`, coreId: call.core?.id ?? "core-a" });
 
 export default defineMock({
   admin: [
@@ -162,13 +270,78 @@ export default defineMock({
           .map(([coreId, rev]) => ({ coreId, rev }));
         // The other cores catch up at their next poll.
         for (const id of Object.keys(s.coreRevs)) s.coreRevs[id] = s.rev;
+        const pending = restartPending(s, [...new Set([...call.cores.map((c) => c.id), ...Object.keys(s.coreRevs)])]);
         return {
           rev: s.rev,
           entries: Object.keys(s.keys)
             .sort()
             .map((k) => entryView(k, s.keys[k], s.rows[k])),
           coresBehind,
+          restartPending: pending.workers,
+          hostRestartPending: pending.host,
         };
+      },
+    },
+    {
+      // Before `:key`, as the core's table lists it.
+      method: "GET",
+      path: "admin/platform-config/history",
+      permission: "config:read",
+      planned: true,
+      handle(call) {
+        const s = stateOf(call);
+        return {
+          entries: [...s.history].reverse().map((h) => ({
+            ...h,
+            changes: h.changes.map((c) => {
+              const why = revertProblem(s, c);
+              return why == null ? { ...c, revertible: true } : { ...c, revertible: false, notRevertible: why };
+            }),
+          })),
+        };
+      },
+    },
+    {
+      method: "GET",
+      path: "admin/core/restart-workers",
+      permission: "cores:read",
+      planned: true,
+      handle(call) {
+        const s = stateOf(call);
+        const coreId = call.core?.id ?? "core-a";
+        const r = s.restarts[coreId];
+        if (r == null) return { coreId, restart: { state: "idle" } };
+        // Each read finds one more worker replaced (a new worker that exits stops the run).
+        if (r.state === "running") {
+          r.replaced = (r.replaced ?? 0) + 1;
+          if (s.restartPlan[coreId] === "fail") {
+            Object.assign(r, { state: "failed", finishedAt: Date.now(), error: "a new worker exited before it listened" });
+            delete s.restartPlan[coreId];
+          } else if (r.replaced >= (r.total ?? 0)) {
+            Object.assign(r, { state: "done", finishedAt: Date.now() });
+            s.bootRevs[coreId] = s.rev;
+          }
+        }
+        return { coreId, restart: { ...r } };
+      },
+    },
+    {
+      method: "POST",
+      path: "admin/core/restart-workers",
+      permission: "cores:write",
+      planned: true,
+      stepUp: true,
+      handle(call) {
+        const s = stateOf(call);
+        const coreId = call.core?.id ?? "core-a";
+        if (!call.stepUpFresh) throw new ApiError(403, "forbidden", "This act needs a recent second factor.", { stepUp: true });
+        if (s.restartPlan[coreId] === "no-master") {
+          throw new ApiError(503, "core-restart-unavailable", "This core's process cannot restart its workers: restart the service on its host.", { coreId });
+        }
+        const r = s.restarts[coreId];
+        if (r?.state === "running") throw new ApiError(409, "core-restart-running", "A restart of this core's workers is already running: wait for it to end.", { coreId, restart: { ...r } });
+        s.restarts[coreId] = { state: "running", startedAt: Date.now(), total: 2, replaced: 0 };
+        return { coreId, restart: { ...s.restarts[coreId] } };
       },
     },
     {
@@ -189,16 +362,30 @@ export default defineMock({
         const s = stateOf(call);
         const [key, def] = keyOf(call, s);
         const body = (call.body ?? {}) as Record<string, unknown>;
-        const extra = Object.keys(body).filter((k) => k !== "value" && k !== "ifRev");
+        const extra = Object.keys(body).filter((k) => k !== "value" && k !== "ifRev" && k !== "validateOnly");
         if (extra.length > 0) throw new ApiError(400, "invalid-parameters-format", `Unknown parameter(s): ${extra.join(", ")}.`, { parameters: extra });
         if (!("value" in body)) throw new ApiError(400, "invalid-parameters-format", 'The body must be `{ "value": ... }`.', { key });
-        checkWrite(call, s, key, def, body.ifRev);
+        // `validateOnly`, in the body or the query: every check of the write but the step-up, nothing written.
+        const query = call.query.get("validateOnly");
+        const validateOnly = body.validateOnly === true || query === "true";
+        checkAllowed(call, key, def, true);
         const problem = def.check?.(body.value) ?? null;
         if (problem != null) {
           throw new ApiError(400, "invalid-parameters-format", `The value of "${key}" does not match its schema.`, { key, errors: [{ message: problem }] });
         }
-        s.rows[key] = { value: body.value, updatedAt: Date.now(), updatedBy: { kind: "session", userId: `id-${call.username}`, coreId: call.core?.id ?? "core-a" } };
-        written(call, s);
+        const problems = def.crossCheck?.(body.value) ?? [];
+        if (problems.length > 0) {
+          throw new ApiError(400, "platform-config-cross-check", `The value of "${key}" would make this core's configuration invalid: ${problems.join("; ")}`, { key, problems });
+        }
+        if (validateOnly) {
+          checkRev(s, body.ifRev);
+          return { valid: true, key, appliesAt: def.appliesAt, stepUp: def.sensitive === true || def.stepUp === true };
+        }
+        checkWrite(call, s, def, body.ifRev);
+        const before = s.rows[key];
+        const updatedBy = updatedByOf(call);
+        s.rows[key] = { value: body.value, updatedAt: Date.now(), updatedBy };
+        written(call, s, key, def, before, updatedBy);
         return { entry: entryView(key, def, s.rows[key]), appliesAt: def.appliesAt, rev: s.rev };
       },
     },
@@ -210,10 +397,13 @@ export default defineMock({
         const s = stateOf(call);
         const [key, def] = keyOf(call, s);
         const raw = call.query.get("ifRev");
-        checkWrite(call, s, key, def, raw == null ? null : Number(raw));
-        const deleted = s.rows[key] != null;
+        // A key this core pins to its files can still be removed (no added power).
+        checkAllowed(call, key, def, false);
+        checkWrite(call, s, def, raw == null ? null : Number(raw));
+        const before = s.rows[key];
         delete s.rows[key];
-        if (deleted) written(call, s);
+        if (before != null) written(call, s, key, def, before, updatedByOf(call));
+        const deleted = before != null;
         return { key, deleted, entry: entryView(key, def, undefined), rev: s.rev };
       },
     },

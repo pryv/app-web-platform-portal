@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { ApiError, ModuleContext, type ModuleApi, type PortalContext, type PortalModuleContext, type SetupSessionState } from "../../contract";
+import { ApiError, ModuleContext, type CoreRef, type ModuleApi, type PortalContext, type PortalModuleContext, type SetupSessionState } from "../../contract";
 import { matchPattern, type MockCall, type MockMethod, type MockRoute, type ModuleMock } from "../../contract/mock";
 
 /**
@@ -29,6 +29,8 @@ export interface HarnessOptions {
   path?: string;
   /** Whether the administrator's second factor is recent, read at each call (default: always). */
   stepUpFresh?: () => boolean;
+  /** The cores of the platform (default: the current core only, `core-a`); `api.adminOn(core)` calls the mock as that core. */
+  cores?: CoreRef[];
 }
 
 export interface Harness {
@@ -47,10 +49,13 @@ export function renderModulePage(page: ReactNode, opts: HarnessOptions): Harness
   const permissions =
     opts.permissions ?? [...new Set((opts.mock.admin ?? []).map((r) => r.permission).filter((p): p is string => p != null))];
 
-  function dispatch(kind: "admin" | "setup" | "account", path: string, init?: RequestInit): Promise<unknown> {
+  const cores = opts.cores ?? [CORE];
+
+  function dispatch(kind: "admin" | "setup" | "account", path: string, init?: RequestInit, core: CoreRef = CORE): Promise<unknown> {
     const [bare, query = ""] = path.split("?");
     const method = (init?.method ?? "GET").toUpperCase() as MockMethod;
-    calls.push(`${kind} ${method} ${bare}`);
+    // A call to another core than the current one is recorded with it (`admin POST <path> @core-b`).
+    calls.push(`${kind} ${method} ${bare}${core.id === CORE.id ? "" : ` @${core.id}`}`);
     const body = typeof init?.body === "string" && init.body !== "" ? (JSON.parse(init.body) as unknown) : null;
     for (const route of (opts.mock[kind] ?? []) as MockRoute[]) {
       if (route.method !== method) continue;
@@ -65,8 +70,8 @@ export function renderModulePage(page: ReactNode, opts: HarnessOptions): Harness
         params,
         query: new URLSearchParams(query),
         body,
-        core: kind === "admin" ? CORE : null,
-        cores: [CORE],
+        core: kind === "admin" ? core : null,
+        cores,
         username: opts.username ?? "owner",
         permissions,
         stepUpFresh: opts.stepUpFresh?.() ?? true,
@@ -84,7 +89,7 @@ export function renderModulePage(page: ReactNode, opts: HarnessOptions): Harness
 
   const api: ModuleApi = {
     admin: <T,>(path: string, init?: RequestInit) => dispatch("admin", path, init) as Promise<T>,
-    adminOn: <T,>(_core: unknown, path: string, init?: RequestInit) => dispatch("admin", path, init) as Promise<T>,
+    adminOn: <T,>(core: CoreRef, path: string, init?: RequestInit) => dispatch("admin", path, init, core) as Promise<T>,
     account: <T,>(path: string, init?: RequestInit) => dispatch("account", path, init) as Promise<T>,
     setup: <T,>(path: string, init?: RequestInit) => dispatch("setup", path, init) as Promise<T>,
     setupFirstAdmin: <T,>() => {
@@ -113,7 +118,7 @@ export function renderModulePage(page: ReactNode, opts: HarnessOptions): Harness
     space: "admin",
     username: opts.username === undefined ? "owner" : opts.username,
     core: opts.setup != null ? null : CORE,
-    cores: opts.setup != null ? [] : [CORE],
+    cores: opts.setup != null ? [] : cores,
     context: opts.setup != null ? null : context,
     readOnly: opts.readOnly ?? false,
     setup: opts.setup ?? null,

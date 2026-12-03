@@ -63,7 +63,9 @@
     "sensitive": "Sensitive: its value is not shown",
     "hidden": "(hidden: sensitive)",
     "restart": "Applies after a restart",
+    "host-restart": "Applies after the service restarts on each core's host",
     "live": "Applies at once",
+    "ownerOnly": "A change needs the owner's permission config:security",
     "localOverride": "This core's files say {{value}} (replaced by the platform store)"
   },
   "blocked": {
@@ -108,7 +110,8 @@
   },
   "appliesAt": {
     "live": "It applies at once on this core, and on the others at their next check.",
-    "restart": "It applies on each core after its next restart."
+    "restart": "It applies on each core after its next restart.",
+    "host-restart": "It applies on each core after its service restarts on its host."
   },
   "done": {
     "set": "{{key}} changed.",
@@ -124,6 +127,8 @@
   "error": {
     "load": "The platform configuration could not be read: {{message}}",
     "invalid": "The core refused this value: {{errors}}",
+    "cross-check": "The core refused this value, its configuration would not be valid with it: {{problems}}",
+    "owner-only": "Changing this key needs the owner's permission config:security.",
     "locked": "The operator locked this key on this core: it is managed outside the API.",
     "pinned": "This core takes this key from its own files: change it through another core.",
     "step-up": "This change needs a recent second factor: confirm your sign-in, then try again.",
@@ -179,5 +184,68 @@
     "portal.modules.disabled": "Module ids this portal hides on the platform (no navigation entry; their pages say so).",
     "portal.modules.order": "Module ids in the order the navigation lists them."
   },
-  "sectionToggle": "Show or hide {{section}}"
+  "sectionToggle": "Show or hide {{section}}",
+  "restartBanner": {
+    "title": "Restart needed",
+    "cores": "The workers of these cores started before a change of a value they read at start: {{cores}}.",
+    "keys": "Values read at start, held in the platform store: {{keys}}.",
+    "apply": "Apply on all cores",
+    "noPermission": "Restarting the workers of a core needs cores:write on it.",
+    "locked": "The operator locked the cores on this core: restart the workers through another core or on the host.",
+    "confirmTitle_one": "Restart the workers of {{count}} core?",
+    "confirmTitle_other": "Restart the workers of {{count}} cores?",
+    "confirmBody": "The cores are restarted one after the other, in this order. Each core replaces its workers one at a time and keeps answering meanwhile. The first core that fails stops the run: the cores after it are not touched. A recent second factor is asked.",
+    "confirm": "Restart the workers",
+    "progress": "Restart progress",
+    "allDone": "Every core listed runs the current platform configuration.",
+    "stopped": "Stopped: the cores after the one that failed were not restarted.",
+    "hostTitle": "Restart of the service on its host needed",
+    "hostCore": "{{core}}: restart the service on its host (systemd, Docker, Dokku): its main process reads a value that changed.",
+    "step": {
+      "waiting": "{{core}}: waiting",
+      "restarting": "{{core}}: restarting its workers",
+      "progress": "{{core}}: {{replaced}} of {{total}} workers replaced",
+      "confirming": "{{core}}: workers replaced, checking it runs the current configuration",
+      "done": "{{core}}: done",
+      "skipped": "{{core}}: not restarted"
+    },
+    "fail": {
+      "unlisted": "{{core}}: not in the cores this portal reaches (your roles do not list it)",
+      "unavailable": "{{core}}: marked unavailable in the core list",
+      "not-here": "{{core}}: your roles do not let you restart its workers (cores:write on that core)",
+      "no-master": "{{core}}: it cannot restart its workers itself: restart the service on its host",
+      "cancelled": "{{core}}: the second-factor confirmation was cancelled",
+      "restart-failed": "{{core}}: the restart failed, its previous workers keep serving: {{message}}",
+      "timeout": "{{core}}: no end of the restart was seen in time; look at the core's logs",
+      "still-pending": "{{core}}: its workers were replaced, but it still runs an older configuration",
+      "error": "{{core}}: {{message}}"
+    }
+  },
+  "history": {
+    "open": "History of changes",
+    "title": "History of changes",
+    "intro": "The last changes of the platform configuration, newest first. Revert writes back the value a change replaced, with the same checks and confirmation as any change.",
+    "close": "Close",
+    "empty": "No change recorded yet.",
+    "notHere": "This core keeps no change history, or your roles do not let you read it here.",
+    "error": "The change history could not be read: {{message}}",
+    "revision": "Revision {{rev}}, {{at}}",
+    "by": {
+      "session": "by {{userId}} through {{coreId}}",
+      "admin-key": "with the admin key through {{coreId}}",
+      "setup": "during setup through {{coreId}}",
+      "cli": "on the command line of {{coreId}}"
+    },
+    "change": "{{before}} → {{after}}",
+    "files": "(the configuration files)",
+    "hiddenFingerprint": "(hidden: sensitive, fingerprint {{fingerprint}})",
+    "unknownKey": "Not a key this core knows",
+    "notRevertible": "Cannot be reverted: {{reason}}",
+    "revert": "Revert",
+    "revertKey": "Revert {{key}} to before revision {{rev}}",
+    "confirmTitle": "Revert {{key}} to before revision {{rev}}?",
+    "confirmSet": "The value this change replaced is written back.",
+    "confirmUnset": "There was no store value before this change: the store value is removed and each core reads its configuration files again.",
+    "confirm": "Revert"
+  }
 }
