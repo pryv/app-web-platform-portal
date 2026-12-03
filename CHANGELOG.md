@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0 - <date>
+## 0.6.0 - 2026-12-03
 
 Platform configuration foundations. Which cores need a restart, with "Apply on all cores" (a rolling restart of the
 workers, core after core), the history of changes with revert, the core's check of a value before the confirmation,
@@ -39,7 +39,7 @@ API and the contract test against that core's sources. The default entry of core
 - Server snapshot taken from open-pryv.io (`8591059b`): the routes `GET /system/admin/platform-config/history` and
   `GET` / `POST /system/admin/core/restart-workers`, the owner-only permission `config:security`, and the methods
   that ask for a second factor. The mock routes are no longer marked planned, the mock owner holds
-  `config:security`. The effective configuration's key descriptions are taken from the same commit.
+  `config:security`. The effective configuration's key descriptions are taken from `1f8d4417`.
 
 ### Fixed
 
@@ -48,6 +48,7 @@ API and the contract test against that core's sources. The default entry of core
   origin when a core answers `/system/setup/status` there, else the first core of the platform's hostings
   (`GET /hostings` on the API root) that answers, never a `reg.`, `access.` or `mfa.` host. Service info and
   registration stay on the API root; an explicit `platform.apiRoot` still wins.
+- Effective configuration: the "i" of a key no longer shows the end of the previous key's description (27 keys).
 
 ## 0.5.0 - 2026-12-02
 

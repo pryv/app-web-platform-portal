@@ -39,6 +39,24 @@ describe("[CDOC] configuration key descriptions", () => {
     });
   });
 
+  it("[CDOC3] the lines that go on under a comment after a value describe that key, not the next one", () => {
+    const docs = parseConfigDocs(`engine:
+  waitMs: 3000                # how long a read waits,
+                              # 0 = one attempt
+  freshness: 1000             # how old a copy may be
+  # A comment above the next key.
+  level: info                 # the level
+  password: ''               # SECRET, the same on every core
+                              # (one character off)
+`);
+    expect(docs).toEqual({
+      "engine.waitMs": "how long a read waits, 0 = one attempt",
+      "engine.freshness": "how old a copy may be",
+      "engine.level": "A comment above the next key. the level",
+      "engine.password": "SECRET, the same on every core (one character off)",
+    });
+  });
+
   it("[CDOC2] the key tree: groups in name order with their key counts, lines below a group only when it is open", () => {
     const keys = ["logs.file.path", "logs.file.rotation.days", "http.port", "logs.console.level", "auth.adminAccessKey"];
     const line = (r: TreeRow) => `${"  ".repeat(r.depth)}${r.name}${r.count > 0 ? ` (${r.count})` : ""}`;

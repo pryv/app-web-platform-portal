@@ -1,7 +1,8 @@
 /**
  * Descriptions of configuration keys from a YAML file's comments, by dotted
  * key path: the comment lines right above a key (a blank line ends a comment
- * block) and a comment after its value. Section banners (`# === Title ===`)
+ * block) and a comment after its value, with the lines that go on under it (a
+ * `#` at about the same column). Section banners (`# === Title ===`)
  * read as their title. Keys inside list items and block scalars are skipped.
  *
  * @param {string} yaml
@@ -14,6 +15,9 @@ export function parseConfigDocs(yaml) {
   const stack = [];
   /** @type {string[]} */
   let pending = [];
+  // The key whose comment after its value the next comment lines may go on.
+  /** @type {{ path: string; indent: number; column: number } | null} */
+  let trailing = null;
   // A block scalar (`key: |`): its lines are more indented than this.
   let blockIndent = -1;
   for (const raw of yaml.split("\n")) {
@@ -26,13 +30,20 @@ export function parseConfigDocs(yaml) {
     const body = line.trim();
     if (body === "") {
       pending = [];
+      trailing = null;
       continue;
     }
     if (body.startsWith("#")) {
       const text = body.replace(/^#+\s?/, "").replace(/^=+\s*(.*?)\s*=+$/, "$1").trim();
+      if (trailing !== null && indent >= trailing.column - 4 && indent > trailing.indent + 2) {
+        if (text !== "") docs[trailing.path] += " " + text;
+        continue;
+      }
+      trailing = null;
       if (text !== "") pending.push(text);
       continue;
     }
+    trailing = null;
     while (stack.length > 0 && stack[stack.length - 1].indent >= indent) stack.pop();
     if (body.startsWith("-")) {
       // A list item: what it holds is not a configuration key of its own.
@@ -55,6 +66,8 @@ export function parseConfigDocs(yaml) {
     pending = [];
     if (path.includes(null) || text === "") continue;
     docs[path.join(".")] = text;
+    const at = commentAt(rest);
+    if (at >= 0) trailing = { path: path.join("."), indent, column: line.length - rest.length + at };
   }
   return docs;
 }
