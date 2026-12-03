@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+For the core release after 2.0.0-rc.98 that adds restart tracking, the change history, the configuration files
+report and secret fingerprints; every new field is optional, so a page keeps working against 2.0.0-rc.98.
+
+### Added
+
+- Platform configuration: "Restart needed" lists the cores whose workers started before a change of a value read
+  at start (`restartPending`), with "Apply on all cores": the workers of each core are restarted one core after
+  the other (`POST /system/admin/core/restart-workers`, progress from `GET` of the same path), each core checked
+  out of the list before the next, and the first failure stops the run. Cores whose service must restart on its
+  host (`hostRestartPending`) are named. Needs `cores:write`; read-only otherwise.
+- Platform configuration: "History of changes" (`GET /system/admin/platform-config/history`), newest first, with
+  Revert: the value a change replaced is written back through the normal write (confirmed, with the revision
+  read), or the store value removed when there was none. Sensitive changes show a fingerprint only.
+- Platform configuration: before the confirmation the core checks the value (`validateOnly`, sent in the body so
+  that a core without it refuses the parameter instead of writing): schema, cross-check and permission refusals
+  are shown in the form. Owner-only keys need `config:security`.
+- Effective configuration: "Configuration files" per core, from the core's files report: the lines that can be
+  removed, that can move to the platform store, that stay in the files, with the reason. No value is shown.
+- Overview: each core's release, and "Shared secrets" for the owner (`config:security`): whether every core holds
+  the same platform-wide secrets, compared by fingerprint, and which cores differ.
+
 ## 0.5.0 - 2026-12-02
 
 Administration pages tuned for daily use, and the DNS zone. A second factor set up from the portal when
