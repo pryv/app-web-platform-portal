@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiError, type CoreRef } from "../../contract";
 import { defineMock } from "../../contract/mock";
 import ConfigPage from "./ConfigPage";
+import { parseHistory, writeFailure } from "./api";
 import configMock, { type ConfigMockState } from "./mock";
-import { applyOnAllCores, RESTART_TIMING, type RestartStep } from "./restart";
+import { applyOnAllCores, RESTART_TIMING, type RestartDeps, type RestartStep } from "./restart";
 import { renderModulePage } from "./testHarness";
 
 const ALL = ["config:read", "config:write", "cores:read", "cores:write", "configEffective:read", "oauthClients:write"];
@@ -130,52 +131,137 @@ describe("[PBRS] restart needed: apply on all cores", () => {
     expect(screen.queryByTestId("restart-banner")).toBeNull();
   });
 
-  it("[PBRS7] the run: a restart already running is waited for, errors while a worker is replaced are retried, a core still listed fails", async () => {
-    const core = CORES[0];
+  /** A run on core-a alone, against scripted answers: `status` gives its states in order (the first is read before the POST, the last repeats). */
+  async function runOn(script: { status: Array<Record<string, unknown> | Error>; start?: () => unknown; pending?: string[] }) {
     const steps: RestartStep[] = [];
     let reads = 0;
-    const ok = await applyOnAllCores(["core-a"], [core], {
+    let starts = 0;
+    const deps: RestartDeps = {
       start: async () => {
-        throw new ApiError(409, "core-restart-running", "running", { restart: { state: "running", total: 2, replaced: 1 } });
+        starts += 1;
+        return script.start != null ? script.start() : { restart: { state: "running", startedAt: 20, masterStartedAt: 10 } };
       },
       status: async () => {
+        const next = script.status[Math.min(reads, script.status.length - 1)];
         reads += 1;
-        if (reads === 1) throw new ApiError(0, "unreachable", "no answer");
-        return { restart: { state: "done", total: 2, replaced: 2 } };
+        if (next instanceof Error) throw next;
+        return { coreId: "core-a", restart: next };
       },
-      pending: async () => ["core-a"],
+      pending: async () => script.pending ?? [],
       sleep: async () => undefined,
       onStep: (s) => steps.push(s),
+    };
+    const outcome = await applyOnAllCores(["core-a"], CORES, deps);
+    return { outcome, steps, last: steps.at(-1), reads, starts };
+  }
+  const IDLE = { state: "idle", masterStartedAt: 10 };
+  const RUN = { state: "running", startedAt: 20, masterStartedAt: 10, total: 2, replaced: 1 };
+  const DONE = { state: "done", startedAt: 20, masterStartedAt: 10, total: 2, replaced: 2 };
+  const refuse = (status: number, id: string, data: unknown) => () => {
+    throw new ApiError(status, id, "refused", data);
+  };
+  const NO_ANSWER = refuse(503, "core-restart-unavailable", { coreId: "core-a", noAnswer: true });
+
+  it("[PBRS7] the run: a restart already running is waited for, errors while a worker is replaced are retried, a core still listed fails", async () => {
+    const r = await runOn({
+      status: [RUN, new ApiError(0, "unreachable", "no answer"), DONE],
+      start: refuse(409, "core-restart-running", { restart: RUN }),
+      pending: ["core-a"],
     });
-    expect(ok).toBe(false);
-    expect(reads).toBe(2);
-    expect(steps.at(-1)).toEqual({ coreId: "core-a", status: "failed", reason: "still-pending" });
+    expect(r.outcome).toBe("failed");
+    expect(r.reads).toBe(3);
+    expect(r.last).toEqual({ coreId: "core-a", status: "failed", reason: "still-pending" });
   });
 
-  it("[PBRS8] the run: a core not listed, or unavailable, fails before any call; no end seen in time is a timeout", async () => {
+  it("[PBRS8] the run: a core not listed, unavailable or not answering is left out, the others go on; no end seen in time is a timeout", async () => {
     const calls: string[] = [];
-    const deps = (onStep: (s: RestartStep) => void) => ({
-      start: async (c: CoreRef) => {
+    const deps = (onStep: (s: RestartStep) => void): RestartDeps => ({
+      start: async (c) => {
         calls.push(`start ${c.id}`);
-        return { restart: { state: "running" } };
+        return { restart: RUN };
       },
-      status: async () => ({ restart: { state: "running" } }),
+      status: async (c) => {
+        calls.push(`status ${c.id}`);
+        if (c.id === "core-z") throw new DOMException("signal timed out", "TimeoutError");
+        return { restart: calls.includes(`start ${c.id}`) ? DONE : IDLE };
+      },
       pending: async () => [],
       sleep: async () => undefined,
       onStep,
     });
-    const a: RestartStep[] = [];
-    expect(await applyOnAllCores(["core-x", "core-a"], CORES, deps((s) => a.push(s)))).toBe(false);
-    expect(a.filter((s) => s.status === "failed")).toEqual([{ coreId: "core-x", status: "failed", reason: "unlisted" }]);
-    expect(a.at(-1)).toEqual({ coreId: "core-a", status: "skipped" });
-    expect(calls).toEqual([]);
-    const b: RestartStep[] = [];
-    expect(await applyOnAllCores(["core-a"], [{ ...CORES[0], available: false }], deps((s) => b.push(s)))).toBe(false);
-    expect(b.at(-1)?.reason).toBe("unavailable");
+    const cores: CoreRef[] = [...CORES, { ...CORES[0], id: "core-y", available: false }, { ...CORES[0], id: "core-z" }];
+    const steps: RestartStep[] = [];
+    expect(await applyOnAllCores(["core-x", "core-y", "core-z", "core-a"], cores, deps((s) => steps.push(s)))).toBe("partial");
+    expect(steps.filter((s) => s.status === "failed").map((s) => [s.coreId, s.reason])).toEqual([
+      ["core-x", "unlisted"],
+      ["core-y", "unavailable"],
+      ["core-z", "unreachable"],
+    ]);
+    expect(steps.at(-1)).toMatchObject({ coreId: "core-a", status: "done" });
+    // Nothing is asked of a core left out, but the one state read of a core that does not answer.
+    expect(calls).toEqual(["status core-z", "status core-a", "start core-a", "status core-a"]);
     RESTART_TIMING.maxPolls = 3;
-    const c: RestartStep[] = [];
-    expect(await applyOnAllCores(["core-a"], CORES, deps((s) => c.push(s)))).toBe(false);
-    expect(c.at(-1)?.reason).toBe("timeout");
+    const r = await runOn({ status: [IDLE, RUN] });
+    expect(r.outcome).toBe("failed");
+    expect(r.last?.reason).toBe("timeout");
+  });
+
+  it("[PBRS9] idle after the request: a later start of the main process means the service restarted (done), the same one that nothing started", async () => {
+    const restarted = await runOn({ status: [IDLE, RUN, { state: "idle", masterStartedAt: 50 }] });
+    expect(restarted.outcome).toBe("done");
+    expect(restarted.last).toMatchObject({ coreId: "core-a", status: "done" });
+    const nothing = await runOn({ status: [IDLE, IDLE] });
+    expect(nothing.outcome).toBe("failed");
+    expect(nothing.last).toEqual({ coreId: "core-a", status: "failed", reason: "not-started" });
+    // Read a few times before saying so, far below the poll budget.
+    expect(nothing.reads).toBe(1 + RESTART_TIMING.unseenReads + 1);
+  });
+
+  it("[PBRS10] POST 503 noAnswer: the state is read, the POST not repeated; an earlier run is not taken for this one", async () => {
+    const started = await runOn({ status: [IDLE, RUN, DONE], start: NO_ANSWER });
+    expect([started.outcome, started.starts]).toEqual(["done", 1]);
+    const earlier = { ...DONE, startedAt: 12 };
+    const lost = await runOn({ status: [earlier], start: NO_ANSWER });
+    expect([lost.last?.reason, lost.starts]).toEqual(["not-started", 1]);
+    const failedEarlier = await runOn({ status: [{ ...earlier, state: "failed", error: "old" }, RUN, DONE], start: NO_ANSWER });
+    expect(failedEarlier.outcome).toBe("done");
+    // A POST whose answer is lost on the way is read the same way.
+    const dropped = await runOn({ status: [IDLE, RUN, DONE], start: refuse(0, "unreachable", null) });
+    expect([dropped.outcome, dropped.starts]).toEqual(["done", 1]);
+    // Without noAnswer there is no main process to ask.
+    const noMaster = await runOn({ status: [{ state: "unavailable" }], start: refuse(503, "core-restart-unavailable", { coreId: "core-a" }) });
+    expect(noMaster.last?.reason).toBe("no-master");
+  });
+
+  it("[PBRS11] a state the main process does not answer in time is read again, and said after many", async () => {
+    const once = await runOn({ status: [IDLE, { state: "unavailable" }, DONE] });
+    expect(once.outcome).toBe("done");
+    const always = await runOn({ status: [IDLE, { state: "unavailable" }] });
+    expect(always.last?.reason).toBe("no-answer");
+  });
+
+  it("[PBRS12] on the page: a core that does not answer is left out, the other one is restarted, the banner says what is left", async () => {
+    const state = restartState();
+    state.restartPlan = { "core-a": "unreachable" };
+    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, cores: CORES, state: state as unknown as Record<string, unknown> });
+    await applyAll();
+    expect(await screen.findByText("core-a: it does not answer, left out")).toBeTruthy();
+    expect(await screen.findByText("core-b: done")).toBeTruthy();
+    expect(await screen.findByText("The cores that could not be reached were left out: they still need a restart, unless they left the platform.")).toBeTruthy();
+    expect(h.calls).not.toContain("admin POST admin/core/restart-workers");
+    expect((h.state as unknown as ConfigMockState).bootRevs).toEqual({ "core-a": 3, "core-b": 4 });
+    await waitFor(() => expect(within(screen.getByTestId("restart-banner")).getByText(/a value they read at start: core-a\./)).toBeTruthy());
+  });
+
+  it("[PBRS13] on the page: a 503 noAnswer that did start, then a service restarted on its host, both end done", async () => {
+    const state = restartState();
+    state.restartPlan = { "core-a": "no-answer", "core-b": "service-restart" };
+    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, cores: CORES, state: state as unknown as Record<string, unknown> });
+    await applyAll();
+    expect(await screen.findByText("Every core listed runs the current platform configuration.")).toBeTruthy();
+    expect(screen.getByText("core-a: done")).toBeTruthy();
+    expect(screen.getByText("core-b: done")).toBeTruthy();
+    expect(h.calls.filter((c) => c === "admin POST admin/core/restart-workers")).toHaveLength(1);
   });
 });
 
@@ -239,6 +325,33 @@ describe("[PBHI] history of changes, revert", () => {
     expect(within(history).getByText("on the command line of core-b")).toBeTruthy();
     expect(within(history).getByText("Read-only")).toBeTruthy();
     expect(within(history).queryByRole("button", { name: /^Revert/ })).toBeNull();
+  });
+
+  it("[PBHI5] a value the history does not hold ({ set: true }, a key the core does not know) is hidden and never revertible", async () => {
+    const entry = (change: Record<string, unknown>) => ({ entries: [{ rev: 5, at: 1, updatedBy: null, changes: [change] }] });
+    expect(parseHistory(entry({ key: "x.later", before: null, after: { set: true }, revertible: true }))[0].changes[0]).toMatchObject({ after: { set: true }, revertible: false });
+    expect(parseHistory(entry({ key: "service.name", before: null, after: { value: "a" }, revertible: true }))[0].changes[0].revertible).toBe(true);
+    const state = configMock.seed?.() as unknown as ConfigMockState;
+    state.history.push({ rev: 4, at: 1_700_000_100_000, updatedBy: { kind: "session", userId: "id-owner", coreId: "core-a" }, changes: [{ key: "x.later", before: { set: true }, after: null }] });
+    renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, state: state as unknown as Record<string, unknown> });
+    const history = await openHistory();
+    expect(await within(history).findByText("(hidden) → (the configuration files)")).toBeTruthy();
+    expect(within(history).getByText("Cannot be reverted: not a key of this release")).toBeTruthy();
+    expect(within(history).queryByRole("button", { name: "Revert x.later to before revision 4" })).toBeNull();
+  });
+
+  it("[PBHI6] removing the row of a key the core does not know needs config:security, told as an owner-only refusal", async () => {
+    const seeded = () => {
+      const s = configMock.seed?.() as unknown as ConfigMockState;
+      s.rows["x.later"] = { value: 1, updatedAt: 1, updatedBy: { kind: "cli", coreId: "core-a" } };
+      return s as unknown as Record<string, unknown>;
+    };
+    const operator = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, state: seeded() });
+    const err: unknown = await operator.call("admin", "admin/platform-config/x.later", { method: "DELETE" }).catch((e: unknown) => e);
+    expect(writeFailure(err)).toEqual({ kind: "owner-only" });
+    expect((operator.state as unknown as ConfigMockState).rows["x.later"]).toBeTruthy();
+    const owner = renderModulePage(<ConfigPage />, { mock: configMock, permissions: [...ALL, "config:security"], state: seeded() });
+    expect(await owner.call("admin", "admin/platform-config/x.later", { method: "DELETE" })).toMatchObject({ key: "x.later", deleted: true });
   });
 
   it("[PBHI4] a core without the history route says so", async () => {

@@ -70,7 +70,7 @@ export interface HistoryChange {
   key: string;
   before: HistoryValue;
   after: HistoryValue;
-  /** The core can write `before` back now. */
+  /** The core can write `before` back now (never for a value the history does not hold: sensitive, or of an unknown key). */
   revertible: boolean;
   /** Why not, when it cannot. */
   notRevertible?: string;
@@ -91,6 +91,9 @@ function historyValue(v: unknown): HistoryValue {
   return Object.prototype.hasOwnProperty.call(o, "value") ? { value: o.value } : null;
 }
 
+/** `{ set: true }`: the history holds no value (a sensitive key, or one the core does not know). */
+const hiddenValue = (v: HistoryValue) => v != null && !("value" in v);
+
 /** The history answer, malformed rows left out. */
 export function parseHistory(body: unknown): HistoryEntry[] {
   const list = (body as { entries?: unknown } | null)?.entries;
@@ -102,11 +105,12 @@ export function parseHistory(body: unknown): HistoryEntry[] {
     const changes: HistoryChange[] = [];
     for (const c of e.changes as Array<Record<string, unknown> | null>) {
       if (c == null || typeof c.key !== "string") continue;
+      const [before, after] = [historyValue(c.before), historyValue(c.after)];
       changes.push({
         key: c.key,
-        before: historyValue(c.before),
-        after: historyValue(c.after),
-        revertible: c.revertible === true,
+        before,
+        after,
+        revertible: c.revertible === true && !hiddenValue(before) && !hiddenValue(after),
         ...(typeof c.notRevertible === "string" ? { notRevertible: c.notRevertible } : {}),
       });
     }

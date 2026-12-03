@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "pryv/open-pryv.io",
-    "commit": "3647be2d4ca8c46255b668108348f50971e55981"
+    "commit": "8591059b7312d7c12fc5771eed8aaa9964204a85"
   },
   "routes": [
     {
@@ -562,10 +562,37 @@
     },
     {
       "method": "GET",
+      "path": "/system/admin/platform-config/history",
+      "methodId": "system.platformConfig.history",
+      "auth": "admin",
+      "permission": "config:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
       "path": "/system/admin/platform-config/:key",
       "methodId": "system.platformConfig.get",
       "auth": "admin",
       "permission": "config:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/core/restart-workers",
+      "methodId": "system.coreWorkers.get",
+      "auth": "admin",
+      "permission": "cores:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/core/restart-workers",
+      "methodId": "system.coreWorkers.restart",
+      "auth": "admin",
+      "permission": "cores:write",
       "breakGlass": false,
       "accepts": null
     },
@@ -884,6 +911,7 @@
     "cores:write",
     "config:read",
     "config:write",
+    "config:security",
     "configEffective:read",
     "certs:read",
     "certs:write",
@@ -925,6 +953,7 @@
     "claimCodes:mint",
     "setup:write",
     "config:write",
+    "config:security",
     "dns:write",
     "dns:zone",
     "mail:write",
@@ -942,7 +971,8 @@
     "delegation:write",
     "bootstrap:issue",
     "users:erase",
-    "dns:zone"
+    "dns:zone",
+    "config:security"
   ],
   "regionScopedPermissions": [
     "oauthClients:read",
@@ -1076,6 +1106,7 @@
       "cores:write",
       "config:read",
       "config:write",
+      "config:security",
       "configEffective:read",
       "certs:read",
       "certs:write",
@@ -1185,11 +1216,13 @@
   "methodStepUp": [
     "system.adminSession.updateExpiry",
     "system.adminSession.verifyStepUp",
+    "system.coreWorkers.restart",
     "system.dnsRecords.delete",
     "system.dnsRecords.set",
     "system.observability.set",
     "system.platformConfig.delete",
     "system.platformConfig.set",
+    "system.platformConfig.validate",
     "system.users.erase"
   ]
 }

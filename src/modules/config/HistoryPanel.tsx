@@ -50,7 +50,7 @@ export default function HistoryPanel(props: {
   const byKey = new Map(props.entries.map((e) => [e.key, e]));
   const shown = (v: HistoryValue, entry: ConfigEntry | undefined): string => {
     if (v == null) return t("history.files");
-    if (!("value" in v)) return v.fingerprint != null ? t("history.hiddenFingerprint", { fingerprint: v.fingerprint }) : t("state.hidden");
+    if (!("value" in v)) return v.fingerprint != null ? t("history.hiddenFingerprint", { fingerprint: v.fingerprint }) : t(entry == null ? "history.hiddenUnknown" : "state.hidden");
     return entry?.sensitive === true ? t("state.hidden") : showValue(v.value);
   };
 

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Notice, useConfirm, usePortal } from "../../contract";
 import { parseList } from "./api";
-import { applyOnAllCores, type RestartStep } from "./restart";
+import { applyOnAllCores, RESTART_TIMING, type RestartStep, type RunOutcome } from "./restart";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -19,7 +19,7 @@ export default function RestartBanner(props: { pending: string[]; hostPending: s
   const [dialog, confirm] = useConfirm();
   const [steps, setSteps] = useState<RestartStep[] | null>(null);
   const [running, setRunning] = useState(false);
-  const [outcome, setOutcome] = useState<"done" | "failed" | null>(null);
+  const [outcome, setOutcome] = useState<RunOutcome | null>(null);
 
   const permissions = context?.permissions ?? [];
   // Restarting a core's workers is an act of the `cores` capability, under `cores:write`.
@@ -50,15 +50,16 @@ export default function RestartBanner(props: { pending: string[]; hostPending: s
     setRunning(true);
     setOutcome(null);
     setSteps(order.map((coreId) => ({ coreId, status: "waiting" })));
-    const done = await applyOnAllCores(order, cores, {
+    const result = await applyOnAllCores(order, cores, {
       start: (core) => api.adminOn(core, "admin/core/restart-workers", { method: "POST" }),
-      status: (core) => api.adminOn(core, "admin/core/restart-workers"),
+      // A core that does not answer must not hold the run.
+      status: (core) => api.adminOn(core, "admin/core/restart-workers", { signal: AbortSignal.timeout(RESTART_TIMING.readMs) }),
       pending: async () => parseList(await api.admin("admin/platform-config")).restartPending ?? [],
       sleep,
       onStep: (step) => setSteps((prev) => (prev ?? []).map((s) => (s.coreId === step.coreId ? step : s))),
     });
     setRunning(false);
-    setOutcome(done ? "done" : "failed");
+    setOutcome(result);
     props.onDone();
   }
 
@@ -99,6 +100,7 @@ export default function RestartBanner(props: { pending: string[]; hostPending: s
           </ol>
         )}
         {outcome === "done" && <p className="mt-2">{t("restartBanner.allDone")}</p>}
+        {outcome === "partial" && <p className="mt-2">{t("restartBanner.partial")}</p>}
         {outcome === "failed" && <p className="mt-2">{t("restartBanner.stopped")}</p>}
       </div>
       {dialog}

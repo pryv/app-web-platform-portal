@@ -36,7 +36,7 @@ function keys(call: MockCall): Record<string, KeyEntry> {
   };
 }
 
-/** The files report of the next core release (absent with `?digest=true`). */
+/** The files report (absent with `?digest=true`). */
 function files(): Record<string, FileLine> {
   return {
     "core.id": { status: "floor", reason: "identity of this core: read before the defaults", layers: ["override-file"] },

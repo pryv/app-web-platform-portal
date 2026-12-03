@@ -51,7 +51,7 @@
     "hide": "Hide the configuration files",
     "title": "Configuration files",
     "intro": "The keys this core's own files and environment set, and what can be done with each line. Values are not shown; the files are changed on the core's host.",
-    "notReported": "This core does not report its configuration files (a release before the files report).",
+    "notReported": "This core does not report its configuration files (a release before the files report, or the report failed there: see its logs).",
     "none": "This core's files and environment set no key.",
     "summary": "{{removable}} can be removed, {{movable}} can move to the platform store, {{floor}} stay in the files.",
     "status": {

@@ -11,14 +11,16 @@ import { defineMock, type MockCall } from "../../contract/mock";
  * (`pinnedLocal`), one that cannot apply here (`notApplied`) and one the
  * operator locked (`locked`).
  *
- * Routes of the next core release (`planned`): the list adds `restartPending`
+ * From the core release after 2.0.0-rc.98: the list adds `restartPending`
  * / `hostRestartPending`, a `PUT` takes `validateOnly` (every check, nothing
  * written, no step-up), owner-only keys need `config:security`, a value the
  * key's `crossCheck` refuses answers 400 `platform-config-cross-check`;
  * `GET admin/platform-config/history` lists the recorded changes (newest
  * first, `revertible` or `notRevertible`); `POST|GET admin/core/restart-workers`
  * restart a core's workers and tell how far it is (each read finds one more
- * worker replaced; `restartPlan` makes a core fail or answer 503).
+ * worker replaced; `restartPlan` says how a core's next one goes), with
+ * `masterStartedAt` in every state. A key of no known release is removed under
+ * `config:security`.
  */
 
 export interface MockKeyDef {
@@ -59,6 +61,15 @@ export interface MockRestart {
   error?: string;
 }
 
+/**
+ * How a core's next restart goes: `fail` (a new worker exits), `no-master`
+ * (503), `no-answer` (503 `noAnswer`, the restart starts all the same),
+ * `no-answer-lost` (503 `noAnswer`, nothing starts), `service-restart` (the
+ * service restarts on its host meanwhile), `unreachable` (the core does not
+ * answer, until the plan is removed).
+ */
+export type MockRestartPlan = "fail" | "no-master" | "no-answer" | "no-answer-lost" | "service-restart" | "unreachable";
+
 export interface MockRow {
   value: unknown;
   updatedAt: number;
@@ -79,8 +90,10 @@ export interface ConfigMockState {
   hostBootRevs: Record<string, number>;
   /** Each core's last restart of its workers. */
   restarts: Record<string, MockRestart>;
-  /** How a core's next restart goes: `fail` (a new worker exits), `no-master` (503), else it succeeds. */
-  restartPlan: Record<string, "fail" | "no-master">;
+  /** How a core's next restart goes (else it succeeds). */
+  restartPlan: Record<string, MockRestartPlan>;
+  /** When each core's main process started (default: long ago). */
+  masterStarted: Record<string, number>;
   /** Recorded changes, oldest first (the core keeps the last 100). */
   history: MockHistoryEntry[];
 }
@@ -137,6 +150,7 @@ export function seedConfig(): ConfigMockState {
     hostBootRevs: { "core-a": 3, "core-b": 3 },
     restarts: {},
     restartPlan: {},
+    masterStarted: {},
     history: [
       {
         rev: 3,
@@ -171,6 +185,16 @@ function revertProblem(s: ConfigMockState, c: MockHistoryEntry["changes"][number
   return null;
 }
 
+/** As the core: every restart state tells when the main process started. */
+const restartView = (s: ConfigMockState, coreId: string) => ({
+  ...(s.restarts[coreId] ?? { state: "idle" as const }),
+  masterStartedAt: s.masterStarted[coreId] ?? 1_700_000_000_000,
+});
+
+function checkReached(s: ConfigMockState, coreId: string): void {
+  if (s.restartPlan[coreId] === "unreachable") throw new ApiError(0, "unreachable", "Failed to fetch");
+}
+
 function stateOf(call: MockCall): ConfigMockState {
   const s = call.state as Partial<ConfigMockState>;
   if (s.keys == null) Object.assign(s, seedConfig());
@@ -180,6 +204,7 @@ function stateOf(call: MockCall): ConfigMockState {
   s.hostBootRevs ??= {};
   s.restarts ??= {};
   s.restartPlan ??= {};
+  s.masterStarted ??= {};
   s.history ??= [];
   return s as ConfigMockState;
 }
@@ -208,10 +233,15 @@ function entryView(key: string, def: MockKeyDef, row: MockRow | undefined): Reco
   return out;
 }
 
+/** How a key this core's release does not know is handled (its row can only be removed). */
+const UNKNOWN_KEY: MockKeyDef = { local: null, appliesAt: "restart", sensitive: true, ownerOnly: true, capability: "config" };
+
+const unknownKey = (key: string) => new ApiError(404, "unknown-resource", `Unknown platform configuration key "${key}"`);
+
 function keyOf(call: MockCall, s: ConfigMockState): [string, MockKeyDef] {
   const key = call.params.key;
   const def = s.keys[key];
-  if (def == null) throw new ApiError(404, "unknown-resource", `Unknown platform configuration key "${key}"`);
+  if (def == null) throw unknownKey(key);
   return [key, def];
 }
 
@@ -241,7 +271,7 @@ function checkWrite(call: MockCall, s: ConfigMockState, def: MockKeyDef, ifRev: 
 
 function checkRev(s: ConfigMockState, ifRev: unknown): void {
   if (ifRev != null && ifRev !== s.rev) {
-    throw new ApiError(409, "platform-config-rev-changed", "The platform configuration changed since this revision.", { rev: s.rev });
+    throw new ApiError(409, "platform-config-rev-moved", "The platform configuration changed since this revision.", { rev: s.rev });
   }
 }
 
@@ -287,7 +317,6 @@ export default defineMock({
       method: "GET",
       path: "admin/platform-config/history",
       permission: "config:read",
-      planned: true,
       handle(call) {
         const s = stateOf(call);
         return {
@@ -305,12 +334,18 @@ export default defineMock({
       method: "GET",
       path: "admin/core/restart-workers",
       permission: "cores:read",
-      planned: true,
       handle(call) {
         const s = stateOf(call);
         const coreId = call.core?.id ?? "core-a";
+        checkReached(s, coreId);
         const r = s.restarts[coreId];
-        if (r == null) return { coreId, restart: { state: "idle" } };
+        if (r?.state === "running" && s.restartPlan[coreId] === "service-restart") {
+          delete s.restartPlan[coreId];
+          delete s.restarts[coreId];
+          s.masterStarted[coreId] = Date.now();
+          s.bootRevs[coreId] = s.hostBootRevs[coreId] = s.rev;
+        }
+        if (s.restarts[coreId] == null) return { coreId, restart: restartView(s, coreId) };
         // Each read finds one more worker replaced (a new worker that exits stops the run).
         if (r.state === "running") {
           r.replaced = (r.replaced ?? 0) + 1;
@@ -322,26 +357,31 @@ export default defineMock({
             s.bootRevs[coreId] = s.rev;
           }
         }
-        return { coreId, restart: { ...r } };
+        return { coreId, restart: restartView(s, coreId) };
       },
     },
     {
       method: "POST",
       path: "admin/core/restart-workers",
       permission: "cores:write",
-      planned: true,
       stepUp: true,
       handle(call) {
         const s = stateOf(call);
         const coreId = call.core?.id ?? "core-a";
         if (!call.stepUpFresh) throw new ApiError(403, "forbidden", "This act needs a recent second factor.", { stepUp: true });
-        if (s.restartPlan[coreId] === "no-master") {
+        checkReached(s, coreId);
+        const plan = s.restartPlan[coreId];
+        if (plan === "no-master") {
           throw new ApiError(503, "core-restart-unavailable", "This core's process cannot restart its workers: restart the service on its host.", { coreId });
         }
         const r = s.restarts[coreId];
-        if (r?.state === "running") throw new ApiError(409, "core-restart-running", "A restart of this core's workers is already running: wait for it to end.", { coreId, restart: { ...r } });
-        s.restarts[coreId] = { state: "running", startedAt: Date.now(), total: 2, replaced: 0 };
-        return { coreId, restart: { ...s.restarts[coreId] } };
+        if (r?.state === "running") throw new ApiError(409, "core-restart-running", "A restart of this core's workers is already running: wait for it to end.", { coreId, restart: restartView(s, coreId) });
+        if (plan !== "no-answer-lost") s.restarts[coreId] = { state: "running", startedAt: Date.now(), total: 2, replaced: 0 };
+        if (plan === "no-answer" || plan === "no-answer-lost") {
+          delete s.restartPlan[coreId];
+          throw new ApiError(503, "core-restart-unavailable", "This core's master did not answer in time: read the state before asking again.", { coreId, noAnswer: true });
+        }
+        return { coreId, restart: restartView(s, coreId) };
       },
     },
     {
@@ -383,6 +423,10 @@ export default defineMock({
         }
         checkWrite(call, s, def, body.ifRev);
         const before = s.rows[key];
+        // The value the row already holds: no write, no revision, no history.
+        if (before != null && JSON.stringify(before.value) === JSON.stringify(body.value)) {
+          return { entry: entryView(key, def, before), appliesAt: def.appliesAt, rev: s.rev };
+        }
         const updatedBy = updatedByOf(call);
         s.rows[key] = { value: body.value, updatedAt: Date.now(), updatedBy };
         written(call, s, key, def, before, updatedBy);
@@ -395,16 +439,19 @@ export default defineMock({
       permission: "config:write",
       handle(call) {
         const s = stateOf(call);
-        const [key, def] = keyOf(call, s);
+        const key = call.params.key;
+        // A key of no release this core knows: sensitive and owner-only.
+        const def = s.keys[key] ?? UNKNOWN_KEY;
         const raw = call.query.get("ifRev");
         // A key this core pins to its files can still be removed (no added power).
         checkAllowed(call, key, def, false);
         checkWrite(call, s, def, raw == null ? null : Number(raw));
         const before = s.rows[key];
+        if (before == null && def === UNKNOWN_KEY) throw unknownKey(key);
         delete s.rows[key];
         if (before != null) written(call, s, key, def, before, updatedByOf(call));
         const deleted = before != null;
-        return { key, deleted, entry: entryView(key, def, undefined), rev: s.rev };
+        return { key, deleted, ...(def === UNKNOWN_KEY ? {} : { entry: entryView(key, def, undefined) }), rev: s.rev };
       },
     },
   ],

@@ -89,9 +89,12 @@ const LOCKDOWN = "export const NEVER_LOCKED_CAPABILITIES: ReadonlySet<string> = 
 const STEP_UP_ON_SOME_CALLS: Readonly<Record<string, string>> = {
   "system.platformConfig.set": "per key (sensitive or step-up keys): the configuration mock checks `stepUpFresh`",
   "system.platformConfig.delete": "per key, as set",
+  "system.platformConfig.validate": "never: the dry run of set (it shares its code), on its route",
   "system.adminSession.verifyStepUp": "the step-up itself: a shell call, answered by the shell's mock",
   "system.adminSession.updateExpiry": "the session renewal: a shell call, answered by the shell's mock",
 };
+/** Methods the core serves on another method's route (the table names the other one). */
+const ON_ROUTE_OF: Readonly<Record<string, string>> = { "system.platformConfig.validate": "system.platformConfig.set" };
 /** Served methods that ask for a recent second factor on every call (from the snapshot). */
 const ALWAYS_STEP_UP: readonly string[] = METHOD_STEP_UP.filter((id) => STEP_UP_ON_SOME_CALLS[id] == null);
 
@@ -260,7 +263,7 @@ export default async function (systemAPI) {
 
   it("[SRV9] a served mock route asks for the step-up exactly when the core's method does", () => {
     // Each method of the snapshot's list is a route of the snapshot (a rename shows here), and each exception is in the list.
-    expect(METHOD_STEP_UP.filter((id) => !SERVER_ROUTES.some((r) => r.methodId === id))).toEqual([]);
+    expect(METHOD_STEP_UP.filter((id) => !SERVER_ROUTES.some((r) => r.methodId === (ON_ROUTE_OF[id] ?? id)))).toEqual([]);
     expect(Object.keys(STEP_UP_ON_SOME_CALLS).filter((id) => !METHOD_STEP_UP.includes(id))).toEqual([]);
     expect(ALWAYS_STEP_UP.length).toBeGreaterThan(0);
     const problems: string[] = [];

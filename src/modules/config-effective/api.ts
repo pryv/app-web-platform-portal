@@ -24,7 +24,7 @@ export type KeyEntry = {
 export interface EffectiveConfig {
   configMeta: ConfigMeta;
   keys: Record<string, KeyEntry>;
-  /** The lines of this core's configuration files and what can be done with each; absent on a core that does not report it. */
+  /** The lines of this core's configuration files and what can be done with each; absent on a core that does not report it, or whose report failed. */
   files?: Record<string, FileLine>;
 }
 

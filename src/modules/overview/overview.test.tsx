@@ -1,6 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { defineMock } from "../../contract/mock";
+import { MockPortalApi } from "../../shell/api/mock";
 import { renderModulePage } from "../config/testHarness";
 import { secretDrift } from "./drift";
 import Overview from "./Overview";
@@ -46,6 +47,27 @@ describe("[OVSD] cores: release and shared secrets", () => {
   it("[OVSD3] the owner, with no core publishing fingerprints (older releases): said so", async () => {
     renderModulePage(<Overview />, { mock: coresMock([core("core-a"), core("core-b")]), permissions: ["cores:read", "config:security"] });
     expect(await screen.findByText(/No core publishes the fingerprints of its secrets/)).toBeTruthy();
+  });
+
+  it("[OVSD5] a core may publish none (`{}`) or only some: what is missing is not published, never a difference", async () => {
+    const mock = coresMock([core("core-a", { secretFingerprints: FP }), core("core-b", { secretFingerprints: {} }), core("core-c", { secretFingerprints: { "auth.adminAccessKey": "1a2b3c4d" } })]);
+    renderModulePage(<Overview />, { mock, permissions: ["cores:read", "config:security"] });
+    const secrets = await screen.findByRole("region", { name: "Shared secrets" });
+    expect(within(secrets).getByText("Every core that publishes a secret's fingerprint holds the same secret.")).toBeTruthy();
+    const peer = within(secrets).getByText("cluster.peerKey").closest("tr") as HTMLElement;
+    expect(within(peer).getByText("not published by core-b, core-c")).toBeTruthy();
+  });
+
+  it("[OVSD6] the mock platform: its owner holds config:security and gets the fingerprints, another administrator does not", async () => {
+    const read = async (username: string, permissions: Record<string, Record<string, string[]>>) => {
+      const api = new MockPortalApi({ mfa: [], permissions });
+      const signed = await api.login(username, "pw");
+      if (signed.kind !== "signed-in") throw new Error("not signed in");
+      const session = await api.openAdminSession(signed.account);
+      return (await api.adminCall<{ cores: Array<{ secretFingerprints?: unknown }> }>(session, api.scenario.cores[0], "admin/cores")).cores[0].secretFingerprints;
+    };
+    expect(await read("owner", new MockPortalApi().scenario.permissions)).toMatchObject({ "auth.adminAccessKey": "1a2b3c4d" });
+    expect(await read("reader", { reader: { "core-a": ["cores:read"] } })).toEqual({});
   });
 
   it("[OVSD4] fingerprints of another shape are ignored; all equal is 'same'", () => {
