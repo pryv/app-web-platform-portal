@@ -1,12 +1,27 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button, FormField, Modal, Notice, Select, Table, TextArea, TextInput, useConfirm, usePortal, type Column } from "../../contract";
-import { keyPath, parseList, shownValue, validateWrite, writeFailure, type ConfigEntry, type ConfigList, type HistoryChange, type WriteFailure } from "./api";
-import { ALL_SECTIONS, editorFor, fromDraft, sectionOf, showValue, toDraft, type Editor, type SectionId } from "./keys";
+import {
+  keyPath,
+  parseList,
+  readOnCores,
+  shownValue,
+  validateOnCores,
+  valueAfterRemoval,
+  writeFailure,
+  type ConfigEntry,
+  type ConfigList,
+  type CoreAnswer,
+  type HistoryChange,
+  type SeedResult,
+  type WriteFailure,
+} from "./api";
+import { ALL_SECTIONS, PORTAL_CORS_KEY, PORTAL_ORIGIN_KEYS, editorFor, fromDraft, hintKey, sectionOf, showKeyValue, toDraft, type Editor, type SectionId } from "./keys";
 import ShownSection from "./ShownSection";
 import RestartBanner from "./RestartBanner";
 import HistoryPanel from "./HistoryPanel";
+import TakeOver, { type CoreTarget } from "./TakeOver";
 
 /** The text of `config:appliesAt.*` for a key. */
 const appliesKey = (e: Pick<ConfigEntry, "appliesAt">) =>
@@ -24,7 +39,7 @@ import { useKeyDocs } from "../config-effective/keyDocs";
  */
 export default function ConfigPage() {
   const { t } = useTranslation("config");
-  const { api, core, context, readOnly } = usePortal();
+  const { api, core, cores, context, readOnly } = usePortal();
   const [params] = useSearchParams();
   const asked = params.get("section");
   const section = ALL_SECTIONS.includes(asked as SectionId) ? (asked as SectionId) : null;
@@ -57,11 +72,48 @@ export default function ConfigPage() {
   // The last list read through this core, kept while a newer one loads (the restart banner stays in place).
   const lastList = result?.core === coreId ? (result?.list ?? null) : null;
   const [historyOpen, setHistoryOpen] = useState(false);
-  const reload = useCallback(() => {
+  function reload() {
     setStale(false);
     setEditing(null);
     setRound((r) => r + 1);
-  }, []);
+  }
+
+  // The other cores of the platform: a key may not apply on one of them, a
+  // portal key may lock this portal out of one, a take-over changes what they read.
+  const others = useMemo<CoreTarget[]>(
+    () =>
+      (cores ?? [])
+        .filter((c) => c.id !== coreId)
+        .map((c) => ({ id: c.id, available: c.available, admin: (path: string, init?: RequestInit) => api.adminOn(c, path, init) })),
+    [api, cores, coreId],
+  );
+  const here = useMemo<CoreTarget>(() => ({ id: coreId ?? "", available: true, admin: (path, init) => api.admin(path, init) }), [api, coreId]);
+  const [elsewhere, setElsewhere] = useState<{ round: number; core: string | undefined; answers: Array<CoreAnswer<ConfigList>> } | null>(null);
+  useEffect(() => {
+    if (others.length === 0) return;
+    let live = true;
+    void readOnCores(others, "admin/platform-config", parseList).then((answers) => live && setElsewhere({ round, core: coreId, answers }));
+    return () => {
+      live = false;
+    };
+  }, [others, coreId, round]);
+  /** The other cores where the key's store value does not apply, and why. */
+  const notAppliedElsewhere = (key: string): Array<{ coreId: string; reason: string }> => {
+    if (elsewhere == null || elsewhere.core !== coreId) return [];
+    const out: Array<{ coreId: string; reason: string }> = [];
+    for (const a of elsewhere.answers) {
+      if (!("ok" in a)) continue;
+      const e = a.ok.entries.find((x) => x.key === key);
+      if (e?.notApplied != null) out.push({ coreId: a.coreId, reason: e.notApplied });
+    }
+    return out;
+  };
+
+  // Cores that would no longer accept this portal's origin after a change of a portal key.
+  const [lockout, setLockout] = useState<{ origin: string; cores: string[]; message: string } | null>(null);
+  const [takeOver, setTakeOver] = useState<{ section: string; keys: ConfigEntry[] } | null>(null);
+  const noneText = t("value.none");
+  const show = (e: Pick<ConfigEntry, "key" | "sensitive">, v: unknown) => shownValue(e, v, (x) => showKeyValue(e.key, x, noneText), t("state.hidden"));
 
   const permissions = context?.permissions ?? [];
   const mayWrite = !readOnly && permissions.includes("config:write");
@@ -80,6 +132,7 @@ export default function ConfigPage() {
     if (f.kind === "invalid") return t("error.invalid", { errors: f.messages.join("; ") });
     if (f.kind === "cross-check") return t("error.cross-check", { problems: f.messages.join("; ") });
     if (f.kind === "other" || f.kind === "permission") return t("error.other", { message: f.message });
+    if (f.kind === "would-lock-out") return t("lockout.one", { origin: f.origin, message: f.message });
     return t(`error.${f.kind}`);
   }
 
@@ -88,29 +141,99 @@ export default function ConfigPage() {
       setStale(true);
       return;
     }
+    if (f.kind === "would-lock-out") {
+      setLockout({ origin: f.origin, cores: [coreId ?? ""], message: f.message });
+      return;
+    }
     setMessage({ tone: "danger", text: failureText(f) });
   }
 
   /**
    * The core's checks of a value before the confirmation (`validateOnly`):
-   * true when the write may be asked. A refusal is shown where the value was
-   * typed (the form), else in the page; a revision that moved marks the page
-   * stale.
+   * the notes to show in the confirmation when the write may be asked, else
+   * null. A refusal is shown where the value was typed (the form), else in
+   * the page; a revision that moved marks the page stale. A portal key is
+   * checked on every core: the cores that would no longer accept this
+   * portal's origin refuse it, the others' refusals become notes.
    */
-  async function checkFirst(entry: ConfigEntry, value: unknown, inForm: boolean): Promise<boolean> {
-    if (list == null) return false;
+  async function checkFirst(entry: ConfigEntry, value: unknown, inForm: boolean): Promise<ReactNode[] | null> {
+    if (list == null) return null;
     setBusy(true);
-    let f: WriteFailure | null;
+    setLockout(null);
+    let answers: Array<CoreAnswer<null>>;
     try {
-      f = await validateWrite(api.admin, entry.key, value, list.rev);
+      answers = await validateOnCores([here, ...(PORTAL_ORIGIN_KEYS.includes(entry.key) ? others : [])], entry.key, value, list.rev);
     } finally {
       setBusy(false);
     }
-    if (f == null) return true;
-    if (f.kind === "stale") setStale(true);
-    else if (inForm && editing != null) setEditing({ ...editing, error: failureText(f) });
-    else setMessage({ tone: "danger", text: failureText(f) });
-    return false;
+    const failures = answers.flatMap((a) => ("failure" in a ? [{ coreId: a.coreId, f: a.failure }] : []));
+    if (failures.some((x) => x.f.kind === "stale")) {
+      setStale(true);
+      return null;
+    }
+    const lockedOut = failures.flatMap((x) => (x.f.kind === "would-lock-out" ? [{ coreId: x.coreId, f: x.f }] : []));
+    if (lockedOut.length > 0) {
+      setLockout({ origin: lockedOut[0].f.origin, cores: lockedOut.map((x) => x.coreId), message: lockedOut[0].f.message });
+      return null;
+    }
+    const mine = answers[0];
+    if ("failure" in mine) {
+      const text = failureText(mine.failure as Exclude<WriteFailure, { kind: "stale" }>);
+      if (inForm && editing != null) setEditing({ ...editing, error: text });
+      else setMessage({ tone: "danger", text });
+      return null;
+    }
+    return answers.slice(1).flatMap((a) => {
+      if ("skipped" in a) return [t("cores.unavailable", { core: a.coreId })];
+      if ("failure" in a) return [t("cores.refused", { core: a.coreId, reason: failureText(a.failure as Exclude<WriteFailure, { kind: "stale" }>) })];
+      return [];
+    });
+  }
+
+  /**
+   * Before the removal of a portal key's store value (no dry run of a
+   * removal): what each core reads once it is removed, from its files.
+   */
+  async function removalByCore(entry: ConfigEntry): Promise<ReactNode | null> {
+    if (!PORTAL_ORIGIN_KEYS.includes(entry.key)) return null;
+    setBusy(true);
+    let answers: Array<CoreAnswer<ConfigEntry>>;
+    try {
+      answers = await readOnCores([here, ...others], keyPath(entry.key), (b) => (b as { entry: ConfigEntry }).entry);
+    } finally {
+      setBusy(false);
+    }
+    return (
+      <div className="mt-2 text-sm" data-testid="removal-by-core">
+        <p className="font-medium">{t("removal.title")}</p>
+        <ul className="list-disc pl-6">
+          {answers.map((a) => {
+            if (!("ok" in a) || a.ok == null) {
+              return <li key={a.coreId}>{"skipped" in a ? t("cores.unavailable", { core: a.coreId }) : t("removal.unread", { core: a.coreId })}</li>;
+            }
+            const after = valueAfterRemoval(a.ok);
+            if (after === "same") return <li key={a.coreId}>{t("removal.same", { core: a.coreId })}</li>;
+            const differs = JSON.stringify(after.value) !== JSON.stringify(entry.effective);
+            return (
+              <li key={a.coreId} className={differs ? "text-danger" : undefined}>
+                {t(differs ? "removal.differs" : "removal.files", { core: a.coreId, value: show(entry, after.value) })}
+              </li>
+            );
+          })}
+        </ul>
+        <p className="mt-1 text-muted">{t("removal.hint")}</p>
+      </div>
+    );
+  }
+
+  /** Offer to add the origin to `portal.cors.allowedOrigins`: its editor opens with the origin added. */
+  function addOrigin(origin: string) {
+    const cors = entries.find((e) => e.key === PORTAL_CORS_KEY);
+    if (cors == null) return;
+    const listed = toDraft(editorFor(cors.key, cors.effective), cors.effective) as string[];
+    setLockout(null);
+    setMessage(null);
+    setEditing({ key: cors.key, draft: listed.includes(origin) ? listed : [...listed, origin], error: null });
   }
 
   async function write(method: "PUT" | "DELETE", entry: ConfigEntry, value?: unknown) {
@@ -118,6 +241,7 @@ export default function ConfigPage() {
     const rev = list.rev;
     setBusy(true);
     setMessage(null);
+    setLockout(null);
     try {
       // Always with the revision read: a write never replaces a change made since (409 instead).
       if (method === "PUT") {
@@ -146,22 +270,26 @@ export default function ConfigPage() {
       setEditing({ ...editing, error: t(parsed.error) });
       return;
     }
-    if (!(await checkFirst(entry, parsed.value, true))) return;
+    const notes = await checkFirst(entry, parsed.value, true);
+    if (notes == null) return;
     const ok = await confirm({
       title: t("confirm.setTitle", { key: entry.key }),
-      message: <WriteSummary entry={entry} after={parsed.value} />,
+      message: <WriteSummary entry={entry} after={parsed.value} notes={notes} />,
       confirmLabel: t("confirm.set"),
     });
     if (ok) await write("PUT", entry, parsed.value);
   }
 
   async function unset(entry: ConfigEntry) {
+    setLockout(null);
+    const byCore = await removalByCore(entry);
     const ok = await confirm({
       title: t("confirm.unsetTitle", { key: entry.key }),
       message: (
         <>
           <p className="mb-2">{t("confirm.unsetBody")}</p>
           <WriteSummary entry={entry} after={undefined} />
+          {byCore}
         </>
       ),
       confirmLabel: t("confirm.unset"),
@@ -174,13 +302,17 @@ export default function ConfigPage() {
     const entry = list?.entries.find((e) => e.key === change.key);
     if (entry == null || (change.before != null && !("value" in change.before))) return;
     const before = change.before;
-    if (before != null && !(await checkFirst(entry, before.value, false))) return;
+    setLockout(null);
+    const notes = before != null ? await checkFirst(entry, before.value, false) : [];
+    if (notes == null) return;
+    const byCore = before == null ? await removalByCore(entry) : null;
     const ok = await confirm({
       title: t("history.confirmTitle", { key: entry.key, rev }),
       message: (
         <>
           <p className="mb-2">{t(before == null ? "history.confirmUnset" : "history.confirmSet")}</p>
-          <WriteSummary entry={entry} after={before == null ? undefined : before.value} />
+          <WriteSummary entry={entry} after={before == null ? undefined : before.value} notes={notes} />
+          {byCore}
         </>
       ),
       confirmLabel: t("history.confirm"),
@@ -241,10 +373,8 @@ export default function ConfigPage() {
       className: "w-full",
       render: (e) => (
         <>
-          <span className="break-all">{shownValue(e, e.effective, showValue, t("state.hidden"))}</span>
-          {e.localOverride != null && (
-            <span className="block text-sm text-muted">{t("state.localOverride", { value: shownValue(e, e.localOverride.value, showValue, t("state.hidden")) })}</span>
-          )}
+          <span className="break-all">{show(e, e.effective)}</span>
+          {e.localOverride != null && <span className="block text-sm text-muted">{t("state.localOverride", { value: show(e, e.localOverride.value) })}</span>}
         </>
       ),
     },
@@ -267,7 +397,7 @@ export default function ConfigPage() {
         </>
       ),
     },
-    { key: "state", header: t("col.state"), render: (e) => <KeyState entry={e} locked={lockedHere(e)} /> },
+    { key: "state", header: t("col.state"), render: (e) => <KeyState entry={e} locked={lockedHere(e)} elsewhere={notAppliedElsewhere(e.key)} /> },
     {
       key: "actions",
       header: t("col.actions"),
@@ -298,6 +428,41 @@ export default function ConfigPage() {
 
   const editedEntry = editing == null ? null : (entries.find((e) => e.key === editing.key) ?? null);
 
+  /** The keys of a section "Take over from the files" may copy: no store value, a local value, writable by this administrator. */
+  const takeOverKeys = (rows: ConfigEntry[]) =>
+    rows.filter((e) => e.value === undefined && e.source === "local" && blocked(e) == null && e.effective != null && e.effective !== "");
+
+  function tookOver(result: SeedResult) {
+    setTakeOver(null);
+    const lines: ReactNode[] = [
+      <p key="written">{result.written.length > 0 ? t("takeOver.written", { keys: result.written.join(", ") }) : t("takeOver.none")}</p>,
+      ...result.skipped.map((s) => <p key={s.key}>{t("takeOver.skipped", { key: s.key, reason: s.reason })}</p>),
+    ];
+    setMessage({ tone: result.written.length > 0 ? "success" : "danger", text: <>{lines}</> });
+    setRound((r) => r + 1);
+  }
+
+  const cors = entries.find((e) => e.key === PORTAL_CORS_KEY);
+  const lockoutNotice =
+    lockout == null ? null : (
+      <Notice tone="danger">
+        <div data-testid="lockout">
+          <p className="mb-1">{t("lockout.title", { origin: lockout.origin })}</p>
+          <ul className="mb-1 list-disc pl-6">
+            {lockout.cores.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+          <p className="mb-2 text-sm">{lockout.message}</p>
+          {cors != null && blocked(cors) == null && lockout.origin !== "" && !(Array.isArray(cors.effective) && cors.effective.includes(lockout.origin)) && (
+            <Button variant="secondary" onClick={() => addOrigin(lockout.origin)}>
+              {t("lockout.add", { origin: lockout.origin })}
+            </Button>
+          )}
+        </div>
+      </Notice>
+    );
+
   return (
     <section>
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
@@ -323,6 +488,7 @@ export default function ConfigPage() {
         </Notice>
       )}
       {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
+      {editing == null && !historyOpen && lockoutNotice}
       {current?.error != null && <Notice tone="danger">{t("error.load", { message: current.error })}</Notice>}
       {current == null && <p role="status">{t("loading")}</p>}
       {lastList?.restartPending != null && (
@@ -350,6 +516,7 @@ export default function ConfigPage() {
           const rows = entries.filter((e) => sectionOf(e.key) === s);
           if (rows.length === 0 && (section == null || s === "other")) return null;
           const open = !folded.includes(s);
+          const copyable = takeOverKeys(rows);
           return (
             <div key={s} className="mb-6" data-section={s}>
               {/* A section is the root of its keys: it folds away. */}
@@ -367,6 +534,17 @@ export default function ConfigPage() {
                 </button>
               </h2>
               <p className="mb-2 text-sm text-muted">{t(`sectionHint.${s}`)}</p>
+              {open && copyable.length > 0 && (
+                <Button
+                  variant="secondary"
+                  className="mb-2"
+                  disabled={busy || stale}
+                  aria-label={t("takeOver.openSection", { section: t(`section.${s}`) })}
+                  onClick={() => setTakeOver({ section: s, keys: copyable })}
+                >
+                  {t("takeOver.open")}
+                </Button>
+              )}
               {open && <Table columns={columns} rows={rows} rowKey={(e) => e.key} empty={t("sectionEmpty")} />}
             </div>
           );
@@ -389,6 +567,7 @@ export default function ConfigPage() {
             onChange={(draft) => setEditing({ ...editing, draft, error: null })}
           />
           {editedEntry.stepUp === true && <p className="mb-2 text-sm text-muted">{t("state.stepUp")}</p>}
+          {lockoutNotice}
           <div className="flex gap-2">
             <Button type="submit" disabled={busy || stale}>
               {t("action.save")}
@@ -409,6 +588,7 @@ export default function ConfigPage() {
           </Notice>
         )}
         {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
+        {editing == null && lockoutNotice}
         {historyOpen && <HistoryPanel round={round} entries={entries} blocked={blocked} busy={busy || stale || list == null} onRevert={(c, rev) => void revert(c, rev)} />}
         <div className="mt-2 flex justify-end">
           <Button variant="secondary" onClick={() => setHistoryOpen(false)}>
@@ -416,6 +596,21 @@ export default function ConfigPage() {
           </Button>
         </div>
       </Modal>
+      {takeOver != null && (
+        <TakeOver
+          section={takeOver.section}
+          keys={takeOver.keys}
+          others={others}
+          show={show}
+          failureText={failureText}
+          onClose={() => setTakeOver(null)}
+          onDone={tookOver}
+          onStale={() => {
+            setTakeOver(null);
+            setStale(true);
+          }}
+        />
+      )}
       {/* After the editor and the history, so its confirmation shows over them. */}
       {dialog}
     </section>
@@ -432,10 +627,11 @@ function LockIcon(props: { label: string }) {
 }
 
 /** What the core says about a key, as short lines. */
-function KeyState(props: { entry: ConfigEntry; locked: boolean }) {
+function KeyState(props: { entry: ConfigEntry; locked: boolean; elsewhere: Array<{ coreId: string; reason: string }> }) {
   const { t } = useTranslation("config");
   const e = props.entry;
   const lines: ReactNode[] = [];
+  for (const o of props.elsewhere) lines.push(<span key={`na-${o.coreId}`}>{t("state.notAppliedOn", { core: o.coreId, reason: o.reason })}</span>);
   if (props.locked) {
     lines.push(
       <span key="locked">
@@ -460,25 +656,32 @@ function KeyState(props: { entry: ConfigEntry; locked: boolean }) {
 }
 
 /** Before / after of a write, and when it applies. */
-function WriteSummary(props: { entry: ConfigEntry; after: unknown }) {
+function WriteSummary(props: { entry: ConfigEntry; after: unknown; notes?: ReactNode[] }) {
   const { t } = useTranslation("config");
   const e = props.entry;
   const hidden = t("state.hidden");
+  const show = (v: unknown) => shownValue(e, v, (x) => showKeyValue(e.key, x, t("value.none")), hidden);
   return (
     <dl className="text-sm">
       <dt className="font-medium">{t("confirm.before")}</dt>
-      <dd className="mb-1 break-all">{shownValue(e, e.effective, showValue, hidden)}</dd>
+      <dd className="mb-1 break-all">{show(e.effective)}</dd>
       <dt className="font-medium">{t("confirm.after")}</dt>
       <dd className="mb-1 break-all">
-        {props.after === undefined
-          ? e.localOverride != null
-            ? shownValue(e, e.localOverride.value, showValue, hidden)
-            : t("confirm.filesValue")
-          : shownValue(e, props.after, showValue, hidden)}
+        {props.after === undefined ? (e.localOverride != null ? show(e.localOverride.value) : t("confirm.filesValue")) : show(props.after)}
       </dd>
       <dd className="mb-1">{t("confirm.everyCore")}</dd>
       <dd className="mb-1">{t(appliesKey(e))}</dd>
       {e.stepUp === true && <dd>{t("state.stepUp")}</dd>}
+      {props.notes != null && props.notes.length > 0 && (
+        <dd className="mt-1 text-danger" data-testid="other-cores">
+          <p>{t("cores.notesTitle")}</p>
+          <ul className="list-disc pl-6">
+            {props.notes.map((n, i) => (
+              <li key={i}>{n}</li>
+            ))}
+          </ul>
+        </dd>
+      )}
     </dl>
   );
 }
@@ -542,7 +745,7 @@ function ValueField(props: { editor: Editor; label: string; draft: string | stri
     );
   }
   return (
-    <FormField label={props.label} hint={t(`hint.${editor.kind}`)} error={props.error}>
+    <FormField label={props.label} hint={t(hintKey(editor))} error={props.error}>
       {control}
     </FormField>
   );

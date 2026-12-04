@@ -7,6 +7,7 @@
   "section": {
     "all": "All",
     "identity": "Identity of the platform",
+    "signin": "Sign-in pages and apps",
     "registration": "Registration policy",
     "account-policy": "Account policy",
     "apps": "App registration",
@@ -15,10 +16,11 @@
   },
   "sectionHint": {
     "identity": "Name, home page, support and terms addresses, and the catalogues every app and core loads.",
+    "signin": "Where users sign in, reset their password and approve apps, and the addresses and logos access requests may name. Owner only: a change needs config:security and a recent second factor.",
     "registration": "Who may create an account: decided by each core's configuration files, shown here.",
     "account-policy": "Password rules, session length and second factor: decided by each core's configuration files (the platform store does not hold the sign-in policy). Shown here; changed in the files.",
     "apps": "Whether accounts may register OAuth apps, and what an app of each level may do.",
-    "portal": "Spaces and modules this portal shows on the platform.",
+    "portal": "Where this portal is, the addresses it may call the cores from, and the spaces and modules it shows on the platform.",
     "other": "Other keys the platform store may hold."
   },
   "sectionEmpty": "This core cannot hold any key of this section in the platform store yet.",
@@ -42,7 +44,23 @@
     "oauth.clientRegistration.whoMayRegister": "Who may register apps",
     "portal.spaces": "Portal spaces",
     "portal.modules.disabled": "Modules switched off",
-    "portal.modules.order": "Modules listed first"
+    "portal.modules.order": "Modules listed first",
+    "service.account": "Account app",
+    "auth.passwordResetPageURL": "Password reset page",
+    "auth.emailVerificationPageURL": "Email verification page",
+    "access.defaultAuthUrl": "Default sign-in page",
+    "access.trustedAuthUrls": "Other sign-in pages access requests may name",
+    "access.returnOrigins": "Return addresses of apps",
+    "access.logoHosts": "Hosts of app logos (sign-in)",
+    "oauth.consentUrl": "OAuth consent page",
+    "oauth.logoHosts": "Hosts of OAuth client logos",
+    "portal.site": "Portal served by the cores (site)",
+    "portal.url": "Portal address",
+    "portal.cors.allowedOrigins": "Other addresses the portal may be opened from",
+    "portal.customCapabilities": "Custom capabilities"
+  },
+  "value": {
+    "none": "(none)"
   },
   "source": {
     "store": "Platform store",
@@ -59,6 +77,7 @@
     "lockedIcon": "Locked",
     "pinned": "Pinned to this core's files: a store value does not apply here",
     "notApplied": "Not applied on this core: {{reason}}",
+    "notAppliedOn": "Not applied on {{core}}: {{reason}}",
     "stepUp": "A change needs a recent second factor",
     "sensitive": "Sensitive: its value is not shown",
     "hidden": "(hidden: sensitive)",
@@ -86,11 +105,16 @@
   "editTitle": "Change {{key}}",
   "hint": {
     "text": "Plain text.",
+    "text-none": "Plain text; leave it empty for none.",
     "url": "An address starting with https:// (http:// where the key allows it).",
+    "url-none": "An address starting with https:// (http:// where the key allows it); leave it empty for none.",
     "number": "A whole number.",
     "boolean": "true or false.",
     "enum": "One of the listed values.",
     "list": "One name per line.",
+    "list-url": "One address per line, starting with https:// (http:// where the key allows it).",
+    "list-host": "One host per line, as example.com, or example.com:8443 for another port than 443: no https://, no path.",
+    "list-origin": "One origin per line, as a browser sends it: https://portal.example.com, in lower case, no path.",
     "json": "A JSON value."
   },
   "invalid": {
@@ -182,9 +206,58 @@
     "level.maxGrants": "How many accounts an app of this level may reach (1 to 100 000); past it a new consent is refused.",
     "portal.spaces": "The spaces this portal shows on the platform: admin, developer, or both.",
     "portal.modules.disabled": "Module ids this portal hides on the platform (no navigation entry; their pages say so).",
-    "portal.modules.order": "Module ids in the order the navigation lists them."
+    "portal.modules.order": "Module ids in the order the navigation lists them.",
+    "service.account": "The account app, where users sign in and manage their account: linked by the portal, the apps and the account-deletion mails (with the links of a transfer). An address holding REPLACE in capitals is refused as a placeholder.",
+    "auth.passwordResetPageURL": "The page the password reset mail links to, with its one-time token. An address holding REPLACE in capitals is refused as a placeholder.",
+    "auth.emailVerificationPageURL": "The page the email verification mail links to, with its one-time token. An address holding REPLACE in capitals is refused as a placeholder.",
+    "access.defaultAuthUrl": "The sign-in page an access request opens when it names none. An address holding REPLACE in capitals is refused as a placeholder.",
+    "access.trustedAuthUrls": "Other sign-in pages an access request may name (besides the default one).",
+    "access.returnOrigins": "Where an app's access request may send the user back: comma-separated <appId>@<origin> entries, as auth.trustedApps; an app no entry names is not restricted. Empty: no app is bound.",
+    "access.logoHosts": "The hosts an app's logo may come from on the sign-in page.",
+    "oauth.consentUrl": "The page where account holders approve an OAuth client. Empty: the authorization flow is off. In ASCII (percent-encode other characters); it needs oauth.stateKey in each core's files. An address holding REPLACE in capitals is refused as a placeholder.",
+    "oauth.logoHosts": "The hosts an OAuth client's logo may come from on the consent page.",
+    "portal.site": "The label of the site the cores serve this portal under (hostedSites), or empty for none. A site and an address cannot both be set: to move to an address outside, first allow its origin, empty the site, then set the address.",
+    "portal.url": "The address of this portal when it is served elsewhere, or empty for none. Its origin may call the cores.",
+    "portal.cors.allowedOrigins": "Other origins this portal may be opened from to call the cores. A change that would refuse the origin you use now is refused.",
+    "portal.customCapabilities": "Capability names (x-<name>) this platform offers to portal modules of its own, besides the built-in ones."
   },
   "sectionToggle": "Show or hide {{section}}",
+  "lockout": {
+    "title": "This change would lock this portal out: these cores would no longer accept calls from {{origin}}, the address you use now.",
+    "one": "This change would lock this portal out: the core would no longer accept calls from {{origin}}. {{message}}",
+    "add": "Add {{origin}} to the other addresses first"
+  },
+  "cores": {
+    "notesTitle": "Checked on the other cores:",
+    "unavailable": "{{core}}: not checked, marked unavailable in the core list",
+    "refused": "{{core}}: {{reason}}"
+  },
+  "removal": {
+    "title": "Once the store value is removed, each core reads its own files:",
+    "files": "{{core}} reads {{value}}",
+    "differs": "{{core}} reads {{value}}, another value than now",
+    "same": "{{core}}: the same value (its files hold it, or none and the release's default applies)",
+    "unread": "{{core}}: not read (its roles, an older release, or no answer)",
+    "hint": "There is no check of a removal ahead: the core asked refuses it when it would lock this portal out; another core is not asked."
+  },
+  "takeOver": {
+    "open": "Take over from the files",
+    "openSection": "Take over from the files: {{section}}",
+    "title": "Take over from the files: {{section}}",
+    "intro": "This core's own values of the keys below are copied to the platform store, where no store value exists: every core then reads them. A value another core reads differently is shown in red: it changes there too.",
+    "reading": "Reading the other cores...",
+    "keys": "Keys to copy",
+    "value": "This core reads {{value}}",
+    "differs": "{{core}} reads {{value}}",
+    "unread": "{{core}}: not read (its roles, an older release, or no answer): its values are not compared",
+    "stepUp": "A recent second factor is asked. A value the core's release ships by default, or that its schema refuses, is not copied.",
+    "confirm_one": "Copy {{count}} key",
+    "confirm_other": "Copy {{count}} keys",
+    "notHere": "This core does not take over values from its files (an older release), or your roles do not let you here.",
+    "written": "Copied to the platform store: {{keys}}.",
+    "none": "Nothing was copied.",
+    "skipped": "{{key}} not copied: {{reason}}"
+  },
   "restartBanner": {
     "title": "Restart needed",
     "cores": "The workers of these cores started before a change of a value they read at start: {{cores}}.",

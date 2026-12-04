@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "pryv/open-pryv.io",
-    "commit": "8591059b7312d7c12fc5771eed8aaa9964204a85"
+    "commit": "75f08e4d77da00b9615aeccff1928e3ac19a0e06"
   },
   "routes": [
     {
@@ -593,6 +593,15 @@
       "methodId": "system.coreWorkers.restart",
       "auth": "admin",
       "permission": "cores:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/platform-config/seed",
+      "methodId": "system.platformConfig.seed",
+      "auth": "admin",
+      "permission": "config:write",
       "breakGlass": false,
       "accepts": null
     },
@@ -1221,6 +1230,7 @@
     "system.dnsRecords.set",
     "system.observability.set",
     "system.platformConfig.delete",
+    "system.platformConfig.seed",
     "system.platformConfig.set",
     "system.platformConfig.validate",
     "system.users.erase"

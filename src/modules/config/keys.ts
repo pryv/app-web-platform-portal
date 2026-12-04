@@ -5,33 +5,55 @@
  * current value (text, number, true / false, or JSON).
  */
 
+/** What each item of a list is: the hint of the editor (the core checks the values). */
+export type ListItem = "name" | "url" | "host" | "origin";
+
 export type Editor =
-  | { kind: "text" }
-  | { kind: "url" }
+  /** `none`: the empty string is a value of the key, read as "none". */
+  | { kind: "text"; none?: true }
+  | { kind: "url"; none?: true }
   | { kind: "number" }
   | { kind: "boolean" }
   | { kind: "enum"; options: string[] }
-  /** A list of names; `options`: the only names allowed (shown as check boxes). */
-  | { kind: "list"; options?: string[] }
+  /** A list; `options`: the only names allowed (shown as check boxes); `item`: what each line is. */
+  | { kind: "list"; options?: string[]; item?: ListItem }
   | { kind: "json" };
 
-/** Sections of the editor: keys of the platform store, by prefix. */
-export const STORE_SECTIONS = [
-  { id: "identity", prefix: "service." },
-  { id: "apps", prefix: "oauth.clientRegistration." },
-  { id: "portal", prefix: "portal." },
-] as const;
+/**
+ * Sections of the editor: keys of the platform store, by exact key first,
+ * then by prefix.
+ */
+export const STORE_SECTIONS: ReadonlyArray<{ id: string; keys?: readonly string[]; prefixes: readonly string[] }> = [
+  {
+    id: "signin",
+    keys: ["service.account", "auth.passwordResetPageURL", "auth.emailVerificationPageURL", "oauth.consentUrl", "oauth.logoHosts"],
+    prefixes: ["access."],
+  },
+  { id: "identity", prefixes: ["service."] },
+  { id: "apps", prefixes: ["oauth.clientRegistration."] },
+  { id: "portal", prefixes: ["portal."] },
+];
 
 /** Sections shown from this core's effective configuration (not in the platform store). */
 export const SHOWN_SECTIONS = ["registration", "account-policy"] as const;
 
-export type SectionId = (typeof STORE_SECTIONS)[number]["id"] | (typeof SHOWN_SECTIONS)[number] | "other";
+export type SectionId = "identity" | "signin" | "apps" | "portal" | (typeof SHOWN_SECTIONS)[number] | "other";
 
-export const ALL_SECTIONS: readonly SectionId[] = ["identity", "registration", "account-policy", "apps", "portal", "other"];
+export const ALL_SECTIONS: readonly SectionId[] = ["identity", "signin", "registration", "account-policy", "apps", "portal", "other"];
 
 export function sectionOf(key: string): SectionId {
-  return STORE_SECTIONS.find((s) => key.startsWith(s.prefix))?.id ?? "other";
+  const exact = STORE_SECTIONS.find((s) => s.keys?.includes(key));
+  if (exact != null) return exact.id as SectionId;
+  return (STORE_SECTIONS.find((s) => s.prefixes.some((p) => key.startsWith(p)))?.id ?? "other") as SectionId;
 }
+
+/**
+ * The keys that decide which addresses this portal may call the cores from
+ * (`portalOrigin` in the core): a write or a removal is refused 409
+ * `would-lock-out` by a core that would then refuse the request's own origin.
+ */
+export const PORTAL_ORIGIN_KEYS: readonly string[] = ["portal.site", "portal.url", "portal.cors.allowedOrigins"];
+export const PORTAL_CORS_KEY = "portal.cors.allowedOrigins";
 
 const KNOWN: Record<string, Editor> = {
   "service.name": { kind: "text" },
@@ -40,11 +62,24 @@ const KNOWN: Record<string, Editor> = {
   "service.terms": { kind: "url" },
   "service.eventTypes": { kind: "url" },
   "service.assets.definitions": { kind: "url" },
+  "service.account": { kind: "url" },
+  "auth.passwordResetPageURL": { kind: "url" },
+  "auth.emailVerificationPageURL": { kind: "url" },
+  "access.defaultAuthUrl": { kind: "url" },
+  "access.trustedAuthUrls": { kind: "list", item: "url" },
+  "access.returnOrigins": { kind: "text", none: true },
+  "access.logoHosts": { kind: "list", item: "host" },
+  "oauth.consentUrl": { kind: "url", none: true },
+  "oauth.logoHosts": { kind: "list", item: "host" },
   "oauth.clientRegistration.mode": { kind: "enum", options: ["curated", "delegated"] },
   "oauth.clientRegistration.whoMayRegister": { kind: "enum", options: ["anyAccount", "validatedPublishers"] },
   "portal.spaces": { kind: "list", options: ["admin", "developer"] },
   "portal.modules.disabled": { kind: "list" },
   "portal.modules.order": { kind: "list" },
+  "portal.site": { kind: "text", none: true },
+  "portal.url": { kind: "url", none: true },
+  "portal.cors.allowedOrigins": { kind: "list", item: "origin" },
+  "portal.customCapabilities": { kind: "list" },
 };
 
 const LEVEL_KEY = /^oauth\.clientRegistration\.levels\.[A-Za-z][A-Za-z0-9-]*\.(consent|scopeTemplate|maxGrants)$/;
@@ -62,6 +97,19 @@ export function editorFor(key: string, current: unknown): Editor {
   if (typeof current === "number") return { kind: "number" };
   if (typeof current === "boolean") return { kind: "boolean" };
   return { kind: "json" };
+}
+
+/** Whether the empty string of the key reads as "none". */
+export function noneAllowed(key: string): boolean {
+  const e = KNOWN[key];
+  return e != null && (e.kind === "text" || e.kind === "url") && e.none === true;
+}
+
+/** The text of `config:hint.*` for an editor. */
+export function hintKey(editor: Editor): string {
+  if (editor.kind === "list") return editor.item != null && editor.item !== "name" ? `hint.list-${editor.item}` : "hint.list";
+  if ((editor.kind === "text" || editor.kind === "url") && editor.none === true) return `hint.${editor.kind}-none`;
+  return `hint.${editor.kind}`;
 }
 
 /** The value as the form starts with it. */
@@ -131,4 +179,9 @@ export function showValue(value: unknown): string {
   if (typeof value === "string") return value;
   if (Array.isArray(value) && value.every((v) => typeof v === "string")) return value.length === 0 ? "[]" : value.join(", ");
   return JSON.stringify(value);
+}
+
+/** A value of a store key: `none` for the empty string of a key where it means none. */
+export function showKeyValue(key: string, value: unknown, none: string): string {
+  return value === "" && noneAllowed(key) ? none : showValue(value);
 }

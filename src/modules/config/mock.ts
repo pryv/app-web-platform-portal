@@ -21,6 +21,17 @@ import { defineMock, type MockCall } from "../../contract/mock";
  * worker replaced; `restartPlan` says how a core's next one goes), with
  * `masterStartedAt` in every state. A key of no known release is removed under
  * `config:security`.
+ *
+ * From the core release after 2.0.0-rc.99: the sign-in page and portal keys
+ * (owner-only, step-up; the empty string reads as none for `portal.site`,
+ * `portal.url`, `oauth.consentUrl`, `access.returnOrigins`); a write, dry run
+ * or removal of `portal.site`, `portal.url` or `portal.cors.allowedOrigins`
+ * after which the called core would refuse the portal's origin
+ * (`portalOrigin` in the state) answers 409 `would-lock-out` `{ key, origin }`;
+ * `POST admin/platform-config/seed` `{ keys }` copies the called core's own
+ * values where no store value exists (`{ written, skipped, entries, rev }`).
+ * Each core may have its own files' values (`localByCore`) and store values
+ * it does not apply (`notAppliedByCore`).
  */
 
 export interface MockKeyDef {
@@ -37,9 +48,14 @@ export interface MockKeyDef {
   notApplied?: string;
   /** Accepted values, checked like a closed schema. */
   check?: (value: unknown) => string | null;
-  /** What the value would break in the core's configuration (`crossCheck`): refused with these problems. */
-  crossCheck?: (value: unknown) => string[];
+  /** What the value would break in the core's configuration (`crossCheck`, `effective`: what the called core reads of another key): refused with these problems. */
+  crossCheck?: (value: unknown, effective: (key: string) => unknown) => string[];
+  /** The local value is the release's default (a take-over skips it). */
+  localIsDefault?: boolean;
 }
+
+/** The keys that decide the origins a core accepts portal calls from (`portalOrigin`). */
+const PORTAL_ORIGIN_KEYS = ["portal.site", "portal.url", "portal.cors.allowedOrigins"];
 
 /** A value of the change history: the value, a sensitive one (presence only), or null (no row). */
 export type MockHistoryValue = { value: unknown } | { set: true; fingerprint?: string } | null;
@@ -96,9 +112,30 @@ export interface ConfigMockState {
   masterStarted: Record<string, number>;
   /** Recorded changes, oldest first (the core keeps the last 100). */
   history: MockHistoryEntry[];
+  /** A core's own files' value of a key, when it differs from `keys[key].local`. */
+  localByCore: Record<string, Record<string, unknown>>;
+  /** A store value a core does not apply (`notApplied`, why), besides the key's own `notApplied`. */
+  notAppliedByCore: Record<string, Record<string, string>>;
+  /**
+   * The `Origin` the portal calls the cores from, when it is not one of the
+   * core's own (null: same origin, or no `Origin`): the lockout guard of the
+   * portal keys refuses a change after which a core would refuse it.
+   */
+  portalOrigin: string | null;
 }
 
-const httpUrl = (v: unknown) => (typeof v === "string" && /^https?:\/\/[^\s"'<>\\@/]+(\/[^\s"'<>\\]*)?$/.test(v) ? null : "must be an http(s) URL");
+const URL_RE = /^https?:\/\/[^\s"'<>\\@/]+(\/[^\s"'<>\\]*)?$/;
+const httpUrl = (v: unknown) => (typeof v === "string" && URL_RE.test(v) ? null : "must be an http(s) URL");
+const urlOrNone = (v: unknown) => (v === "" ? null : httpUrl(v));
+/** As the core's page check: an address holding REPLACE is a placeholder of the files. */
+const notPlaceholder = (v: unknown) => (typeof v === "string" && v.includes("REPLACE") ? ["the address is a placeholder (REPLACE): set the real one"] : []);
+const listOf = (re: RegExp, what: string, max: number) => (v: unknown) =>
+  Array.isArray(v) && v.length <= max && new Set(v).size === v.length && v.every((x) => typeof x === "string" && re.test(x)) ? null : `must be a list of ${what}`;
+const HOST_RE = /^(?!.*:443$)[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?(:[0-9]{1,5})?$/;
+const ORIGIN_RE = /^https?:\/\/[a-z0-9]([a-z0-9._-]*[a-z0-9])?(:[0-9]{1,5})?$/;
+const SIGN_IN = { appliesAt: "live", stepUp: true, ownerOnly: true, capability: "config" } as const;
+const isSet = (v: unknown) => v != null && v !== "";
+const SITE_AND_URL = "portal.site and portal.url are both set: the portal is either a site the cores serve or an address outside, not both";
 const httpsUrl = (v: unknown) => (typeof v === "string" && /^https:\/\/[^\s"'<>\\@/]+(\/[^\s"'<>\\]*)?$/.test(v) ? null : "must be an https URL");
 const oneOf = (values: string[]) => (v: unknown) => (typeof v === "string" && values.includes(v) ? null : `must be one of ${values.join(", ")}`);
 const idList = (values?: string[]) => (v: unknown) =>
@@ -135,7 +172,45 @@ export function seedConfig(): ConfigMockState {
     },
     "portal.spaces": { local: ["admin", "developer"], appliesAt: "live", capability: "config", check: idList(["admin", "developer"]) },
     "portal.modules.disabled": { local: [], appliesAt: "live", capability: "config", locked: true, check: idList() },
-    "portal.modules.order": { local: [], appliesAt: "live", capability: "config", check: idList() },
+    "portal.modules.order": { local: [], localIsDefault: true, appliesAt: "live", capability: "config", check: idList() },
+    "service.account": { ...SIGN_IN, local: "https://account.mock.test/", check: httpUrl, crossCheck: notPlaceholder },
+    "auth.passwordResetPageURL": { ...SIGN_IN, local: "https://account.mock.test/reset-password", check: httpUrl, crossCheck: notPlaceholder },
+    "auth.emailVerificationPageURL": { ...SIGN_IN, local: "https://account.mock.test/verify-email", check: httpUrl, crossCheck: notPlaceholder },
+    "access.defaultAuthUrl": { ...SIGN_IN, local: "https://account.mock.test/access/auth.html", check: httpUrl, crossCheck: notPlaceholder },
+    "access.trustedAuthUrls": { ...SIGN_IN, local: [], localIsDefault: true, check: listOf(URL_RE, "http(s) URLs", 100) },
+    "access.returnOrigins": {
+      ...SIGN_IN,
+      local: "",
+      localIsDefault: true,
+      check: (v) => (typeof v === "string" && v.length <= 20000 && ![...v].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f) ? null : "must be text without control characters"),
+      crossCheck: (v) =>
+        typeof v === "string" && v !== "" && v.split(",").some((e) => !/^[^@\s]+@\S+$/.test(e.trim()))
+          ? ["'access:returnOrigins' entry is invalid: expected <appId>@<origin>"]
+          : [],
+    },
+    "access.logoHosts": { ...SIGN_IN, local: ["assets.mock.test"], check: listOf(HOST_RE, "hosts", 100) },
+    "oauth.consentUrl": {
+      ...SIGN_IN,
+      capability: "oauthClients",
+      local: "https://account.mock.test/oauth2-authorize",
+      check: urlOrNone,
+      crossCheck: (v) => [...notPlaceholder(v), ...(typeof v === "string" && /[^\x21-\x7e]/.test(v) ? ["oauth.consentUrl holds a character that is not ASCII: percent-encode it"] : [])],
+    },
+    "oauth.logoHosts": { ...SIGN_IN, capability: "oauthClients", local: [], localIsDefault: true, check: listOf(HOST_RE, "hosts", 100) },
+    "portal.site": {
+      ...SIGN_IN,
+      local: "admin",
+      check: (v) => (typeof v === "string" && /^$|^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(v) && v.length <= 63 ? null : "must be a site label, or empty"),
+      crossCheck: (v, effective) => (v !== "" && isSet(effective("portal.url")) ? [SITE_AND_URL] : []),
+    },
+    "portal.url": {
+      ...SIGN_IN,
+      local: null,
+      check: (v) => (v === "" || (typeof v === "string" && URL_RE.test(v) && !/[?#]/.test(v)) ? null : "must be an http(s) URL without query nor fragment, or empty"),
+      crossCheck: (v, effective) => [...notPlaceholder(v), ...(v !== "" && isSet(effective("portal.site")) ? [SITE_AND_URL] : [])],
+    },
+    "portal.cors.allowedOrigins": { ...SIGN_IN, local: [], localIsDefault: true, check: listOf(ORIGIN_RE, "origins", 50) },
+    "portal.customCapabilities": { local: [], localIsDefault: true, appliesAt: "live", capability: "config", check: listOf(/^x-[a-z0-9-]{1,40}$/, "x-<name> capabilities", 50) },
   };
   return {
     rev: 3,
@@ -151,6 +226,9 @@ export function seedConfig(): ConfigMockState {
     restarts: {},
     restartPlan: {},
     masterStarted: {},
+    localByCore: {},
+    notAppliedByCore: {},
+    portalOrigin: null,
     history: [
       {
         rev: 3,
@@ -206,14 +284,73 @@ function stateOf(call: MockCall): ConfigMockState {
   s.restartPlan ??= {};
   s.masterStarted ??= {};
   s.history ??= [];
+  s.localByCore ??= {};
+  s.notAppliedByCore ??= {};
+  s.portalOrigin ??= null;
   return s as ConfigMockState;
 }
 
-function entryView(key: string, def: MockKeyDef, row: MockRow | undefined): Record<string, unknown> {
-  const fromStore = row != null && def.notApplied == null && def.pinnedLocal !== true;
+/** A core's own files' value of a key. */
+function localOf(s: ConfigMockState, key: string, def: MockKeyDef, coreId: string): unknown {
+  const own = s.localByCore[coreId];
+  return own != null && Object.prototype.hasOwnProperty.call(own, key) ? own[key] : def.local;
+}
+
+/** Why a store value of the key does not apply on the core, or null. */
+function notAppliedOn(s: ConfigMockState, key: string, def: MockKeyDef, coreId: string): string | null {
+  return def.notApplied ?? s.notAppliedByCore[coreId]?.[key] ?? null;
+}
+
+/** What a core reads of a key, with the given store rows. */
+function effectiveOn(s: ConfigMockState, key: string, coreId: string, rows: Record<string, MockRow> = s.rows): unknown {
+  const def = s.keys[key];
+  if (def == null) return undefined;
+  const row = rows[key];
+  return row != null && notAppliedOn(s, key, def, coreId) == null && def.pinnedLocal !== true ? row.value : localOf(s, key, def, coreId);
+}
+
+const coreIdOf = (call: MockCall) => call.core?.id ?? "core-a";
+
+/**
+ * As the core's lockout guard: a change of a portal key (a removal when
+ * `after` is undefined) after which the called core would no longer accept
+ * the portal's origin is refused. The core's own origins (and a portal site
+ * it serves) stay accepted: `portalOrigin` is null for them.
+ */
+function lockoutCheck(call: MockCall, s: ConfigMockState, key: string, after: unknown): void {
+  const origin = s.portalOrigin;
+  if (origin == null || !PORTAL_ORIGIN_KEYS.includes(key)) return;
+  const rows = { ...s.rows };
+  if (after === undefined) delete rows[key];
+  else rows[key] = { value: after, updatedAt: 0, updatedBy: updatedByOf(call) };
+  const coreId = coreIdOf(call);
+  const allowed = new Set<string>();
+  const url = effectiveOn(s, "portal.url", coreId, rows);
+  if (typeof url === "string" && url !== "") {
+    try {
+      allowed.add(new URL(url).origin);
+    } catch {
+      // Not an address: no origin.
+    }
+  }
+  const cors = effectiveOn(s, "portal.cors.allowedOrigins", coreId, rows);
+  if (Array.isArray(cors)) for (const o of cors) allowed.add(String(o).toLowerCase());
+  if (allowed.has(origin)) return;
+  throw new ApiError(
+    409,
+    "would-lock-out",
+    `This request comes from ${origin}, which the portal's settings would no longer accept with this change of "${key}": first add it to portal.cors.allowedOrigins, or open the portal from an address that stays accepted, then repeat the request.`,
+    { key, origin },
+  );
+}
+
+function entryView(s: ConfigMockState, coreId: string, key: string, def: MockKeyDef, row: MockRow | undefined): Record<string, unknown> {
+  const notApplied = notAppliedOn(s, key, def, coreId);
+  const local = localOf(s, key, def, coreId);
+  const fromStore = row != null && notApplied == null && def.pinnedLocal !== true;
   const out: Record<string, unknown> = {
     key,
-    effective: fromStore ? row.value : def.local,
+    effective: fromStore ? row.value : local,
     source: row != null && def.pinnedLocal !== true ? "platform-db" : "local",
     appliesAt: def.appliesAt,
     sensitive: def.sensitive === true,
@@ -223,12 +360,13 @@ function entryView(key: string, def: MockKeyDef, row: MockRow | undefined): Reco
     ownerOnly: def.ownerOnly === true,
   };
   if (def.pinnedLocal === true) out.pinnedLocal = true;
-  if (def.notApplied != null && row != null) out.notApplied = def.notApplied;
+  if (notApplied != null && row != null) out.notApplied = notApplied;
   if (row != null) {
     out.value = row.value;
     out.updatedAt = row.updatedAt;
     out.updatedBy = row.updatedBy;
-    if (def.local != null && JSON.stringify(def.local) !== JSON.stringify(row.value)) out.localOverride = { value: def.local };
+    // As the core: the files' value is shown beside a store value that applies.
+    if (notApplied == null && local != null && JSON.stringify(local) !== JSON.stringify(row.value)) out.localOverride = { value: local };
   }
   return out;
 }
@@ -305,7 +443,7 @@ export default defineMock({
           rev: s.rev,
           entries: Object.keys(s.keys)
             .sort()
-            .map((k) => entryView(k, s.keys[k], s.rows[k])),
+            .map((k) => entryView(s, coreIdOf(call), k, s.keys[k], s.rows[k])),
           coresBehind,
           restartPending: pending.workers,
           hostRestartPending: pending.host,
@@ -391,7 +529,7 @@ export default defineMock({
       handle(call) {
         const s = stateOf(call);
         const [key, def] = keyOf(call, s);
-        return { entry: entryView(key, def, s.rows[key]) };
+        return { entry: entryView(s, coreIdOf(call), key, def, s.rows[key]) };
       },
     },
     {
@@ -413,10 +551,11 @@ export default defineMock({
         if (problem != null) {
           throw new ApiError(400, "invalid-parameters-format", `The value of "${key}" does not match its schema.`, { key, errors: [{ message: problem }] });
         }
-        const problems = def.crossCheck?.(body.value) ?? [];
+        const problems = def.crossCheck?.(body.value, (k) => effectiveOn(s, k, coreIdOf(call))) ?? [];
         if (problems.length > 0) {
           throw new ApiError(400, "platform-config-cross-check", `The value of "${key}" would make this core's configuration invalid: ${problems.join("; ")}`, { key, problems });
         }
+        lockoutCheck(call, s, key, body.value);
         if (validateOnly) {
           checkRev(s, body.ifRev);
           return { valid: true, key, appliesAt: def.appliesAt, stepUp: def.sensitive === true || def.stepUp === true };
@@ -425,12 +564,12 @@ export default defineMock({
         const before = s.rows[key];
         // The value the row already holds: no write, no revision, no history.
         if (before != null && JSON.stringify(before.value) === JSON.stringify(body.value)) {
-          return { entry: entryView(key, def, before), appliesAt: def.appliesAt, rev: s.rev };
+          return { entry: entryView(s, coreIdOf(call), key, def, before), appliesAt: def.appliesAt, rev: s.rev };
         }
         const updatedBy = updatedByOf(call);
         s.rows[key] = { value: body.value, updatedAt: Date.now(), updatedBy };
         written(call, s, key, def, before, updatedBy);
-        return { entry: entryView(key, def, s.rows[key]), appliesAt: def.appliesAt, rev: s.rev };
+        return { entry: entryView(s, coreIdOf(call), key, def, s.rows[key]), appliesAt: def.appliesAt, rev: s.rev };
       },
     },
     {
@@ -445,13 +584,68 @@ export default defineMock({
         const raw = call.query.get("ifRev");
         // A key this core pins to its files can still be removed (no added power).
         checkAllowed(call, key, def, false);
+        lockoutCheck(call, s, key, undefined);
         checkWrite(call, s, def, raw == null ? null : Number(raw));
         const before = s.rows[key];
         if (before == null && def === UNKNOWN_KEY) throw unknownKey(key);
         delete s.rows[key];
         if (before != null) written(call, s, key, def, before, updatedByOf(call));
         const deleted = before != null;
-        return { key, deleted, ...(def === UNKNOWN_KEY ? {} : { entry: entryView(key, def, undefined) }), rev: s.rev };
+        return { key, deleted, ...(def === UNKNOWN_KEY ? {} : { entry: entryView(s, coreIdOf(call), key, def, undefined) }), rev: s.rev };
+      },
+    },
+    {
+      // As the core: every key is refused or allowed as for a write before anything is copied; always a recent second factor.
+      method: "POST",
+      path: "admin/platform-config/seed",
+      permission: "config:write",
+      stepUp: true,
+      handle(call) {
+        const s = stateOf(call);
+        const body = (call.body ?? {}) as Record<string, unknown>;
+        const extra = Object.keys(body).filter((k) => k !== "keys");
+        if (extra.length > 0) throw new ApiError(400, "invalid-parameters-format", `Unknown parameter(s): ${extra.join(", ")}.`, { parameters: extra });
+        const keys = body.keys;
+        if (!Array.isArray(keys) || keys.length === 0 || new Set(keys).size !== keys.length || keys.some((k) => typeof k !== "string")) {
+          throw new ApiError(400, "invalid-parameters-format", "The body must be `{ \"keys\": [...] }`: a list of distinct platform configuration keys.");
+        }
+        for (const key of keys as string[]) {
+          const def = s.keys[key];
+          if (def == null) throw unknownKey(key);
+          checkAllowed(call, key, def, true);
+        }
+        if (!call.stepUpFresh) throw new ApiError(403, "forbidden", "This act needs a recent second factor.", { stepUp: true });
+        const coreId = coreIdOf(call);
+        const written: string[] = [];
+        const skipped: Array<{ key: string; reason: string }> = [];
+        const updatedBy = updatedByOf(call);
+        const changes: MockHistoryEntry["changes"] = [];
+        for (const key of keys as string[]) {
+          const def = s.keys[key];
+          const local = localOf(s, key, def, coreId);
+          if (local == null || local === "") skipped.push({ key, reason: "no local value" });
+          else if (def.localIsDefault === true && !Object.prototype.hasOwnProperty.call(s.localByCore[coreId] ?? {}, key)) {
+            skipped.push({ key, reason: "default value: nothing to take over" });
+          } else if (def.check?.(local) != null) skipped.push({ key, reason: "the local value does not match the schema" });
+          else if (s.rows[key] != null) skipped.push({ key, reason: "already in the store" });
+          else {
+            s.rows[key] = { value: local, updatedAt: Date.now(), updatedBy };
+            written.push(key);
+            changes.push({ key, before: null, after: historyValue(def, s.rows[key]) });
+          }
+        }
+        if (written.length > 0) {
+          s.rev += 1;
+          if (s.coreRevs[coreId] != null) s.coreRevs[coreId] = s.rev;
+          if (written.some((k) => s.keys[k].appliesAt === "restart")) s.restartRev = s.rev;
+          s.history.push({ rev: s.rev, at: Date.now(), updatedBy, changes });
+        }
+        return {
+          written,
+          skipped,
+          entries: [...(keys as string[])].sort().map((k) => entryView(s, coreId, k, s.keys[k], s.rows[k])),
+          rev: s.rev,
+        };
       },
     },
   ],

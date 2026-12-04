@@ -12,7 +12,20 @@
     "lang": "Language",
     "part": "Part",
     "length": "Characters",
+    "state": "State",
     "actions": "Actions"
+  },
+  "state": {
+    "secret": "Carries a one-time secret: owner only",
+    "secretLocals": "Carries a one-time secret ({{locals}}): owner only",
+    "notInUse": "Not in use: the core refused it, the built-in template is sent instead. {{problems}}",
+    "warnings": "Warnings: {{warnings}}"
+  },
+  "ownerOnly": "Needs config:security",
+  "secret": {
+    "read": "This mail carries a one-time secret: only the owner changes its templates (config:security and a recent second factor).",
+    "owner": "This mail carries a one-time secret: a recent second factor is asked to store or delete its templates.",
+    "notOwner": "This mail carries a one-time secret: changing its templates needs config:security (the owner) and a recent second factor. Shown read-only."
   },
   "action": {
     "edit": "Edit",
@@ -32,7 +45,7 @@
     "langHint": "A language code, for example en or fr.",
     "part": "Part",
     "pug": "Template (Pug)",
-    "pugHint": "Tags, text and escaped values such as #{USERNAME}: code, includes and unescaped output are refused by the core."
+    "pugHint": "Tags, text and escaped values such as #{USERNAME}: code, includes and unescaped output are refused by the core. In a mail that carries a one-time secret (such as RESET_TOKEN), the secret stands alone and links point to the platform's own hosts (services.email.templateLinkHosts adds others)."
   },
   "confirm": {
     "saveTitle": "Store the template {{id}}?",
@@ -58,6 +71,8 @@
   "error": {
     "problems": "The core refused the template: {{problems}}",
     "unavailable": "The core cannot do it now: {{message}}",
+    "stepUp": "This change needs a recent second factor: confirm your sign-in, then try again.",
+    "ownerOnly": "The core refused: a template that carries a one-time secret is changed with the owner's permission config:security.",
     "notHere": "Your roles do not let you do this on this core, or this template does not exist.",
     "unreadable": "This core answered the template in a form this portal cannot read.",
     "segments": "Mail, language and part are lowercase letters, digits and '-'.",

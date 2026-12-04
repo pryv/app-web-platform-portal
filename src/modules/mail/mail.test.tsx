@@ -1,14 +1,16 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { defineMock } from "../../contract/mock";
 import { renderModulePage } from "../config/testHarness";
 import MailPage from "./MailPage";
 import mailMock, { type MailMockState } from "./mock";
 
 const ALL = ["mail:read", "mail:write"];
+const OWNER = [...ALL, "config:security"];
 
 describe("[PBML] mail templates", () => {
   it("[PBML1] lists the stored templates; a template opens with its Pug text and is saved after a confirmation", async () => {
-    const h = renderModulePage(<MailPage />, { mock: mailMock, permissions: ALL });
+    const h = renderModulePage(<MailPage />, { mock: mailMock, permissions: OWNER });
     fireEvent.click(await screen.findByRole("button", { name: "Open welcome-email/en/subject" }));
     const form = await screen.findByRole("form", { name: "Template welcome-email/en/subject" });
     const text = within(form).getByLabelText(/Template \(Pug\)/) as HTMLTextAreaElement;
@@ -19,7 +21,7 @@ describe("[PBML] mail templates", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Store the template welcome-email/en/subject?" })).getByRole("button", { name: "Store it" }));
     expect(await screen.findByText("welcome-email/en/subject stored.")).toBeTruthy();
-    expect((h.state as unknown as MailMockState).templates.find((x) => x.part === "subject")?.pug).toBe("| Hello #{USERNAME}");
+    expect((h.state as unknown as MailMockState).templates.find((x) => x.type === "welcome-email" && x.part === "subject")?.pug).toBe("| Hello #{USERNAME}");
   });
 
   it("[PBML2] a template with code is refused with the core's reasons", async () => {
@@ -34,12 +36,12 @@ describe("[PBML] mail templates", () => {
   });
 
   it("[PBML3] deleting a stored template is confirmed and gives the built-in one back", async () => {
-    const h = renderModulePage(<MailPage />, { mock: mailMock, permissions: ALL });
+    const h = renderModulePage(<MailPage />, { mock: mailMock, permissions: OWNER });
     fireEvent.click(await screen.findByRole("button", { name: "Delete welcome-email/en/html" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete the template welcome-email/en/html?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     expect(await screen.findByText(/built-in template applies again/)).toBeTruthy();
-    expect((h.state as unknown as MailMockState).templates).toHaveLength(1);
+    expect((h.state as unknown as MailMockState).templates).toHaveLength(2);
   });
 
   it("[PBML4] a test mail is confirmed with its recipient", async () => {
@@ -60,5 +62,93 @@ describe("[PBML] mail templates", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open welcome-email/en/html" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).toBeNull());
     expect(((await screen.findByLabelText(/Template \(Pug\)/)) as HTMLTextAreaElement).readOnly).toBe(true);
+  });
+
+  it("[PBML6] without config:security a mail that carries a one-time secret is read-only, with the reason; the others stay editable", async () => {
+    renderModulePage(<MailPage />, { mock: mailMock, permissions: ALL });
+    const welcome = (await screen.findByRole("button", { name: "Open welcome-email/en/html" })).closest("tr") as HTMLElement;
+    expect(within(welcome).getByText("Carries a one-time secret: owner only")).toBeTruthy();
+    expect(within(welcome).getByText("Needs config:security")).toBeTruthy();
+    expect(within(welcome).queryByRole("button", { name: /^Delete/ })).toBeNull();
+    expect(within(welcome).getByRole("button", { name: "Open welcome-email/en/html" }).textContent).toBe("View");
+    const mfa = screen.getByRole("button", { name: "Open mfa-change/en/subject" }).closest("tr") as HTMLElement;
+    expect(within(mfa).getByRole("button", { name: "Delete mfa-change/en/subject" })).toBeTruthy();
+    fireEvent.click(within(welcome).getByRole("button", { name: "Open welcome-email/en/html" }));
+    const form = await screen.findByRole("form", { name: "Template welcome-email/en/html" });
+    expect((within(form).getByLabelText(/Template \(Pug\)/) as HTMLTextAreaElement).readOnly).toBe(true);
+    expect(within(form).getByTestId("secret-note").textContent).toMatch(/needs config:security \(the owner\) and a recent second factor/);
+    expect(within(form).queryByRole("button", { name: "Save" })).toBeNull();
+  });
+
+  it("[PBML7] the owner stores a secret template with a recent second factor; without one the core's refusal is shown", async () => {
+    let fresh = false;
+    const h = renderModulePage(<MailPage />, { mock: mailMock, permissions: OWNER, stepUpFresh: () => fresh });
+    fireEvent.click(await screen.findByRole("button", { name: "Open welcome-email/en/subject" }));
+    const form = await screen.findByRole("form", { name: "Template welcome-email/en/subject" });
+    expect(within(form).getByTestId("secret-note").textContent).toMatch(/a recent second factor is asked/);
+    fireEvent.change(within(form).getByLabelText(/Template \(Pug\)/), { target: { value: "| Hi #{USERNAME}" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Store the template welcome-email/en/subject?" })).getByRole("button", { name: "Store it" }));
+    expect(await screen.findByText("This change needs a recent second factor: confirm your sign-in, then try again.")).toBeTruthy();
+    expect((h.state as unknown as MailMockState).templates.find((x) => x.type === "welcome-email" && x.part === "subject")?.pug).toBe("| Welcome to the platform, #{USERNAME}");
+    fresh = true;
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Store the template welcome-email/en/subject?" })).getByRole("button", { name: "Store it" }));
+    expect(await screen.findByText("welcome-email/en/subject stored.")).toBeTruthy();
+  });
+
+  it("[PBML8] a template naming a secret in another mail is refused by the core for an operator: the reason is shown", async () => {
+    const h = renderModulePage(<MailPage />, { mock: mailMock, permissions: ALL });
+    fireEvent.click(await screen.findByRole("button", { name: "Open mfa-change/en/subject" }));
+    const form = await screen.findByRole("form", { name: "Template mfa-change/en/subject" });
+    fireEvent.change(within(form).getByLabelText(/Template \(Pug\)/), { target: { value: "| Reset: #{RESET_TOKEN}" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Store the template mfa-change/en/subject?" })).getByRole("button", { name: "Store it" }));
+    expect(await screen.findByText(/is changed with the owner's permission config:security/)).toBeTruthy();
+    expect((h.state as unknown as MailMockState).templates.find((x) => x.type === "mfa-change")?.pug).toBe("| Your second factor changed");
+  });
+
+  it("[PBML9] a core that does not mark its templates (an older release) does not gate them", async () => {
+    const list = mailMock.admin!.find((r) => r.method === "GET" && r.path === "admin/mail/templates")!;
+    const older = defineMock({
+      ...mailMock,
+      admin: mailMock.admin!.map((r) =>
+        r !== list ? r : { ...r, handle: (call) => ({ templates: (list.handle(call) as { templates: Array<Record<string, unknown>> }).templates.map(({ type, lang, part, length }) => ({ type, lang, part, length })) }) },
+      ),
+    });
+    renderModulePage(<MailPage />, { mock: older, permissions: ALL });
+    expect(await screen.findByRole("button", { name: "Delete welcome-email/en/html" })).toBeTruthy();
+    expect(screen.queryByText("Needs config:security")).toBeNull();
+  });
+
+  it("[PBML10] a stored template the core does not use says why", async () => {
+    const state = mailMock.seed!() as unknown as MailMockState;
+    state.templates.push({ type: "mfa-change", lang: "fr", part: "html", pug: "- var x = 1" });
+    renderModulePage(<MailPage />, { mock: mailMock, permissions: ALL, state: state as unknown as Record<string, unknown> });
+    const row = (await screen.findByRole("button", { name: "Open mfa-change/fr/html" })).closest("tr") as HTMLElement;
+    expect(within(row).getByText(/Not in use: the core refused it, the built-in template is sent instead\. line 1: code is not allowed/)).toBeTruthy();
+  });
+
+  it("[PBML11] the mock follows the core: a dry run asks no second factor; the owner refusal comes before the template's problems", async () => {
+    const h = renderModulePage(<MailPage />, { mock: mailMock, permissions: ALL, stepUpFresh: () => false });
+    await screen.findByRole("button", { name: "Open mfa-change/en/subject" });
+    await expect(h.call("admin", "admin/mail/templates/reset-password/en/html", { method: "PUT", body: JSON.stringify({ pug: "- x" }) })).rejects.toMatchObject({
+      status: 403,
+      data: { permission: "config:security" },
+    });
+    expect(await h.call("admin", "admin/mail/templates/mfa-change/en/html", { method: "PUT", body: JSON.stringify({ pug: "p ok", validateOnly: true }) })).toMatchObject({ valid: true, sensitive: false });
+    await expect(h.call("admin", "admin/mail/templates/welcome-email/en/html", { method: "DELETE" })).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("[PBML12] the mock follows the core: the owner's dry run of a secret template asks no second factor, the write does", async () => {
+    const h = renderModulePage(<MailPage />, { mock: mailMock, permissions: OWNER, stepUpFresh: () => false });
+    await screen.findByRole("button", { name: "Open mfa-change/en/subject" });
+    const path = "admin/mail/templates/reset-password/en/html";
+    expect(await h.call("admin", path, { method: "PUT", body: JSON.stringify({ pug: "p #{RESET_TOKEN}", validateOnly: true }) })).toMatchObject({
+      sensitive: true,
+      stepUp: true,
+      secretLocals: ["RESET_TOKEN"],
+    });
+    await expect(h.call("admin", path, { method: "PUT", body: JSON.stringify({ pug: "p #{RESET_TOKEN}" }) })).rejects.toMatchObject({ status: 403, data: { stepUp: true } });
   });
 });

@@ -1,5 +1,44 @@
 # Changelog
 
+## Unreleased
+
+Sign-in pages, allow-lists and the portal's own address in the platform store, for the core release that adds them
+(the release after 2.0.0-rc.99). Every new field is optional and the contract stays 1: against an earlier core the
+new keys are simply not listed, and the take-over says the core does not offer it.
+
+### Added
+
+- Platform configuration: a "Sign-in pages and apps" section (the account app `service.account`, the password reset
+  and email verification pages, the default and other sign-in pages, the return addresses of apps, the hosts of app
+  and OAuth client logos, the OAuth consent page), and the portal's own keys in "Portal" (`portal.site`,
+  `portal.url`, `portal.cors.allowedOrigins`, `portal.customCapabilities`), with editors per kind: an address, a
+  list of addresses, of hosts or of origins, text. An empty value of `portal.site`, `portal.url`,
+  `oauth.consentUrl` or `access.returnOrigins` is shown as "(none)". These keys are owner-only (except
+  `portal.customCapabilities`): read-only without `config:security`.
+- Platform configuration: a change of `portal.site`, `portal.url` or `portal.cors.allowedOrigins` is checked on
+  every core before the confirmation (`validateOnly`); the cores that would no longer accept the address the portal
+  is opened from (409 `would-lock-out`) are named and the change is not asked, with the offer to add that origin to
+  `portal.cors.allowedOrigins` first. A removal of their store value (no check ahead exists for it) shows what each
+  core reads once it is removed, from its files; the core asked still refuses a removal that would lock the portal
+  out. A core marked unavailable is not asked, and the confirmation says so.
+- Platform configuration: "Take over from the files" per section (`POST /system/admin/platform-config/seed`): this
+  core's values of the keys without a store value are copied to the platform store, for every core. Only the keys
+  the administrator may write are offered (one refused key would refuse the whole request); the other cores are
+  read first and a key one of them reads with another value is shown before the copy. The core's answer says what
+  it copied and why it skipped the others (a default of the release, no local value, already in the store).
+- Platform configuration: a store value another core does not apply (a site it does not serve) is named per core.
+- Mail: a template that carries a one-time secret (the reset, verification and welcome mails, the email challenge,
+  the transfer mails with their links, and any stored template naming a secret variable) is shown read-only without
+  `config:security`, with the reason; the owner stores or deletes it with a recent second factor. The core's
+  refusals are shown. Each stored template says whether it carries a secret, and when the core does not use it
+  (refused at load), why. The `oauth-review-decision` mail and the `text` part are offered.
+
+### Changed
+
+- Server snapshot and configuration key descriptions taken from open-pryv.io `75f08e4d` (master): the route
+  `POST /system/admin/platform-config/seed`, whose method always asks a recent second factor.
+- A 409 `would-lock-out` answer is no longer read as "changed since this page was read".
+
 ## 0.6.0 - 2026-12-03
 
 Platform configuration foundations. Which cores need a restart, with "Apply on all cores" (a rolling restart of the

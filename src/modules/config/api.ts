@@ -145,6 +145,75 @@ export async function validateWrite(
   }
 }
 
+type Admin = (path: string, init?: RequestInit) => Promise<unknown>;
+
+/** What one core answered to a check or a read made on every core. */
+export type CoreAnswer<T> = { coreId: string } & ({ ok: T } | { failure: WriteFailure } | { skipped: "unavailable" });
+
+/**
+ * The dry run of a write on each of `cores` (the current one included when
+ * listed): what each would refuse it with, or null. A core marked unavailable
+ * is not asked.
+ */
+export async function validateOnCores(
+  cores: Array<{ id: string; available: boolean; admin: Admin }>,
+  key: string,
+  value: unknown,
+  ifRev: number,
+): Promise<Array<CoreAnswer<null>>> {
+  return Promise.all(
+    cores.map(async (c): Promise<CoreAnswer<null>> => {
+      if (!c.available) return { coreId: c.id, skipped: "unavailable" };
+      const f = await validateWrite(c.admin, key, value, ifRev);
+      return f == null ? { coreId: c.id, ok: null } : { coreId: c.id, failure: f };
+    }),
+  );
+}
+
+/** A read on each of `cores` (`GET <path>`), parsed. */
+export async function readOnCores<T>(cores: Array<{ id: string; available: boolean; admin: Admin }>, path: string, parse: (body: unknown) => T): Promise<Array<CoreAnswer<T>>> {
+  return Promise.all(
+    cores.map(async (c): Promise<CoreAnswer<T>> => {
+      if (!c.available) return { coreId: c.id, skipped: "unavailable" };
+      try {
+        return { coreId: c.id, ok: parse(await c.admin(path)) };
+      } catch (err) {
+        return { coreId: c.id, failure: writeFailure(err) };
+      }
+    }),
+  );
+}
+
+/**
+ * What a core reads once the store value of a key is removed: its files'
+ * value when they hold another one (`localOverride`), what it already reads
+ * when the row does not apply there, else `same` (its files hold the same
+ * value, or none and the release's default applies).
+ */
+export function valueAfterRemoval(e: ConfigEntry): { value: unknown } | "same" {
+  if (e.source === "local" || e.notApplied != null || e.pinnedLocal === true) return { value: e.effective };
+  if (e.localOverride != null) return { value: e.localOverride.value };
+  return "same";
+}
+
+/** `POST /system/admin/platform-config/seed`: what was copied from the files and what was not (with the core's reason). */
+export interface SeedResult {
+  written: string[];
+  skipped: Array<{ key: string; reason: string }>;
+  rev: number;
+}
+
+export function parseSeed(body: unknown): SeedResult {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const written = Array.isArray(b.written) ? b.written.filter((k): k is string => typeof k === "string") : [];
+  const skipped = Array.isArray(b.skipped)
+    ? (b.skipped as Array<Record<string, unknown> | null>)
+        .filter((s) => s != null && typeof s.key === "string")
+        .map((s) => ({ key: s!.key as string, reason: typeof s!.reason === "string" ? s!.reason : "" }))
+    : [];
+  return { written, skipped, rev: typeof b.rev === "number" ? b.rev : 0 };
+}
+
 /**
  * A value as the page shows it: a key the core marks `sensitive` is never
  * shown (in the table, the before / after summary, nor the edit form).
@@ -155,6 +224,8 @@ export function shownValue(entry: Pick<ConfigEntry, "sensitive">, value: unknown
 
 export type WriteFailure =
   | { kind: "stale" }
+  /** The core would no longer accept the origin this portal calls it from (`portal.*` keys). */
+  | { kind: "would-lock-out"; key: string; origin: string; message: string }
   | { kind: "invalid"; messages: string[] }
   | { kind: "cross-check"; messages: string[] }
   | { kind: "owner-only" }
@@ -167,6 +238,15 @@ export type WriteFailure =
 
 export function writeFailure(err: unknown): WriteFailure {
   if (!(err instanceof ApiError)) return { kind: "other", message: err instanceof Error ? err.message : String(err) };
+  if (err.status === 409 && err.id === "would-lock-out") {
+    const data = (err.data ?? {}) as { key?: unknown; origin?: unknown };
+    return {
+      kind: "would-lock-out",
+      key: typeof data.key === "string" ? data.key : "",
+      origin: typeof data.origin === "string" ? data.origin : "",
+      message: err.message,
+    };
+  }
   if (err.status === 409) return { kind: "stale" };
   if (err.status === 404) return { kind: "not-here" };
   if (err.stepUpRequired || err.id === "step-up-cancelled") return { kind: "step-up" };

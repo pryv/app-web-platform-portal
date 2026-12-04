@@ -7,7 +7,7 @@ import ConfigPage from "./ConfigPage";
  * key by key from the core's list route (source, lock, pin, step-up, when a
  * change applies, cores still on an older revision), with the registration
  * and account policy of this core's files shown read-only. Sections:
- * `config?section=<identity | registration | account-policy | apps | portal | other>`.
+ * `config?section=<identity | signin | registration | account-policy | apps | portal | other>`.
  */
 const config = defineModule({
   id: "config",
