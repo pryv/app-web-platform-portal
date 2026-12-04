@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 - 2026-12-04
 
 Sign-in pages, allow-lists and the portal's own address in the platform store, for the core release that adds them
-(the release after 2.0.0-rc.99). Every new field is optional and the contract stays 1: against an earlier core the
+(2.0.0-rc.100). Key descriptions from open-pryv.io `c9f9d5b0`. Every new field is optional and the contract stays 1: against an earlier core the
 new keys are simply not listed, and the take-over says the core does not offer it.
 
 ### Added
