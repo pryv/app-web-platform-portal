@@ -32,10 +32,10 @@
     "deletions": "What a deletion or an update keeps of an event's history, and who may delete an account. Owner only: a change needs config:security and a recent second factor; each key says when it applies.",
     "uploads": "The size and number of files of an upload (and the size of a request body). Applies after a restart of each core's workers.",
     "webhooks": "Limits of webhooks. The minimum interval and the retries apply to the webhooks created after the change. The private receivers webhooks may call stay in each core's files.",
-    "accounts": "Email addresses per account, username changes, protected fields, the recording of account use and the storage size job.",
+    "accounts": "Email addresses per account, username changes, protected fields, the recording of account use and the storage size job. Username changes and the recording of account use are owner only: a change needs config:security and a recent second factor.",
     "email-verification": "Lifetimes and limits of the email verification codes and links, and whether registration needs a verified address (refused while this core's mail is not configured).",
     "auto-deletion": "When accounts are deleted after a period without use or at a date their holder picks, with reminders. Owner only: a change needs config:security and a recent second factor. A value that does not fit the others (a preset outside the minimum and maximum, reminders not in decreasing order) is refused.",
-    "erasure": "What an erased account leaves behind: the managed store's data (where the core mounts it) and the records that prove the erasure. Owner only. The retention of the erasure records applies on a core only when it keeps them at least as long as that core's files; lowering or removing it never goes below a core's files'.",
+    "erasure": "What an erased account leaves behind: the managed store's data (where the core mounts it) and the records that prove the erasure. Owner only. The retention of the erasure records applies on a core only when it keeps them at least as long as that core's files, and may only be lengthened from the portal (shortening it is done on each core's command line).",
     "data-files": "What the platform store never holds, by design: shown from this core's files.",
     "other": "Other keys the platform store may hold."
   },
@@ -122,7 +122,8 @@
     "account.autoDeletion.transfer.claimWindowDays": "Days a beneficiary has to claim an account"
   },
   "value": {
-    "none": "(none)"
+    "none": "(none)",
+    "forever": "forever (0)"
   },
   "unit": {
     "days_one": "{{count}} day",
@@ -212,7 +213,9 @@
     "list-host": "One host per line, as example.com, or example.com:8443 for another port than 443: no https://, no path.",
     "list-origin": "One origin per line, as a browser sends it: https://portal.example.com, in lower case, no path.",
     "int": "A whole number from {{min}} to {{max}}.",
-    "int-none": "A whole number from {{min}} to {{max}}. None is not a value of the store: give the key back to the files for it.",
+    "lengthenOnly": "The platform store keeps it {{current}} now: from the portal it may only be lengthened (0 is forever); shortening it is done on each core's command line, in its files.",
+    "lengthenOnlyNone": "No store value yet: it applies on a core only when it keeps the records at least as long as that core's files. Once written, it may only be lengthened from the portal.",
+    "int-none":"A whole number from {{min}} to {{max}}. None is not a value of the store: give the key back to the files for it.",
     "duration": "An amount and its unit, from {{min}} to {{max}}.",
     "numberList": "One whole number per line, from {{min}} to {{max}}, at most {{maxItems}}.",
     "numberList-decreasing": "One whole number per line, from {{min}} to {{max}}, at most {{maxItems}}, each smaller than the one before (60, 30, 7, 1).",
@@ -260,6 +263,7 @@
     "invalid": "The core refused this value: {{errors}}",
     "cross-check": "The core refused this value, its configuration would not be valid with it: {{problems}}",
     "owner-only": "Changing this key needs the owner's permission config:security.",
+    "lengthen-only": "Refused: this value may only be lengthened from the portal (the platform store keeps it {{current}} now). Shortening it, or giving it back to the files, is done on each core's command line, in its files.",
     "locked": "The operator locked this key on this core: it is managed outside the API.",
     "pinned": "This core takes this key from its own files: change it through another core.",
     "step-up": "This change needs a recent second factor: confirm your sign-in, then try again.",
@@ -340,7 +344,7 @@
     "account.autoDeletion.reminders.leadDays": "The days before a deletion when the holder is reminded, from the earliest to the latest (each smaller than the one before).",
     "account.autoDeletion.sweepIntervalMs": "The time between two deletion passes. Applies after a restart of each core's workers.",
     "managedStorage.retentionDays": "How long the managed store keeps the data of an erased account (when it keeps it), in days. None (kept until purged by hand) is the files' value: give the key back to the files for it.",
-    "accountErasure.ledger.retentionDays": "How long the records that prove an erasure are kept, in days; 0 keeps them forever. A store value applies on a core only when it keeps the records at least as long as that core's files (else it says so: not applied there). Lowering the store value shortens the retention in force, never below a core's files'; removing it returns each core to its files' value, and the next pass then purges by it."
+    "accountErasure.ledger.retentionDays": "How long the records that prove an erasure are kept, in days; 0 keeps them forever. A store value applies on a core only when it keeps the records at least as long as that core's files (else it says so: not applied there). From the portal it may only be lengthened: a lower value, 0 (forever) to a number of days, or the removal of the store value is refused; shortening it is done on each core's command line, in its files."
   },
   "sectionToggle": "Show or hide {{section}}",
   "lockout": {

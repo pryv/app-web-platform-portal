@@ -154,6 +154,7 @@ export default function ConfigPage() {
     if (f.kind === "cross-check") return t("error.cross-check", { problems: f.messages.join("; ") });
     if (f.kind === "other" || f.kind === "permission") return t("error.other", { message: f.message });
     if (f.kind === "would-lock-out") return t("lockout.one", { origin: f.origin, message: f.message });
+    if (f.kind === "lengthen-only") return t("error.lengthen-only", { current: keyValueText(f.key, f.current, tr) });
     return t(`error.${f.kind}`);
   }
 
@@ -584,6 +585,7 @@ export default function ConfigPage() {
         >
           <ValueField
             editor={editorFor(editedEntry.key, editedEntry.effective)}
+            stored={editedEntry.value === undefined ? undefined : keyValueText(editedEntry.key, editedEntry.value, tr)}
             label={t(`label.${editedEntry.key}`, { defaultValue: editedEntry.key })}
             draft={editing.draft}
             error={editing.error}
@@ -717,11 +719,24 @@ function draftErrorText(editor: Editor, e: DraftError, t: Translate): string {
   return t(e.error, { min: bound(e.bounds.min), max: bound(e.bounds.max) });
 }
 
-function ValueField(props: { editor: Editor; label: string; draft: string | string[]; error: string | null; onChange: (draft: string | string[]) => void }) {
+function ValueField(props: {
+  editor: Editor;
+  label: string;
+  /** The store value in force, as shown (undefined: no store value). */
+  stored?: string;
+  draft: string | string[];
+  error: string | null;
+  onChange: (draft: string | string[]) => void;
+}) {
   const { t } = useTranslation("config");
   const tr: Translate = (k, o) => t(k, o ?? {});
   const { editor, draft, onChange } = props;
-  const hint = t(hintKey(editor), hintParams(editor, tr));
+  const base = t(hintKey(editor), hintParams(editor, tr));
+  // A key that only lengthens: the value in force is the floor of a write (the core refuses below it, no pre-check here).
+  const hint =
+    editor.kind === "number" && editor.lengthenOnly === true
+      ? `${base} ${props.stored == null ? t("hint.lengthenOnlyNone") : t("hint.lengthenOnly", { current: props.stored })}`
+      : base;
   if (editor.kind === "boolean") {
     return (
       <div className="mb-3">

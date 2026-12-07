@@ -18,12 +18,15 @@ optional and the contract stays 1: against an earlier core the new keys are simp
   list of day counts in decreasing order (the auto-deletion reminders). A value out of the key's bounds is refused in
   the form before any call; values are shown with their unit ("30 days", "10 seconds (10000 ms)"), and null where it
   means none as "(none)" (none is the removal of the store value, never a value of the store).
-- Owner-only keys (what a deletion keeps, who may delete an account, auto-deletion, what an erasure leaves) are
+- Owner-only keys (what a deletion keeps, who may delete an account, username changes, the recording of account
+  use, auto-deletion, what an erasure leaves) are
   read-only without `config:security`; the keys that need a recent second factor say so, and the keys the workers read
   when they start say "Applies after a restart" and feed the restart notice. The core's refusals are shown in the form:
   an auto-deletion setting that does not fit the others, access tracking turned off while a preset needs it, a
-  registration gate while the core's mail is not configured. A retention of the erasure records shorter than a core's
-  own is written but named as not applied on that core.
+  registration gate while the core's mail is not configured. The retention of the erasure records may only be
+  lengthened from the portal: the form shows the value in force, and the core's refusal of a lower value or a removal
+  (409 `platform-config-lengthen-only`) says that shortening it is done on each core's command line; a store value
+  below a core's files is named as not applied on that core.
 - "Data policy set in the files": the audit and its fate when an account is deleted, whether erasures leave a record,
   the integrity checks, the content indexes and the private webhook receivers, shown from this core's effective
   configuration with why the platform store never holds them.

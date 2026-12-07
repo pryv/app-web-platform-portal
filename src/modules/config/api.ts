@@ -226,6 +226,8 @@ export type WriteFailure =
   | { kind: "stale" }
   /** The core would no longer accept the origin this portal calls it from (`portal.*` keys). */
   | { kind: "would-lock-out"; key: string; origin: string; message: string }
+  /** The key's store value may only be lengthened (`current`: the value in force); shortening it is done in each core's files. */
+  | { kind: "lengthen-only"; key: string; current: unknown; message: string }
   | { kind: "invalid"; messages: string[] }
   | { kind: "cross-check"; messages: string[] }
   | { kind: "owner-only" }
@@ -246,6 +248,10 @@ export function writeFailure(err: unknown): WriteFailure {
       origin: typeof data.origin === "string" ? data.origin : "",
       message: err.message,
     };
+  }
+  if (err.status === 409 && err.id === "platform-config-lengthen-only") {
+    const data = (err.data ?? {}) as { key?: unknown; current?: unknown };
+    return { kind: "lengthen-only", key: typeof data.key === "string" ? data.key : "", current: data.current, message: err.message };
   }
   if (err.status === 409) return { kind: "stale" };
   if (err.status === 404) return { kind: "not-here" };

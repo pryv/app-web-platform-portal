@@ -138,6 +138,7 @@ describe("[PBDD] deletions and history", () => {
       "versioning.forceKeepHistory",
       "user-account.delete",
       "auth.usernameChangeLimit",
+      "accessTracking.isActive",
       "managedStorage.onUserDelete",
       "accountErasure.ledger.retentionDays",
       "account.autoDeletion.enabled",
@@ -146,7 +147,7 @@ describe("[PBDD] deletions and history", () => {
       expect(within(rowOf(key)).getByText("Needs config:security")).toBeTruthy();
       expect(within(rowOf(key)).queryByRole("button", { name: /^Change/ })).toBeNull();
     }
-    for (const key of ["uploads.maxSizeMb", "webhooks.maxRetries", "accessTracking.isActive", "account.emailVerification.codeMaxAttempts"]) {
+    for (const key of ["uploads.maxSizeMb", "webhooks.maxRetries", "updates.ignoreProtectedFields", "account.emailVerification.codeMaxAttempts"]) {
       expect(within(rowOf(key)).getByRole("button", { name: `Change ${key}` })).toBeTruthy();
     }
     await expect(
@@ -234,7 +235,7 @@ describe("[PBDW] webhooks", () => {
 });
 
 describe("[PBDA] accounts", () => {
-  it("[PBDA1] a true / false key is a check box; access tracking applies after a restart and asks a second factor", async () => {
+  it("[PBDA1] a true / false key is a check box; access tracking is owner only, applies after a restart and asks a second factor", async () => {
     const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OPERATOR, path: "/page?section=accounts" });
     const form = await openEditor("updates.ignoreProtectedFields");
     const box = within(form).getByRole("checkbox") as HTMLInputElement;
@@ -247,12 +248,14 @@ describe("[PBDA] accounts", () => {
     const tracking = await waitFor(() => rowOf("accessTracking.isActive"));
     expect(within(tracking).getByText("Applies after a restart")).toBeTruthy();
     expect(within(tracking).getByText("A change needs a recent second factor")).toBeTruthy();
+    expect(within(tracking).getByText("A change needs the owner's permission config:security")).toBeTruthy();
+    expect(within(tracking).getByText("Needs config:security")).toBeTruthy();
   });
 
   it("[PBDA2] access tracking cannot be turned off while an auto-deletion preset needs it (the core's cross-check)", async () => {
     const s = seedConfig();
     s.rows["account.autoDeletion.inactivity.defaultDays"] = { value: 365, updatedAt: 1, updatedBy: BY };
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OPERATOR, state: asState(s), path: "/page?section=accounts" });
+    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, state: asState(s), path: "/page?section=accounts" });
     const form = await openEditor("accessTracking.isActive");
     fireEvent.click(within(form).getByRole("checkbox"));
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -364,10 +367,16 @@ describe("[PBDX] account auto-deletion", () => {
 });
 
 describe("[PBDR] after an erasure", () => {
-  it("[PBDR1] a retention of the erasure records below a core's files is written but not applied there, named per core", async () => {
+  it("[PBDR1] a retention of the erasure records below a core's files is not applied there, named per core", async () => {
     const s = seedConfig();
     s.localByCore = { "core-b": { "accountErasure.ledger.retentionDays": 3650 } };
+    // A row put straight into the store, below this core's files (1825): not applied here.
+    s.rows["accountErasure.ledger.retentionDays"] = { value: 365, updatedAt: 1, updatedBy: BY };
     const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, cores: CORES, state: asState(s), path: "/page?section=erasure" });
+    await waitFor(() =>
+      expect(within(rowOf("accountErasure.ledger.retentionDays")).getByText(/Not applied on this core: this core keeps the erasure records 1825 days/)).toBeTruthy(),
+    );
+    // Lengthened to 2555: applies here, still not on core-b.
     await typeAndSave("accountErasure.ledger.retentionDays", "2555");
     fireEvent.click(within(await confirmation()).getByRole("button", { name: "Change it" }));
     expect(await screen.findByText(/accountErasure\.ledger\.retentionDays changed\./)).toBeTruthy();
@@ -380,13 +389,57 @@ describe("[PBDR] after an erasure", () => {
       ),
     ).toBeTruthy();
     expect(within(row).queryByText(/Not applied on this core/)).toBeNull();
-    // Lower than this core's own files too: not applied here either (it never goes below the files').
-    await typeAndSave("accountErasure.ledger.retentionDays", "365");
-    const dialog = await confirmation();
-    expect(within(dialog).getByText("365 days")).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
-    await waitFor(() => expect(stateOf(h).rows["accountErasure.ledger.retentionDays"].value).toBe(365));
-    await waitFor(() => expect(within(rowOf("accountErasure.ledger.retentionDays")).getByText(/Not applied on this core: this core keeps the erasure records 1825 days/)).toBeTruthy());
+  });
+
+  it("[PBDR4] the erasure records' retention may only be lengthened: the form shows the value in force, the core's refusal of a lowering or a removal is shown", async () => {
+    const s = seedConfig();
+    s.rows["accountErasure.ledger.retentionDays"] = { value: 2555, updatedAt: 1, updatedBy: BY };
+    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, state: asState(s), path: "/page?section=erasure" });
+    const key = "accountErasure.ledger.retentionDays";
+    const form = await openEditor(key);
+    expect(within(form).getByText(/The platform store keeps it 2555 days now: from the portal it may only be lengthened/)).toBeTruthy();
+    // No check in the form: the core's dry run refuses the lowering.
+    fireEvent.change(within(form).getByRole("textbox"), { target: { value: "1000" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(
+      await within(form).findByText(
+        "Refused: this value may only be lengthened from the portal (the platform store keeps it 2555 days now). Shortening it, or giving it back to the files, is done on each core's command line, in its files.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Change it" })).toBeNull();
+    expect(h.calls).toContain(`admin PUT admin/platform-config/${key}`);
+    expect(stateOf(h).rows[key].value).toBe(2555);
+    // Longer: written.
+    fireEvent.change(within(form).getByRole("textbox"), { target: { value: "3650" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await confirmation()).getByRole("button", { name: "Change it" }));
+    await waitFor(() => expect(stateOf(h).rows[key].value).toBe(3650));
+    // The removal is refused too, said in the page.
+    fireEvent.click(await screen.findByRole("button", { name: `Back to the files: ${key}` }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: `Give ${key} back to the configuration files?` })).getByRole("button", { name: "Remove the store value" }));
+    expect(await screen.findByText(/Refused: this value may only be lengthened from the portal \(the platform store keeps it 3650 days now\)/)).toBeTruthy();
+    expect(stateOf(h).rows[key].value).toBe(3650);
+  });
+
+  it("[PBDR5] forever (0) in force: a number of days is a lowering; the mock answers as the core", async () => {
+    const s = seedConfig();
+    s.rows["accountErasure.ledger.retentionDays"] = { value: 0, updatedAt: 1, updatedBy: BY };
+    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, state: asState(s), path: "/page?section=erasure" });
+    const key = "accountErasure.ledger.retentionDays";
+    expect(within(await waitFor(() => rowOf(key))).getByText("forever (0)")).toBeTruthy();
+    const form = await openEditor(key);
+    expect(within(form).getByText(/The platform store keeps it forever \(0\) now/)).toBeTruthy();
+    await expect(h.call("admin", `admin/platform-config/${key}`, { method: "PUT", body: JSON.stringify({ value: 36500 }) })).rejects.toMatchObject({
+      status: 409,
+      id: "platform-config-lengthen-only",
+      data: { key, current: 0 },
+    });
+  });
+
+  it("[PBDR6] no store value yet: the hint says a first value applies where it keeps the records at least as long as the files", async () => {
+    renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, path: "/page?section=erasure" });
+    const form = await openEditor("accountErasure.ledger.retentionDays");
+    expect(within(form).getByText(/No store value yet: it applies on a core only when it keeps the records at least as long as that core's files/)).toBeTruthy();
   });
 
   it("[PBDR2] the managed store's keys: a select, a number of days whose none is the files' value; owner only", async () => {

@@ -20,7 +20,17 @@ export type Editor =
    * schema). `nullIsNone`: null (the files' "none") is shown as none and
    * cannot be written: the removal of the store value gives it back.
    */
-  | { kind: "number"; min?: number; max?: number; unit?: Unit; nullIsNone?: true }
+  | {
+      kind: "number";
+      min?: number;
+      max?: number;
+      unit?: Unit;
+      nullIsNone?: true;
+      /** 0 means forever (shown so). */
+      zeroIsForever?: true;
+      /** The store value may only be lengthened (the core refuses a lower value or a removal): the form shows the value in force. */
+      lengthenOnly?: true;
+    }
   /** Milliseconds, edited as an amount and a unit (seconds, minutes, hours, days), within `min..max` ms. */
   | { kind: "duration"; min: number; max: number }
   /** A list of whole numbers within `min..max`, one per line; `decreasing`: strictly decreasing. */
@@ -153,7 +163,7 @@ const DATA_POLICY: Record<string, Editor> = {
   "auth.usernameChangeLimit": int(0, 100),
   "managedStorage.onUserDelete": { kind: "enum", options: ["keep", "erase"] },
   "managedStorage.retentionDays": { kind: "number", min: 1, max: MAX_DAYS, unit: "days", nullIsNone: true },
-  "accountErasure.ledger.retentionDays": days(0),
+  "accountErasure.ledger.retentionDays": { kind: "number", min: 0, max: MAX_DAYS, unit: "days", zeroIsForever: true, lengthenOnly: true },
   "account.maxEmails": int(1, 20),
   "account.emailVerification.tokenMaxAgeMs": ms(60000, 30 * DAY_MS),
   // The abuse limits cannot be 0 (off) through the store: their minimums are in `ABUSE_MIN`.
@@ -415,6 +425,7 @@ export function keyValueText(key: string, value: unknown, t: Translate): string 
   const e = KNOWN[key];
   if (e == null) return plain;
   if (e.kind === "duration" && typeof value === "number") return t("unit.duration", { text: durationText(value, t), ms: value });
+  if (e.kind === "number" && e.zeroIsForever === true && value === 0) return t("value.forever");
   if (e.kind === "number" && e.unit != null && typeof value === "number") return t(`unit.${e.unit}`, { count: value });
   if (e.kind === "numberList" && e.unit != null && Array.isArray(value) && value.length > 0) return t(`unit.${e.unit}List`, { list: value.join(", ") });
   return plain;

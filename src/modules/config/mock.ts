@@ -43,9 +43,12 @@ import { ABUSE_MIN } from "./keys";
  * of the registration gate (refused while the called core's mail is not
  * configured: `mailConfigured`), the abuse limits of email verification
  * (step-up, never 0 through the store), and the erasure records' retention a
- * store value may only lengthen on a core (`localCheck`: a shorter row is
- * written, and not applied there). The private webhook receivers stay in the
- * files (not a key of the store).
+ * store value applies on a core only when at least that core's files'
+ * (`localCheck`) and may only be lengthened through the store (`lengthenOnly`:
+ * a lower value, 0 to days or a removal answers 409
+ * `platform-config-lengthen-only` `{ key, current }`, the dry run too).
+ * Access tracking and username changes are owner-only. The private webhook
+ * receivers stay in the files (not a key of the store).
  */
 
 export interface MockKeyDef {
@@ -68,6 +71,8 @@ export interface MockKeyDef {
   localIsDefault?: boolean;
   /** Why a store value cannot apply on a core with this local value (the core's `localCheck`), or null. */
   localCheck?: (local: unknown, value: unknown) => string | null;
+  /** Why replacing the row holding `current` by `next` (undefined: removing it) is refused (the core's `lengthenOnly`), or null. */
+  lengthenOnly?: (current: unknown, next: unknown) => string | null;
 }
 
 /** The keys that decide the origins a core accepts portal calls from (`portalOrigin`). */
@@ -222,6 +227,30 @@ function ledgerRetention(local: unknown, value: unknown): string | null {
   return value < own ? `this core keeps the erasure records ${own} days (its own files): a row applies here only when it keeps them at least as long` : null;
 }
 
+/**
+ * As the core's `ledgerRetentionLengthenOnly`: the row in force may only be
+ * lengthened; 0 is forever, so 0 to a number of days is a lowering; removing
+ * the row is refused too.
+ */
+function ledgerLengthenOnly(current: unknown, next: unknown): string | null {
+  if (current === undefined || typeof current !== "number" || !Number.isInteger(current) || current < 0) return null;
+  const inForce = current === 0 ? "forever (0)" : `${current} days`;
+  if (next === undefined) {
+    return `the platform store keeps the erasure records ${inForce}: deleting the row would shorten the retention; a store write may only lengthen it (shorten it in each core's files)`;
+  }
+  if (next === 0 || (current !== 0 && (next as number) >= current)) return null;
+  return `the platform store keeps the erasure records ${inForce}: ${String(next)} days would shorten the retention; a store write may only lengthen it (shorten it in each core's files)`;
+}
+
+/** As the core: a write or removal of a key that only lengthens, refused against the row in force (the dry run answers the same). */
+function lengthenOnlyCheck(s: ConfigMockState, key: string, def: MockKeyDef, next: unknown): void {
+  const row = s.rows[key];
+  const why = def.lengthenOnly != null && row != null ? def.lengthenOnly(row.value, next) : null;
+  if (why != null) {
+    throw new ApiError(409, "platform-config-lengthen-only", `The value of "${key}" in the platform store may only be lengthened: ${why}.`, { key, current: row!.value });
+  }
+}
+
 function dataPolicyKeys(): Record<string, MockKeyDef> {
   const keys: Record<string, MockKeyDef> = {
     "versioning.forceKeepHistory": { ...GUARDED, local: false, localIsDefault: true, check: bool },
@@ -241,12 +270,19 @@ function dataPolicyKeys(): Record<string, MockKeyDef> {
     "webhooks.maxPerUser": { ...DATA, local: 100, localIsDefault: true, check: intIn(0, 100000) },
     "webhooks.maxScopes": { ...DATA, local: 20, localIsDefault: true, check: intIn(0, 1000) },
     "webhooks.requestTimeoutMs": { ...DATA, local: 10000, localIsDefault: true, check: intIn(1000, 120000) },
-    "accessTracking.isActive": { ...DATA, appliesAt: "restart", stepUp: true, local: true, localIsDefault: true, check: bool },
+    "accessTracking.isActive": { ...GUARDED, appliesAt: "restart", local: true, localIsDefault: true, check: bool },
     "updates.ignoreProtectedFields": { ...DATA, local: false, localIsDefault: true, check: bool },
     "auth.usernameChangeLimit": { ...GUARDED, local: 2, localIsDefault: true, check: intIn(0, 100) },
     "managedStorage.onUserDelete": { ...GUARDED, capability: "managedStorage", local: "keep", localIsDefault: true, check: oneOf(["keep", "erase"]) },
     "managedStorage.retentionDays": { ...GUARDED, capability: "managedStorage", local: null, check: intIn(1, MAX_DAYS) },
-    "accountErasure.ledger.retentionDays": { ...GUARDED, local: 1825, localIsDefault: true, check: intIn(0, MAX_DAYS), localCheck: ledgerRetention },
+    "accountErasure.ledger.retentionDays": {
+      ...GUARDED,
+      local: 1825,
+      localIsDefault: true,
+      check: intIn(0, MAX_DAYS),
+      localCheck: ledgerRetention,
+      lengthenOnly: ledgerLengthenOnly,
+    },
     "account.maxEmails": { ...DATA, local: 5, localIsDefault: true, check: intIn(1, 20) },
     "account.emailVerification.tokenMaxAgeMs": { ...DATA, local: DAY_MS, localIsDefault: true, check: intIn(60000, 30 * DAY_MS) },
     "account.emailVerification.resendCooldownMs": { ...ABUSE, local: 300000, localIsDefault: true, check: intIn(ABUSE_MIN.cooldownMs, DAY_MS) },
@@ -719,6 +755,7 @@ export default defineMock({
           throw new ApiError(400, "platform-config-cross-check", `The value of "${key}" would make this core's configuration invalid: ${problems.join("; ")}`, { key, problems });
         }
         lockoutCheck(call, s, key, body.value);
+        lengthenOnlyCheck(s, key, def, body.value);
         if (validateOnly) {
           checkRev(s, body.ifRev);
           return { valid: true, key, appliesAt: def.appliesAt, stepUp: def.sensitive === true || def.stepUp === true };
@@ -748,6 +785,7 @@ export default defineMock({
         // A key this core pins to its files can still be removed (no added power).
         checkAllowed(call, key, def, false);
         lockoutCheck(call, s, key, undefined);
+        lengthenOnlyCheck(s, key, def, undefined);
         checkWrite(call, s, def, raw == null ? null : Number(raw));
         const before = s.rows[key];
         if (before == null && def === UNKNOWN_KEY) throw unknownKey(key);
