@@ -98,20 +98,25 @@ describe("[PBDP] data policy keys", () => {
 });
 
 describe("[PBDD] deletions and history", () => {
-  it("[PBDD1] owner: what a deletion keeps is a select, applies after a restart, and the restart notice lists it", async () => {
+  it("[PBDD1] owner: what a deletion keeps is a select, applies at once (no restart notice)", async () => {
     const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, path: "/page?section=deletions" });
-    expect(within(await waitFor(() => rowOf("versioning.deletionMode"))).getByText("Applies after a restart")).toBeTruthy();
+    for (const key of ["versioning.deletionMode", "versioning.forceKeepHistory"]) {
+      const row = await waitFor(() => rowOf(key));
+      expect(within(row).getByText("Applies at once")).toBeTruthy();
+      expect(within(row).queryByText("Applies after a restart")).toBeNull();
+    }
     const form = await openEditor("versioning.deletionMode");
     fireEvent.change(within(form).getByRole("combobox"), { target: { value: "keep-authors" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     const dialog = await confirmation();
-    expect(within(dialog).getByText("It applies on each core after its next restart.")).toBeTruthy();
+    expect(within(dialog).getByText("It applies at once on this core, and on the others at their next check.")).toBeTruthy();
     expect(within(dialog).getByText("A change needs a recent second factor")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
-    expect(await screen.findByText(/versioning\.deletionMode changed\./)).toBeTruthy();
+    expect(await screen.findByText("versioning.deletionMode changed. It applies at once on this core, and on the others at their next check.")).toBeTruthy();
     expect(stateOf(h).rows["versioning.deletionMode"].value).toBe("keep-authors");
-    const banner = await screen.findByTestId("restart-banner");
-    expect(within(banner).getByText("Values read at start, held in the platform store: versioning.deletionMode.")).toBeTruthy();
+    await waitFor(() => rowOf("versioning.deletionMode"));
+    expect(screen.queryByTestId("restart-banner")).toBeNull();
+    expect(screen.queryByTestId("restart-keys")).toBeNull();
   });
 
   it("[PBDD2] who may delete an account: check boxes, sent as a list", async () => {
@@ -293,9 +298,16 @@ describe("[PBDE] email verification", () => {
     expect(await within(form).findByText("Enter a value from 1 to 10000.")).toBeTruthy();
     fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
     const cooldown = await openEditor("account.emailVerification.resendCooldownMs");
-    fireEvent.change(within(cooldown).getByRole("textbox", { name: "Amount" }), { target: { value: "0" } });
-    fireEvent.click(within(cooldown).getByRole("button", { name: "Save" }));
-    expect(await within(cooldown).findByText("Enter a value from 1 second to 1 day.")).toBeTruthy();
+    for (const amount of ["0", "5"]) {
+      fireEvent.change(within(cooldown).getByRole("textbox", { name: "Amount" }), { target: { value: amount } });
+      fireEvent.change(within(cooldown).getByRole("combobox", { name: "Unit" }), { target: { value: "s" } });
+      fireEvent.click(within(cooldown).getByRole("button", { name: "Save" }));
+      expect(await within(cooldown).findByText("Enter a value from 10 seconds to 1 day.")).toBeTruthy();
+    }
+    expect(h.calls.filter((c) => c.startsWith("admin PUT"))).toEqual([]);
+    await expect(
+      h.call("admin", "admin/platform-config/account.emailVerification.resendCooldownMs", { method: "PUT", body: JSON.stringify({ value: 5000 }) }),
+    ).rejects.toMatchObject({ status: 400, data: { errors: [{ message: "must be >= 10000" }] } });
     await expect(
       h.call("admin", "admin/platform-config/account.emailVerification.addressesPerAccountPerDay", { method: "PUT", body: JSON.stringify({ value: 0 }) }),
     ).rejects.toMatchObject({ status: 400, data: { errors: [{ message: "must be >= 1" }] } });
@@ -352,7 +364,7 @@ describe("[PBDX] account auto-deletion", () => {
 });
 
 describe("[PBDR] after an erasure", () => {
-  it("[PBDR1] a shorter retention of the erasure records is written but not applied where a core keeps them longer, named per core", async () => {
+  it("[PBDR1] a retention of the erasure records below a core's files is written but not applied there, named per core", async () => {
     const s = seedConfig();
     s.localByCore = { "core-b": { "accountErasure.ledger.retentionDays": 3650 } };
     const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, cores: CORES, state: asState(s), path: "/page?section=erasure" });
@@ -364,11 +376,11 @@ describe("[PBDR] after an erasure", () => {
     expect(await within(row).findByText("2555 days")).toBeTruthy();
     expect(
       await within(row).findByText(
-        "Not applied on core-b: this core keeps the erasure records 3650 days (its own files): a row may lengthen the retention, never shorten it",
+        "Not applied on core-b: this core keeps the erasure records 3650 days (its own files): a row applies here only when it keeps them at least as long",
       ),
     ).toBeTruthy();
     expect(within(row).queryByText(/Not applied on this core/)).toBeNull();
-    // Shorter than this core's own value too: not applied here either.
+    // Lower than this core's own files too: not applied here either (it never goes below the files').
     await typeAndSave("accountErasure.ledger.retentionDays", "365");
     const dialog = await confirmation();
     expect(within(dialog).getByText("365 days")).toBeTruthy();

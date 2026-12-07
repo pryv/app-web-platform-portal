@@ -35,7 +35,7 @@
     "accounts": "Email addresses per account, username changes, protected fields, the recording of account use and the storage size job.",
     "email-verification": "Lifetimes and limits of the email verification codes and links, and whether registration needs a verified address (refused while this core's mail is not configured).",
     "auto-deletion": "When accounts are deleted after a period without use or at a date their holder picks, with reminders. Owner only: a change needs config:security and a recent second factor. A value that does not fit the others (a preset outside the minimum and maximum, reminders not in decreasing order) is refused.",
-    "erasure": "What an erased account leaves behind: the managed store's data (where the core mounts it) and the records that prove the erasure. Owner only. A store value never shortens a core's own retention of the erasure records: where it is shorter, that core keeps its own.",
+    "erasure": "What an erased account leaves behind: the managed store's data (where the core mounts it) and the records that prove the erasure. Owner only. The retention of the erasure records applies on a core only when it keeps them at least as long as that core's files; lowering or removing it never goes below a core's files'.",
     "data-files": "What the platform store never holds, by design: shown from this core's files.",
     "other": "Other keys the platform store may hold."
   },
@@ -328,19 +328,19 @@
     "portal.url": "The address of this portal when it is served elsewhere, or empty for none. Its origin may call the cores.",
     "portal.cors.allowedOrigins": "Other origins this portal may be opened from to call the cores. A change that would refuse the origin you use now is refused.",
     "portal.customCapabilities": "Capability names (x-<name>) this platform offers to portal modules of its own, besides the built-in ones.",
-    "versioning.deletionMode": "What the store keeps of a deleted event: keep-nothing (only its id and deletion time), keep-authors (also who last changed it, and when) or keep-everything (its content too). Applies to the deletions made after the change takes effect (its state says when).",
+    "versioning.deletionMode": "What the store keeps of a deleted event: keep-nothing (only its id and deletion time), keep-authors (also who last changed it, and when) or keep-everything (its content too). Applies to the deletions made after the change.",
     "versioning.forceKeepHistory": "Keep the previous versions of every event at each update, whatever the apps ask.",
     "user-account.delete": "Who may delete an account: adminToken (the administration, the admin key) and personalToken (the account holder, with a personal token). Neither: no account can be deleted through the API.",
     "uploads.maxSizeMb": "The largest attachment upload, in MB; it also bounds the size of a JSON request body. Applies after a restart of each core's workers.",
     "webhooks.minIntervalMs": "The shortest time between two calls of a webhook. Stamped on each webhook at its creation: the webhooks that exist keep theirs.",
     "webhooks.maxRetries": "How many times a failed call is retried. Stamped on each webhook at its creation: the webhooks that exist keep theirs.",
-    "accessTracking.isActive": "Record when each access is used (the last use shown to account holders, and the measure of inactivity for auto-deletion). Refused off while an auto-deletion preset needs it. Applies after a restart of each core's workers.",
+    "accessTracking.isActive": "Record when each access is used (the last use shown to account holders, and the measure of inactivity for auto-deletion). Refused off while an auto-deletion preset needs it. Applies fully after a restart of each core's workers (the per-method usage counters); the sign-in recording and the auto-deletion triggers follow it at once.",
     "account.emailVerification.requireAtRegistration": "A new account needs a verified email address. Refused while this core's mail is not configured.",
     "account.autoDeletion.inactivity.defaultDays": "The period without use after which an account is deleted, for the holders who chose none. None (no preset) is the files' value: give the key back to the files for it.",
     "account.autoDeletion.reminders.leadDays": "The days before a deletion when the holder is reminded, from the earliest to the latest (each smaller than the one before).",
     "account.autoDeletion.sweepIntervalMs": "The time between two deletion passes. Applies after a restart of each core's workers.",
     "managedStorage.retentionDays": "How long the managed store keeps the data of an erased account (when it keeps it), in days. None (kept until purged by hand) is the files' value: give the key back to the files for it.",
-    "accountErasure.ledger.retentionDays": "How long the records that prove an erasure are kept, in days; 0 keeps them forever. A store value only lengthens it: a core whose own files keep them longer keeps its own, and says so (not applied)."
+    "accountErasure.ledger.retentionDays": "How long the records that prove an erasure are kept, in days; 0 keeps them forever. A store value applies on a core only when it keeps the records at least as long as that core's files (else it says so: not applied there). Lowering the store value shortens the retention in force, never below a core's files'; removing it returns each core to its files' value, and the next pass then purges by it."
   },
   "sectionToggle": "Show or hide {{section}}",
   "lockout": {

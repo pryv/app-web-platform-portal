@@ -132,7 +132,7 @@ const ms = (min: number, max: number): Editor => ({ kind: "duration", min, max }
  * (the two resend cooldowns, the codes per IP address and the addresses per
  * account): 0 turns a limit off, which only the files may do.
  */
-export const ABUSE_MIN = { cooldownMs: 1000, count: 1 } as const;
+export const ABUSE_MIN = { cooldownMs: 10000, count: 1 } as const;
 
 /** The data policy keys: the bounds are the keys' schemas in the core (the core checks them again). */
 const DATA_POLICY: Record<string, Editor> = {

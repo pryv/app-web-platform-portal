@@ -209,18 +209,23 @@ const addedProblems =
 /** The abuse limits of email verification: step-up, and never 0 (off) through the store (`ABUSE_MIN` of keys.ts). */
 const ABUSE = { ...DATA, stepUp: true } as const;
 
-/** As the core's `localCheck` of the erasure records' retention: a store value may lengthen it on a core, never shorten it. */
+/**
+ * As the core's `localCheck` of the erasure records' retention: a store value
+ * applies on a core only when it keeps the records at least as long as that
+ * core's files (else 1825 days); 0 (forever) applies everywhere, a core at 0
+ * applies only 0. Compared with the files, not with the value in force.
+ */
 function ledgerRetention(local: unknown, value: unknown): string | null {
   const own = typeof local === "number" && Number.isInteger(local) && local >= 0 ? local : 1825;
   if (value === 0 || typeof value !== "number") return null;
-  if (own === 0) return "this core keeps the erasure records forever (its own files): a row may lengthen the retention, never shorten it";
-  return value < own ? `this core keeps the erasure records ${own} days (its own files): a row may lengthen the retention, never shorten it` : null;
+  if (own === 0) return "this core keeps the erasure records forever (its own files): a row applies here only when it keeps them forever (0)";
+  return value < own ? `this core keeps the erasure records ${own} days (its own files): a row applies here only when it keeps them at least as long` : null;
 }
 
 function dataPolicyKeys(): Record<string, MockKeyDef> {
   const keys: Record<string, MockKeyDef> = {
-    "versioning.forceKeepHistory": { ...GUARDED, appliesAt: "restart", local: false, localIsDefault: true, check: bool },
-    "versioning.deletionMode": { ...GUARDED, appliesAt: "restart", local: "keep-nothing", localIsDefault: true, check: oneOf(["keep-nothing", "keep-authors", "keep-everything"]) },
+    "versioning.forceKeepHistory": { ...GUARDED, local: false, localIsDefault: true, check: bool },
+    "versioning.deletionMode": { ...GUARDED, local: "keep-nothing", localIsDefault: true, check: oneOf(["keep-nothing", "keep-authors", "keep-everything"]) },
     "user-account.delete": {
       ...GUARDED,
       local: ["adminToken"],
