@@ -232,14 +232,15 @@ function ledgerRetention(local: unknown, value: unknown): string | null {
  * lengthened; 0 is forever, so 0 to a number of days is a lowering; removing
  * the row is refused too.
  */
+const SHORTEN_FROM_SHELL = "shorten it from a core's shell: bin/platform-config.js with --shorten-ledger-retention";
 function ledgerLengthenOnly(current: unknown, next: unknown): string | null {
   if (current === undefined || typeof current !== "number" || !Number.isInteger(current) || current < 0) return null;
   const inForce = current === 0 ? "forever (0)" : `${current} days`;
   if (next === undefined) {
-    return `the platform store keeps the erasure records ${inForce}: deleting the row would shorten the retention; a store write may only lengthen it (shorten it in each core's files)`;
+    return `the platform store keeps the erasure records ${inForce}: deleting the row would shorten the retention; a store write may only lengthen it (${SHORTEN_FROM_SHELL})`;
   }
   if (next === 0 || (current !== 0 && (next as number) >= current)) return null;
-  return `the platform store keeps the erasure records ${inForce}: ${String(next)} days would shorten the retention; a store write may only lengthen it (shorten it in each core's files)`;
+  return `the platform store keeps the erasure records ${inForce}: ${String(next)} days would shorten the retention; a store write may only lengthen it (${SHORTEN_FROM_SHELL})`;
 }
 
 /** As the core: a write or removal of a key that only lengthens, refused against the row in force (the dry run answers the same). */

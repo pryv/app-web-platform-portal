@@ -6,6 +6,10 @@ import App from "../../shell/App";
 import { MockPortalApi, type MockScenario } from "../../shell/api/mock";
 import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
 import { ShellProvider } from "../../shell/ShellProvider";
+import { renderModulePage } from "../config/testHarness";
+import { subjectOf, type TrailEvent } from "./api";
+import AuditPage from "./AuditPage";
+import auditMock from "./mock";
 
 function renderShell(scenario: Partial<MockScenario> = {}) {
   const api = new MockPortalApi({ mfa: [], ...scenario });
@@ -83,6 +87,30 @@ describe("[AUDT] administration trail module", () => {
         ]),
       ),
     );
+  });
+
+  it("[AUDT6] a shortening of the erasure records' retention from a core's shell: the act, who ran it, the key and the values before and after", async () => {
+    const record: TrailEvent = {
+      id: "cli-1",
+      time: 1_700_000_000,
+      streamIds: ["access-platform-config-cli", "action-admin.cli.platformConfig.ledgerRetentionShortened"],
+      content: {
+        action: "admin.cli.platformConfig.ledgerRetentionShortened",
+        source: { name: "platform-config-cli" },
+        record: { subject: { via: "cli", osUser: "pryv" }, target: { key: "accountErasure.ledger.retentionDays" }, diff: { before: 3650, after: 1825 }, shortening: true },
+      },
+    };
+    renderModulePage(<AuditPage />, { mock: auditMock, state: { trails: { "core-a": [record] } } });
+    const row = (await screen.findByText("admin.cli.platformConfig.ledgerRetentionShortened")).closest("tr") as HTMLElement;
+    expect(within(row).getByText("cli (pryv)")).toBeTruthy();
+    expect(within(row).getByText("key: accountErasure.ledger.retentionDays")).toBeTruthy();
+    expect(within(row).getByText("done")).toBeTruthy();
+    const details = JSON.parse(within(row).getByText(/"shortening": true/).textContent ?? "{}") as { source: unknown; record: Record<string, unknown> };
+    expect(details.source).toEqual({ name: "platform-config-cli" });
+    expect(details.record.diff).toEqual({ before: 3650, after: 1825 });
+    expect(details.record.shortening).toBe(true);
+    // A shell act whose OS user is not given shows the channel only.
+    expect(subjectOf({ id: "x", time: 0, content: { record: { subject: { via: "cli" } } } })).toBe("cli");
   });
 
   it("[AUDT5] a core the roles do not reach says so", async () => {

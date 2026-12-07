@@ -35,7 +35,7 @@
     "accounts": "Email addresses per account, username changes, protected fields, the recording of account use and the storage size job. Username changes and the recording of account use are owner only: a change needs config:security and a recent second factor.",
     "email-verification": "Lifetimes and limits of the email verification codes and links, and whether registration needs a verified address (refused while this core's mail is not configured).",
     "auto-deletion": "When accounts are deleted after a period without use or at a date their holder picks, with reminders. Owner only: a change needs config:security and a recent second factor. A value that does not fit the others (a preset outside the minimum and maximum, reminders not in decreasing order) is refused.",
-    "erasure": "What an erased account leaves behind: the managed store's data (where the core mounts it) and the records that prove the erasure. Owner only. The retention of the erasure records applies on a core only when it keeps them at least as long as that core's files, and may only be lengthened from the portal (shortening it is done on each core's command line).",
+    "erasure": "What an erased account leaves behind: the managed store's data (where the core mounts it) and the records that prove the erasure. Owner only. The retention of the erasure records applies on a core only when it keeps them at least as long as that core's files, and may only be lengthened from the portal (shortening it is done on a core's shell: node bin/platform-config.js with --shorten-ledger-retention).",
     "data-files": "What the platform store never holds, by design: shown from this core's files.",
     "other": "Other keys the platform store may hold."
   },
@@ -213,7 +213,7 @@
     "list-host": "One host per line, as example.com, or example.com:8443 for another port than 443: no https://, no path.",
     "list-origin": "One origin per line, as a browser sends it: https://portal.example.com, in lower case, no path.",
     "int": "A whole number from {{min}} to {{max}}.",
-    "lengthenOnly": "The platform store keeps it {{current}} now: from the portal it may only be lengthened (0 is forever); shortening it is done on each core's command line, in its files.",
+    "lengthenOnly": "The platform store keeps it {{current}} now: from the portal it may only be lengthened (0 is forever). To shorten it, on a core's shell: node bin/platform-config.js set accountErasure.ledger.retentionDays <days> --shorten-ledger-retention.",
     "lengthenOnlyNone": "No store value yet: it applies on a core only when it keeps the records at least as long as that core's files. Once written, it may only be lengthened from the portal.",
     "int-none":"A whole number from {{min}} to {{max}}. None is not a value of the store: give the key back to the files for it.",
     "duration": "An amount and its unit, from {{min}} to {{max}}.",
@@ -263,7 +263,7 @@
     "invalid": "The core refused this value: {{errors}}",
     "cross-check": "The core refused this value, its configuration would not be valid with it: {{problems}}",
     "owner-only": "Changing this key needs the owner's permission config:security.",
-    "lengthen-only": "Refused: this value may only be lengthened from the portal (the platform store keeps it {{current}} now). Shortening it, or giving it back to the files, is done on each core's command line, in its files.",
+    "lengthen-only": "Refused: this value may only be lengthened from the portal (the platform store keeps it {{current}} now). To shorten it or give it back to the files, run on a core's shell: node bin/platform-config.js set accountErasure.ledger.retentionDays <days> --shorten-ledger-retention (or unset accountErasure.ledger.retentionDays --shorten-ledger-retention); the act is recorded in that core's platform trail.",
     "locked": "The operator locked this key on this core: it is managed outside the API.",
     "pinned": "This core takes this key from its own files: change it through another core.",
     "step-up": "This change needs a recent second factor: confirm your sign-in, then try again.",
@@ -344,7 +344,7 @@
     "account.autoDeletion.reminders.leadDays": "The days before a deletion when the holder is reminded, from the earliest to the latest (each smaller than the one before).",
     "account.autoDeletion.sweepIntervalMs": "The time between two deletion passes. Applies after a restart of each core's workers.",
     "managedStorage.retentionDays": "How long the managed store keeps the data of an erased account (when it keeps it), in days. None (kept until purged by hand) is the files' value: give the key back to the files for it.",
-    "accountErasure.ledger.retentionDays": "How long the records that prove an erasure are kept, in days; 0 keeps them forever. A store value applies on a core only when it keeps the records at least as long as that core's files (else it says so: not applied there). From the portal it may only be lengthened: a lower value, 0 (forever) to a number of days, or the removal of the store value is refused; shortening it is done on each core's command line, in its files."
+    "accountErasure.ledger.retentionDays": "How long the records that prove an erasure are kept, in days; 0 keeps them forever. A store value applies on a core only when it keeps the records at least as long as that core's files (else it says so: not applied there). From the portal it may only be lengthened: a lower value, 0 (forever) to a number of days, or the removal of the store value is refused; shortening it is done on a core's shell with node bin/platform-config.js and --shorten-ledger-retention, recorded in that core's platform trail."
   },
   "sectionToggle": "Show or hide {{section}}",
   "lockout": {

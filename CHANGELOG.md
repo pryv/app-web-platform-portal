@@ -25,8 +25,12 @@ optional and the contract stays 1: against an earlier core the new keys are simp
   an auto-deletion setting that does not fit the others, access tracking turned off while a preset needs it, a
   registration gate while the core's mail is not configured. The retention of the erasure records may only be
   lengthened from the portal: the form shows the value in force, and the core's refusal of a lower value or a removal
-  (409 `platform-config-lengthen-only`) says that shortening it is done on each core's command line; a store value
-  below a core's files is named as not applied on that core.
+  (409 `platform-config-lengthen-only`) names the command that shortens it on a core's shell
+  (`node bin/platform-config.js set|unset accountErasure.ledger.retentionDays ... --shorten-ledger-retention`); a
+  store value below a core's files is named as not applied on that core.
+- Platform trail: an act of a tool run from a core's shell shows the OS user that ran it (`cli (<user>)`), e.g. the
+  shortening of the erasure records' retention (`admin.cli.platformConfig.ledgerRetentionShortened`, its values
+  before and after in the details).
 - "Data policy set in the files": the audit and its fate when an account is deleted, whether erasures leave a record,
   the integrity checks, the content indexes and the private webhook receivers, shown from this core's effective
   configuration with why the platform store never holds them.

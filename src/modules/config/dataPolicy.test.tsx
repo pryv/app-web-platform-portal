@@ -397,13 +397,17 @@ describe("[PBDR] after an erasure", () => {
     const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, state: asState(s), path: "/page?section=erasure" });
     const key = "accountErasure.ledger.retentionDays";
     const form = await openEditor(key);
-    expect(within(form).getByText(/The platform store keeps it 2555 days now: from the portal it may only be lengthened/)).toBeTruthy();
+    expect(
+      within(form).getByText(
+        /The platform store keeps it 2555 days now: from the portal it may only be lengthened \(0 is forever\)\. To shorten it, on a core's shell: node bin\/platform-config\.js set accountErasure\.ledger\.retentionDays <days> --shorten-ledger-retention\./,
+      ),
+    ).toBeTruthy();
     // No check in the form: the core's dry run refuses the lowering.
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "1000" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     expect(
       await within(form).findByText(
-        "Refused: this value may only be lengthened from the portal (the platform store keeps it 2555 days now). Shortening it, or giving it back to the files, is done on each core's command line, in its files.",
+        "Refused: this value may only be lengthened from the portal (the platform store keeps it 2555 days now). To shorten it or give it back to the files, run on a core's shell: node bin/platform-config.js set accountErasure.ledger.retentionDays <days> --shorten-ledger-retention (or unset accountErasure.ledger.retentionDays --shorten-ledger-retention); the act is recorded in that core's platform trail.",
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Change it" })).toBeNull();
@@ -433,6 +437,7 @@ describe("[PBDR] after an erasure", () => {
       status: 409,
       id: "platform-config-lengthen-only",
       data: { key, current: 0 },
+      message: expect.stringContaining("bin/platform-config.js with --shorten-ledger-retention"),
     });
   });
 

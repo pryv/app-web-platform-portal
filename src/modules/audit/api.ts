@@ -10,9 +10,12 @@ export interface TrailEvent {
     /** A refused act: the error id. */
     id?: string;
     record?: {
-      subject?: { kind?: string; via?: string; userId?: string; role?: string; scope?: string; sessionId?: string };
+      /** `via: cli`: an act of a tool run from a core's shell, with the OS user that ran it (`osUser`). */
+      subject?: { kind?: string; via?: string; osUser?: string; userId?: string; role?: string; scope?: string; sessionId?: string };
       target?: unknown;
       diff?: unknown;
+      /** A write from a core's shell that lowered or removed the erasure records' retention. */
+      shortening?: true;
       result?: unknown;
       methodId?: string;
     };
@@ -50,7 +53,8 @@ export function subjectOf(e: TrailEvent): string {
   const s = e.content?.record?.subject;
   if (s == null) return "-";
   const who = s.userId ?? s.via ?? s.kind ?? "-";
-  return s.role != null ? `${who} (${s.role} @ ${s.scope ?? "-"})` : who;
+  if (s.role != null) return `${who} (${s.role} @ ${s.scope ?? "-"})`;
+  return s.osUser != null ? `${who} (${s.osUser})` : who;
 }
 
 function short(v: unknown): string {
