@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+The data policy keys of the platform store, for the next core release, which adds them. Every new field is
+optional and the contract stays 1: against an earlier core the new keys are simply not listed.
+
+### Added
+
+- Platform configuration: sections "Deletions and history" (`versioning.*`, `user-account.delete`), "Uploads",
+  "Webhooks" (limits; the private receivers stay in each core's files), "Accounts" (`account.maxEmails`,
+  `auth.usernameChangeLimit`, `updates.ignoreProtectedFields`, `accessTracking.isActive`,
+  `account.storageUsed.intervalHours`), "Email verification", "Account auto-deletion" and "After an erasure"
+  (`accountErasure.ledger.retentionDays`; the managed store's `onUserDelete` and `retentionDays`, listed only where the
+  core offers the managed store).
+- Editors per kind: a check box for true / false, a whole number within the key's bounds with its unit (days, hours,
+  MB), a duration as an amount and a unit (seconds to days, sent in milliseconds), a select, a set of check boxes, a
+  list of day counts in decreasing order (the auto-deletion reminders). A value out of the key's bounds is refused in
+  the form before any call; values are shown with their unit ("30 days", "10 seconds (10000 ms)"), and null where it
+  means none as "(none)" (none is the removal of the store value, never a value of the store).
+- Owner-only keys (what a deletion keeps, who may delete an account, auto-deletion, what an erasure leaves) are
+  read-only without `config:security`; the keys that need a recent second factor say so, and the keys the workers read
+  when they start say "Applies after a restart" and feed the restart notice. The core's refusals are shown in the form:
+  an auto-deletion setting that does not fit the others, access tracking turned off while a preset needs it, a
+  registration gate while the core's mail is not configured. A retention of the erasure records shorter than a core's
+  own is written but named as not applied on that core.
+- "Data policy set in the files": the audit and its fate when an account is deleted, whether erasures leave a record,
+  the integrity checks, the content indexes and the private webhook receivers, shown from this core's effective
+  configuration with why the platform store never holds them.
+
+### Changed
+
+- Key descriptions and server snapshot taken from the open-pryv.io branch that adds the keys.
+
 ## 0.7.0 - 2026-12-04
 
 Sign-in pages, allow-lists and the portal's own address in the platform store, for the core release that adds them

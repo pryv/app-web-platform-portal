@@ -17,7 +17,27 @@ import {
   type SeedResult,
   type WriteFailure,
 } from "./api";
-import { ALL_SECTIONS, PORTAL_CORS_KEY, PORTAL_ORIGIN_KEYS, editorFor, fromDraft, hintKey, sectionOf, showKeyValue, toDraft, type Editor, type SectionId } from "./keys";
+import {
+  ALL_SECTIONS,
+  DURATION_UNITS,
+  FILES_ONLY_KEYS,
+  LISTED_WHEN_OFFERED,
+  PORTAL_CORS_KEY,
+  PORTAL_ORIGIN_KEYS,
+  SHOWN_SECTIONS,
+  boundText,
+  editorFor,
+  fromDraft,
+  hintKey,
+  hintParams,
+  keyValueText,
+  sectionOf,
+  toDraft,
+  type DraftError,
+  type Editor,
+  type SectionId,
+  type Translate,
+} from "./keys";
 import ShownSection from "./ShownSection";
 import RestartBanner from "./RestartBanner";
 import HistoryPanel from "./HistoryPanel";
@@ -112,14 +132,15 @@ export default function ConfigPage() {
   // Cores that would no longer accept this portal's origin after a change of a portal key.
   const [lockout, setLockout] = useState<{ origin: string; cores: string[]; message: string } | null>(null);
   const [takeOver, setTakeOver] = useState<{ section: string; keys: ConfigEntry[] } | null>(null);
-  const noneText = t("value.none");
-  const show = (e: Pick<ConfigEntry, "key" | "sensitive">, v: unknown) => shownValue(e, v, (x) => showKeyValue(e.key, x, noneText), t("state.hidden"));
+  const tr: Translate = (k, o) => t(k, o ?? {});
+  const show = (e: Pick<ConfigEntry, "key" | "sensitive">, v: unknown) => shownValue(e, v, (x) => keyValueText(e.key, x, tr), t("state.hidden"));
 
   const permissions = context?.permissions ?? [];
   const mayWrite = !readOnly && permissions.includes("config:write");
   const lockedHere = (e: ConfigEntry) => e.locked || (context?.lockdownKeys ?? []).includes(e.key);
   /** Why a key cannot be written through this core, or null. */
   const blocked = (e: ConfigEntry): string | null => {
+    if (FILES_ONLY_KEYS.includes(e.key)) return t("blocked.filesOnly");
     if (!mayWrite) return t("blocked.readOnly");
     if (lockedHere(e)) return t("blocked.locked");
     if (e.pinnedLocal === true) return t("blocked.pinned");
@@ -267,7 +288,7 @@ export default function ConfigPage() {
     const editor = editorFor(entry.key, entry.effective);
     const parsed = fromDraft(editor, editing.draft);
     if ("error" in parsed) {
-      setEditing({ ...editing, error: t(parsed.error) });
+      setEditing({ ...editing, error: draftErrorText(editor, parsed, tr) });
       return;
     }
     const notes = await checkFirst(entry, parsed.value, true);
@@ -322,7 +343,9 @@ export default function ConfigPage() {
     else await write("PUT", entry, before.value);
   }
 
-  const entries = list?.entries ?? [];
+  const offered = context?.capabilities ?? [];
+  // A key of a capability this core does not offer (the managed store not mounted here) is not listed.
+  const entries = (list?.entries ?? []).filter((e) => !LISTED_WHEN_OFFERED.includes(e.capability) || offered.includes(e.capability));
   const sectionsShown = section == null ? ALL_SECTIONS : [section];
   const restartKeys = (lastList?.entries ?? []).filter((e) => e.appliesAt === "restart" && e.source === "platform-db").map((e) => e.key);
 
@@ -512,7 +535,7 @@ export default function ConfigPage() {
       )}
       {list != null &&
         sectionsShown.map((s) => {
-          if (s === "registration" || s === "account-policy") return <ShownSection key={s} section={s} />;
+          if ((SHOWN_SECTIONS as readonly string[]).includes(s)) return <ShownSection key={s} section={s as (typeof SHOWN_SECTIONS)[number]} />;
           const rows = entries.filter((e) => sectionOf(e.key) === s);
           if (rows.length === 0 && (section == null || s === "other")) return null;
           const open = !folded.includes(s);
@@ -660,7 +683,8 @@ function WriteSummary(props: { entry: ConfigEntry; after: unknown; notes?: React
   const { t } = useTranslation("config");
   const e = props.entry;
   const hidden = t("state.hidden");
-  const show = (v: unknown) => shownValue(e, v, (x) => showKeyValue(e.key, x, t("value.none")), hidden);
+  const tr: Translate = (k, o) => t(k, o ?? {});
+  const show = (v: unknown) => shownValue(e, v, (x) => keyValueText(e.key, x, tr), hidden);
   return (
     <dl className="text-sm">
       <dt className="font-medium">{t("confirm.before")}</dt>
@@ -686,9 +710,58 @@ function WriteSummary(props: { entry: ConfigEntry; after: unknown; notes?: React
   );
 }
 
+/** The message of a value the form refuses, with the bounds it names. */
+function draftErrorText(editor: Editor, e: DraftError, t: Translate): string {
+  if (e.bounds == null) return t(e.error);
+  const bound = (n: number) => (e.error === "invalid.listSize" ? String(n) : boundText(editor, n, t));
+  return t(e.error, { min: bound(e.bounds.min), max: bound(e.bounds.max) });
+}
+
 function ValueField(props: { editor: Editor; label: string; draft: string | string[]; error: string | null; onChange: (draft: string | string[]) => void }) {
   const { t } = useTranslation("config");
+  const tr: Translate = (k, o) => t(k, o ?? {});
   const { editor, draft, onChange } = props;
+  const hint = t(hintKey(editor), hintParams(editor, tr));
+  if (editor.kind === "boolean") {
+    return (
+      <div className="mb-3">
+        <label className="inline-flex items-center gap-2">
+          <input type="checkbox" checked={draft === "true"} onChange={(ev) => onChange(ev.target.checked ? "true" : "false")} />
+          <span className="font-medium">{props.label}</span>
+        </label>
+        <span className="mt-1 block text-sm text-muted">{hint}</span>
+        {props.error != null && (
+          <span role="alert" className="mt-1 block text-sm text-danger">
+            {props.error}
+          </span>
+        )}
+      </div>
+    );
+  }
+  if (editor.kind === "duration") {
+    const [amount = "", unit = "s"] = Array.isArray(draft) ? draft : [draft, "s"];
+    return (
+      <fieldset className="mb-3">
+        <legend className="font-medium">{props.label}</legend>
+        <span className="flex gap-2">
+          <TextInput type="text" inputMode="decimal" aria-label={t("duration.amount")} value={amount} onChange={(ev) => onChange([ev.target.value, unit])} />
+          <Select aria-label={t("duration.unit")} value={unit} onChange={(ev) => onChange([amount, ev.target.value])}>
+            {DURATION_UNITS.map((u) => (
+              <option key={u.id} value={u.id}>
+                {t(`duration.${u.id}`)}
+              </option>
+            ))}
+          </Select>
+        </span>
+        <span className="mt-1 block text-sm text-muted">{hint}</span>
+        {props.error != null && (
+          <span role="alert" className="mt-1 block text-sm text-danger">
+            {props.error}
+          </span>
+        )}
+      </fieldset>
+    );
+  }
   if (editor.kind === "list" && editor.options != null) {
     const selected = Array.isArray(draft) ? draft : [];
     return (
@@ -713,8 +786,8 @@ function ValueField(props: { editor: Editor; label: string; draft: string | stri
     );
   }
   let control: ReactNode;
-  if (editor.kind === "enum" || editor.kind === "boolean") {
-    const options = editor.kind === "enum" ? editor.options : ["true", "false"];
+  if (editor.kind === "enum") {
+    const options = editor.options;
     control = (
       <Select value={String(draft)} onChange={(ev) => onChange(ev.target.value)}>
         {!options.includes(String(draft)) && <option value={String(draft)}>{String(draft)}</option>}
@@ -725,16 +798,17 @@ function ValueField(props: { editor: Editor; label: string; draft: string | stri
         ))}
       </Select>
     );
-  } else if (editor.kind === "list" || editor.kind === "json") {
+  } else if (editor.kind === "list" || editor.kind === "numberList" || editor.kind === "json") {
     control = (
       <TextArea
         rows={editor.kind === "json" ? 6 : 4}
         value={Array.isArray(draft) ? draft.join("\n") : draft}
-        onChange={(ev) => onChange(editor.kind === "list" ? ev.target.value.split("\n") : ev.target.value)}
+        onChange={(ev) => onChange(editor.kind === "json" ? ev.target.value : ev.target.value.split("\n"))}
       />
     );
   } else {
-    control = (
+    const unit = editor.kind === "number" ? editor.unit : undefined;
+    const input = (
       <TextInput
         // The core checks the value against the key's schema and says why it refuses one.
         type="text"
@@ -743,9 +817,18 @@ function ValueField(props: { editor: Editor; label: string; draft: string | stri
         onChange={(ev) => onChange(ev.target.value)}
       />
     );
+    control =
+      unit == null ? (
+        input
+      ) : (
+        <span className="flex items-center gap-2">
+          {input}
+          <span className="mt-1 text-muted">{t(`unitName.${unit}`)}</span>
+        </span>
+      );
   }
   return (
-    <FormField label={props.label} hint={t(hintKey(editor))} error={props.error}>
+    <FormField label={props.label} hint={hint} error={props.error}>
       {control}
     </FormField>
   );

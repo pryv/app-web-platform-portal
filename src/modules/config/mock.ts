@@ -1,5 +1,6 @@
 import { ApiError } from "../../contract";
 import { defineMock, type MockCall } from "../../contract/mock";
+import { ABUSE_MIN } from "./keys";
 
 /**
  * Mock routes of the platform configuration (`npm run dev:mock`, tests), with
@@ -32,6 +33,19 @@ import { defineMock, type MockCall } from "../../contract/mock";
  * values where no store value exists (`{ written, skipped, entries, rev }`).
  * Each core may have its own files' values (`localByCore`) and store values
  * it does not apply (`notAppliedByCore`).
+ *
+ * From the core release after 2.0.0-rc.100: the data policy keys (what a
+ * deletion keeps, uploads, webhooks, account limits, email verification,
+ * auto-deletion, what an erasure leaves), with their schemas' bounds, their
+ * owner-only / step-up marks, the keys read when the workers start
+ * (`restart`), the managed store's keys (capability `managedStorage`), the
+ * cross-checks of auto-deletion (a problem the current values do not have),
+ * of the registration gate (refused while the called core's mail is not
+ * configured: `mailConfigured`), the abuse limits of email verification
+ * (step-up, never 0 through the store), and the erasure records' retention a
+ * store value may only lengthen on a core (`localCheck`: a shorter row is
+ * written, and not applied there). The private webhook receivers stay in the
+ * files (not a key of the store).
  */
 
 export interface MockKeyDef {
@@ -52,6 +66,8 @@ export interface MockKeyDef {
   crossCheck?: (value: unknown, effective: (key: string) => unknown) => string[];
   /** The local value is the release's default (a take-over skips it). */
   localIsDefault?: boolean;
+  /** Why a store value cannot apply on a core with this local value (the core's `localCheck`), or null. */
+  localCheck?: (local: unknown, value: unknown) => string | null;
 }
 
 /** The keys that decide the origins a core accepts portal calls from (`portalOrigin`). */
@@ -122,6 +138,8 @@ export interface ConfigMockState {
    * portal keys refuses a change after which a core would refuse it.
    */
   portalOrigin: string | null;
+  /** Whether the cores' mail is configured (the registration gate's cross-check). */
+  mailConfigured: boolean;
 }
 
 const URL_RE = /^https?:\/\/[^\s"'<>\\@/]+(\/[^\s"'<>\\]*)?$/;
@@ -144,6 +162,140 @@ const idList = (values?: string[]) => (v: unknown) =>
     : values != null
       ? `must be a list of ${values.join(", ")}`
       : "must be a list of module ids";
+
+// --- data policy keys (the core's schemas, flags and cross-checks) --- //
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_DAYS = 36500;
+/** As the core's schema (ajv) words a refused number. */
+const intIn = (min: number, max: number) => (v: unknown) =>
+  typeof v !== "number" || !Number.isInteger(v) ? "must be integer" : v < min ? `must be >= ${min}` : v > max ? `must be <= ${max}` : null;
+const bool = (v: unknown) => (typeof v === "boolean" ? null : "must be boolean");
+const DATA = { appliesAt: "live", capability: "config" } as const;
+const GUARDED = { ...DATA, stepUp: true, ownerOnly: true } as const;
+
+/** The problems the boot finds in the auto-deletion settings (and access tracking), as the core words them. */
+function autoDeletionProblems(get: (key: string) => unknown): string[] {
+  const out: string[] = [];
+  const a = (k: string) => get(`account.autoDeletion.${k}`);
+  const [min, max, preset] = [a("inactivity.minDays"), a("inactivity.maxDays"), a("inactivity.defaultDays")];
+  const num = (v: unknown): v is number => typeof v === "number";
+  const lead = a("reminders.leadDays");
+  if (Array.isArray(lead) && lead.some((v, i) => i > 0 && v >= lead[i - 1])) {
+    out.push("account.autoDeletion.reminders.leadDays must be a non-empty list of positive day counts in strictly decreasing order, e.g. [60, 30, 7, 1].");
+  }
+  if (num(min) && num(max) && min > max) out.push(`account.autoDeletion.inactivity.minDays (${min}) is above inactivity.maxDays (${max}).`);
+  if (num(preset) && num(min) && num(max) && (preset < min || preset > max)) {
+    out.push(`account.autoDeletion.inactivity.defaultDays (${preset}) is outside inactivity.minDays..maxDays (${min}..${max}).`);
+  }
+  const [leadDays, notice] = [a("date.minLeadDays"), a("reminders.minNoticeDays")];
+  if (num(leadDays) && num(notice) && leadDays < notice) {
+    out.push(`account.autoDeletion.date.minLeadDays (${leadDays}) is below reminders.minNoticeDays (${notice}): a date that close could never be honoured.`);
+  }
+  if (a("enabled") !== false && num(preset) && get("accessTracking.isActive") === false) {
+    out.push("account.autoDeletion.inactivity.defaultDays is set while accessTracking.isActive is false: inactivity cannot be measured. Turn access tracking on or remove the preset.");
+  }
+  return out;
+}
+
+/** As the core: a write is refused for the problems its value adds to the called core's configuration. */
+const addedProblems =
+  (key: string, problems: (get: (k: string) => unknown) => string[]) =>
+  (value: unknown, effective: (k: string) => unknown): string[] => {
+    const before = new Set(problems(effective));
+    return problems((k) => (k === key ? value : effective(k))).filter((p) => !before.has(p));
+  };
+
+/** The abuse limits of email verification: step-up, and never 0 (off) through the store (`ABUSE_MIN` of keys.ts). */
+const ABUSE = { ...DATA, stepUp: true } as const;
+
+/** As the core's `localCheck` of the erasure records' retention: a store value may lengthen it on a core, never shorten it. */
+function ledgerRetention(local: unknown, value: unknown): string | null {
+  const own = typeof local === "number" && Number.isInteger(local) && local >= 0 ? local : 1825;
+  if (value === 0 || typeof value !== "number") return null;
+  if (own === 0) return "this core keeps the erasure records forever (its own files): a row may lengthen the retention, never shorten it";
+  return value < own ? `this core keeps the erasure records ${own} days (its own files): a row may lengthen the retention, never shorten it` : null;
+}
+
+function dataPolicyKeys(): Record<string, MockKeyDef> {
+  const keys: Record<string, MockKeyDef> = {
+    "versioning.forceKeepHistory": { ...GUARDED, appliesAt: "restart", local: false, localIsDefault: true, check: bool },
+    "versioning.deletionMode": { ...GUARDED, appliesAt: "restart", local: "keep-nothing", localIsDefault: true, check: oneOf(["keep-nothing", "keep-authors", "keep-everything"]) },
+    "user-account.delete": {
+      ...GUARDED,
+      local: ["adminToken"],
+      localIsDefault: true,
+      check: (v) => (Array.isArray(v) && v.length <= 2 && new Set(v).size === v.length && v.every((x) => x === "adminToken" || x === "personalToken") ? null : "must be a list of adminToken, personalToken"),
+    },
+    // A value of this core's files (not the release's default): the take-over copies it.
+    "uploads.maxSizeMb": { ...DATA, appliesAt: "restart", local: 100, check: intIn(1, 1024) },
+    "uploads.maxFiles": { ...DATA, appliesAt: "restart", local: 10, localIsDefault: true, check: intIn(1, 100) },
+    "webhooks.minIntervalMs": { ...DATA, local: 5000, localIsDefault: true, check: intIn(1000, DAY_MS) },
+    "webhooks.maxRetries": { ...DATA, local: 5, localIsDefault: true, check: intIn(0, 100) },
+    "webhooks.maxPerAccess": { ...DATA, local: 10, localIsDefault: true, check: intIn(0, 10000) },
+    "webhooks.maxPerUser": { ...DATA, local: 100, localIsDefault: true, check: intIn(0, 100000) },
+    "webhooks.maxScopes": { ...DATA, local: 20, localIsDefault: true, check: intIn(0, 1000) },
+    "webhooks.requestTimeoutMs": { ...DATA, local: 10000, localIsDefault: true, check: intIn(1000, 120000) },
+    "accessTracking.isActive": { ...DATA, appliesAt: "restart", stepUp: true, local: true, localIsDefault: true, check: bool },
+    "updates.ignoreProtectedFields": { ...DATA, local: false, localIsDefault: true, check: bool },
+    "auth.usernameChangeLimit": { ...GUARDED, local: 2, localIsDefault: true, check: intIn(0, 100) },
+    "managedStorage.onUserDelete": { ...GUARDED, capability: "managedStorage", local: "keep", localIsDefault: true, check: oneOf(["keep", "erase"]) },
+    "managedStorage.retentionDays": { ...GUARDED, capability: "managedStorage", local: null, check: intIn(1, MAX_DAYS) },
+    "accountErasure.ledger.retentionDays": { ...GUARDED, local: 1825, localIsDefault: true, check: intIn(0, MAX_DAYS), localCheck: ledgerRetention },
+    "account.maxEmails": { ...DATA, local: 5, localIsDefault: true, check: intIn(1, 20) },
+    "account.emailVerification.tokenMaxAgeMs": { ...DATA, local: DAY_MS, localIsDefault: true, check: intIn(60000, 30 * DAY_MS) },
+    "account.emailVerification.resendCooldownMs": { ...ABUSE, local: 300000, localIsDefault: true, check: intIn(ABUSE_MIN.cooldownMs, DAY_MS) },
+    "account.emailVerification.codeMaxAttempts": { ...DATA, local: 5, localIsDefault: true, check: intIn(1, 20) },
+    "account.emailVerification.codeFailuresPerDay": { ...DATA, local: 10, localIsDefault: true, check: intIn(1, 100) },
+    "account.emailVerification.requireAtRegistration": {
+      ...DATA,
+      stepUp: true,
+      local: false,
+      localIsDefault: true,
+      check: bool,
+      crossCheck: (v, effective) =>
+        v === true && effective("@mail") === false
+          ? ["account.emailVerification.requireAtRegistration needs a complete mail configuration on this core: services.email is not configured"]
+          : [],
+    },
+    "account.emailVerification.registrationCodeMaxAgeMs": { ...DATA, local: 600000, localIsDefault: true, check: intIn(60000, DAY_MS) },
+    "account.emailVerification.registrationCodeMaxAttempts": { ...DATA, local: 5, localIsDefault: true, check: intIn(1, 20) },
+    "account.emailVerification.registrationCodeResendCooldownMs": { ...ABUSE, local: 60000, localIsDefault: true, check: intIn(ABUSE_MIN.cooldownMs, DAY_MS) },
+    "account.emailVerification.registrationCodeDailyLimit": { ...DATA, local: 10, localIsDefault: true, check: intIn(1, 1000) },
+    "account.emailVerification.registrationCodeFailuresPerDay": { ...DATA, local: 20, localIsDefault: true, check: intIn(1, 1000) },
+    "account.emailVerification.registrationProofMaxAgeMs": { ...DATA, local: 1800000, localIsDefault: true, check: intIn(60000, DAY_MS) },
+    "account.emailVerification.registrationCodesPerIpPerHour": { ...ABUSE, local: 10, localIsDefault: true, check: intIn(ABUSE_MIN.count, 10000) },
+    "account.emailVerification.addressesPerAccountPerDay": { ...ABUSE, local: 10, localIsDefault: true, check: intIn(ABUSE_MIN.count, 1000) },
+    "account.storageUsed.intervalHours": { ...DATA, appliesAt: "restart", local: 24, localIsDefault: true, check: intIn(0, 8760) },
+  };
+  const auto: Array<[string, unknown, (v: unknown) => string | null, "live" | "restart"]> = [
+    ["enabled", true, bool, "live"],
+    ["dryRun", false, bool, "live"],
+    ["inactivity.defaultDays", null, intIn(1, MAX_DAYS), "live"],
+    ["inactivity.minDays", 90, intIn(1, MAX_DAYS), "live"],
+    ["inactivity.maxDays", 3650, intIn(1, MAX_DAYS), "live"],
+    ["inactivity.countAppUse", false, bool, "live"],
+    ["userOverride", true, bool, "live"],
+    ["allowUserOptOut", true, bool, "live"],
+    ["date.minLeadDays", 14, intIn(1, MAX_DAYS), "live"],
+    [
+      "reminders.leadDays",
+      [60, 30, 7, 1],
+      (v) => (Array.isArray(v) && v.length >= 1 && v.length <= 20 ? (v.map(intIn(1, MAX_DAYS)).find((p) => p != null) ?? null) : "must be a list of 1 to 20 whole numbers"),
+      "live",
+    ],
+    ["reminders.minNoticeDays", 7, intIn(1, MAX_DAYS), "live"],
+    ["sweepIntervalMs", 21600000, intIn(60000, 7 * DAY_MS), "restart"],
+    ["maxDeletionsPerPass", 20, intIn(0, 100000), "live"],
+    ["transfer.claimWindowDays", 90, intIn(1, MAX_DAYS), "live"],
+  ];
+  for (const [leaf, local, check, appliesAt] of auto) {
+    const key = `account.autoDeletion.${leaf}`;
+    keys[key] = { ...GUARDED, appliesAt, local, localIsDefault: local != null, check, crossCheck: addedProblems(key, autoDeletionProblems) };
+  }
+  keys["accessTracking.isActive"].crossCheck = addedProblems("accessTracking.isActive", autoDeletionProblems);
+  return keys;
+}
 
 export function seedConfig(): ConfigMockState {
   const keys: Record<string, MockKeyDef> = {
@@ -211,6 +363,7 @@ export function seedConfig(): ConfigMockState {
     },
     "portal.cors.allowedOrigins": { ...SIGN_IN, local: [], localIsDefault: true, check: listOf(ORIGIN_RE, "origins", 50) },
     "portal.customCapabilities": { local: [], localIsDefault: true, appliesAt: "live", capability: "config", check: listOf(/^x-[a-z0-9-]{1,40}$/, "x-<name> capabilities", 50) },
+    ...dataPolicyKeys(),
   };
   return {
     rev: 3,
@@ -229,6 +382,7 @@ export function seedConfig(): ConfigMockState {
     localByCore: {},
     notAppliedByCore: {},
     portalOrigin: null,
+    mailConfigured: true,
     history: [
       {
         rev: 3,
@@ -287,6 +441,7 @@ function stateOf(call: MockCall): ConfigMockState {
   s.localByCore ??= {};
   s.notAppliedByCore ??= {};
   s.portalOrigin ??= null;
+  s.mailConfigured ??= true;
   return s as ConfigMockState;
 }
 
@@ -297,8 +452,10 @@ function localOf(s: ConfigMockState, key: string, def: MockKeyDef, coreId: strin
 }
 
 /** Why a store value of the key does not apply on the core, or null. */
-function notAppliedOn(s: ConfigMockState, key: string, def: MockKeyDef, coreId: string): string | null {
-  return def.notApplied ?? s.notAppliedByCore[coreId]?.[key] ?? null;
+function notAppliedOn(s: ConfigMockState, key: string, def: MockKeyDef, coreId: string, rows: Record<string, MockRow> = s.rows): string | null {
+  const row = rows[key];
+  const local = row != null && def.localCheck != null ? def.localCheck(localOf(s, key, def, coreId), row.value) : null;
+  return def.notApplied ?? s.notAppliedByCore[coreId]?.[key] ?? local ?? null;
 }
 
 /** What a core reads of a key, with the given store rows. */
@@ -306,7 +463,7 @@ function effectiveOn(s: ConfigMockState, key: string, coreId: string, rows: Reco
   const def = s.keys[key];
   if (def == null) return undefined;
   const row = rows[key];
-  return row != null && notAppliedOn(s, key, def, coreId) == null && def.pinnedLocal !== true ? row.value : localOf(s, key, def, coreId);
+  return row != null && notAppliedOn(s, key, def, coreId, rows) == null && def.pinnedLocal !== true ? row.value : localOf(s, key, def, coreId);
 }
 
 const coreIdOf = (call: MockCall) => call.core?.id ?? "core-a";
@@ -551,7 +708,8 @@ export default defineMock({
         if (problem != null) {
           throw new ApiError(400, "invalid-parameters-format", `The value of "${key}" does not match its schema.`, { key, errors: [{ message: problem }] });
         }
-        const problems = def.crossCheck?.(body.value, (k) => effectiveOn(s, k, coreIdOf(call))) ?? [];
+        // `@mail`: whether the called core's mail is configured (not a key).
+        const problems = def.crossCheck?.(body.value, (k) => (k === "@mail" ? s.mailConfigured : effectiveOn(s, k, coreIdOf(call)))) ?? [];
         if (problems.length > 0) {
           throw new ApiError(400, "platform-config-cross-check", `The value of "${key}" would make this core's configuration invalid: ${problems.join("; ")}`, { key, problems });
         }

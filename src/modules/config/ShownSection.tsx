@@ -16,8 +16,28 @@ type Row = { key: string; entry: KeyEntry };
 
 const ACCOUNT_POLICY = [/^auth\.password/, /^auth\.sessionMaxAge$/, /^services\.mfa\.(active|mode)$/, /^admin\.session\.requireMfa$/];
 const REGISTRATION = [/^hostings\./, /^setup\.registrationWhilePending$/];
+/**
+ * Data policy the platform store never holds, by design: the record of the
+ * administrators' own acts and the proof of erasures (an administration
+ * session could weaken them on every core), and what the core reads before
+ * the platform store answers.
+ */
+const DATA_FILES = [
+  /^audit\.(active|onUserDelete)$/,
+  /^audit\.platformTrail\.(retentionDays|pruneOnlyExported)$/,
+  /^accountErasure\.ledger\.enabled$/,
+  /^integrity\.(isActive\.|algorithm$)/,
+  /^storages\.contentIndexes/,
+  // Where the core may call (an allow-list of private webhook receivers).
+  /^webhooks\.allowedPrivateHosts/,
+];
+const PATTERNS: Record<"registration" | "account-policy" | "data-files", RegExp[]> = {
+  registration: REGISTRATION,
+  "account-policy": ACCOUNT_POLICY,
+  "data-files": DATA_FILES,
+};
 
-export default function ShownSection(props: { section: "registration" | "account-policy" }) {
+export default function ShownSection(props: { section: "registration" | "account-policy" | "data-files" }) {
   const { t } = useTranslation("config");
   const { api, core, context } = usePortal();
   const coreId = core?.id;
@@ -44,7 +64,7 @@ export default function ShownSection(props: { section: "registration" | "account
   }, [api, coreId, allowed, t]);
   const current = result?.core === coreId ? result : null;
 
-  const patterns = props.section === "account-policy" ? ACCOUNT_POLICY : REGISTRATION;
+  const patterns = PATTERNS[props.section];
   const keys = current?.keys ?? {};
   const rows: Row[] = Object.keys(keys)
     .filter((k) => patterns.some((p) => p.test(k)))
@@ -120,6 +140,11 @@ export default function ShownSection(props: { section: "registration" | "account
             </>
           )}
           <Table columns={columns} rows={rows} rowKey={(r) => r.key} empty={t("shown.empty")} />
+          {props.section === "data-files" && (
+            <p className="mt-2 text-sm text-muted" data-testid="data-files-note">
+              {t("shown.dataFiles")}
+            </p>
+          )}
           {props.section === "account-policy" && (
             <p className="mt-2 text-sm text-muted">
               {t("shown.policyFiles")}{" "}
