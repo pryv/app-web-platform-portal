@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 - 2026-12-08
 
-The data policy keys of the platform store, for the next core release, which adds them. Every new field is
-optional and the contract stays 1: against an earlier core the new keys are simply not listed.
+The data policy keys of the platform store, for the core release that adds them (2.0.0-rc.101). Key descriptions
+from open-pryv.io `a991643b`. Every new field is optional and the contract stays 1: against an earlier core the new
+keys are simply not listed.
 
 ### Added
 
@@ -37,7 +38,7 @@ optional and the contract stays 1: against an earlier core the new keys are simp
 
 ### Changed
 
-- Key descriptions and server snapshot taken from the open-pryv.io branch that adds the keys.
+- Key descriptions and server snapshot taken from open-pryv.io 2.0.0-rc.101.
 
 ## 0.7.0 - 2026-12-04
 

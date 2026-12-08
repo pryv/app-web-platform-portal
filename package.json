@@ -1,7 +1,7 @@
 {
   "name": "app-web-platform-portal",
   "description": "Pryv platform portal: setup, administration and app-developer spaces in one modular web app. Every surface is a module an implementer can add, replace or hide.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "license": "BSD-3-Clause",
   "author": "Pryv <info@pryv.com> (https://pryv.com)",
