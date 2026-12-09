@@ -25,6 +25,7 @@ import {
   PORTAL_CORS_KEY,
   PORTAL_ORIGIN_KEYS,
   SHOWN_SECTIONS,
+  WARN_WHEN,
   boundText,
   editorFor,
   fromDraft,
@@ -698,6 +699,11 @@ function WriteSummary(props: { entry: ConfigEntry; after: unknown; notes?: React
       <dd className="mb-1">{t("confirm.everyCore")}</dd>
       <dd className="mb-1">{t(appliesKey(e))}</dd>
       {e.stepUp === true && <dd>{t("state.stepUp")}</dd>}
+      {Object.prototype.hasOwnProperty.call(WARN_WHEN, e.key) && props.after !== undefined && JSON.stringify(props.after) === JSON.stringify(WARN_WHEN[e.key]) && (
+        <dd className="mt-1 text-danger" data-testid="write-warning">
+          {t(`warn.${e.key}`)}
+        </dd>
+      )}
       {props.notes != null && props.notes.length > 0 && (
         <dd className="mt-1 text-danger" data-testid="other-cores">
           <p>{t("cores.notesTitle")}</p>
@@ -714,6 +720,7 @@ function WriteSummary(props: { entry: ConfigEntry; after: unknown; notes?: React
 
 /** The message of a value the form refuses, with the bounds it names. */
 function draftErrorText(editor: Editor, e: DraftError, t: Translate): string {
+  if (e.line != null) return t(e.error, { line: e.line });
   if (e.bounds == null) return t(e.error);
   const bound = (n: number) => (e.error === "invalid.listSize" ? String(n) : boundText(editor, n, t));
   return t(e.error, { min: bound(e.bounds.min), max: bound(e.bounds.max) });
@@ -777,6 +784,26 @@ function ValueField(props: {
       </fieldset>
     );
   }
+  if (editor.kind === "terms") {
+    const [url = "", version = ""] = Array.isArray(draft) ? draft : [draft, ""];
+    return (
+      <fieldset className="mb-3">
+        <legend className="font-medium">{props.label}</legend>
+        <FormField label={t("terms.url")}>
+          <TextInput type="text" inputMode="url" value={url} onChange={(ev) => onChange([ev.target.value, version])} />
+        </FormField>
+        <FormField label={t("terms.version")}>
+          <TextInput type="text" value={version} onChange={(ev) => onChange([url, ev.target.value])} />
+        </FormField>
+        <span className="mt-1 block text-sm text-muted">{hint}</span>
+        {props.error != null && (
+          <span role="alert" className="mt-1 block text-sm text-danger">
+            {props.error}
+          </span>
+        )}
+      </fieldset>
+    );
+  }
   if (editor.kind === "list" && editor.options != null) {
     const selected = Array.isArray(draft) ? draft : [];
     return (
@@ -813,7 +840,7 @@ function ValueField(props: {
         ))}
       </Select>
     );
-  } else if (editor.kind === "list" || editor.kind === "numberList" || editor.kind === "json") {
+  } else if (editor.kind === "list" || editor.kind === "numberList" || editor.kind === "peers" || editor.kind === "json") {
     control = (
       <TextArea
         rows={editor.kind === "json" ? 6 : 4}
@@ -827,7 +854,7 @@ function ValueField(props: {
       <TextInput
         // The core checks the value against the key's schema and says why it refuses one.
         type="text"
-        inputMode={editor.kind === "url" ? "url" : editor.kind === "number" ? "numeric" : "text"}
+        inputMode={editor.kind === "url" ? "url" : editor.kind === "number" ? "numeric" : editor.kind === "text" && editor.format === "email" ? "email" : "text"}
         value={String(draft)}
         onChange={(ev) => onChange(ev.target.value)}
       />

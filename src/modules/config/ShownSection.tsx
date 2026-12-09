@@ -15,7 +15,8 @@ import { useKeyDocs } from "../config-effective/keyDocs";
 type Row = { key: string; entry: KeyEntry };
 
 const ACCOUNT_POLICY = [/^auth\.password/, /^auth\.sessionMaxAge$/, /^services\.mfa\.(active|mode)$/, /^admin\.session\.requireMfa$/];
-const REGISTRATION = [/^hostings\./, /^setup\.registrationWhilePending$/];
+// Registration while the setup is pending is a store key since the services keys (section "setup").
+const REGISTRATION = [/^hostings\./];
 /**
  * Data policy the platform store never holds, by design: the record of the
  * administrators' own acts and the proof of erasures (an administration
@@ -31,13 +32,30 @@ const DATA_FILES = [
   // Where the core may call (an allow-list of private webhook receivers).
   /^webhooks\.allowedPrivateHosts/,
 ];
-const PATTERNS: Record<"registration" | "account-policy" | "data-files", RegExp[]> = {
+/**
+ * The services settings each core keeps in its files: the mail transport and
+ * its credentials, the certificates' local parts and secret, the OAuth
+ * settings read before the platform store answers or by other processes, the
+ * messaging's private network and retry loop, the delegation guards.
+ */
+const SERVICES_FILES = [
+  /^services\.email\.(method|url|key|smtp\.|mergeLanguage$|defaultLang$|templatesRootDir$)/,
+  /^letsEncrypt\.(atRestKey|certRenewer|tlsDir|onRotateScript|directoryUrl)$/,
+  /^oauth\.(issuer|perUserIssuer|refreshTokenAbsoluteTTL|clientRevokeCheckSeconds|extensionHookTimeoutMs|grantTypesSupported|audienceBoundSessions)$/,
+  /^oauth\.dpop\./,
+  /^oauth\.clientMetadataDocuments\.client\.(scope|allowedAudiences)$/,
+  /^cmc\.(allowedPrivateHosts|retryLoop\.|memberAccess\.(maxInFlightPerMembership|sweepIntervalMs)$)/,
+  /^delegation\.active$/,
+];
+type Shown = "registration" | "account-policy" | "data-files" | "services-files";
+const PATTERNS: Record<Shown, RegExp[]> = {
   registration: REGISTRATION,
   "account-policy": ACCOUNT_POLICY,
   "data-files": DATA_FILES,
+  "services-files": SERVICES_FILES,
 };
 
-export default function ShownSection(props: { section: "registration" | "account-policy" | "data-files" }) {
+export default function ShownSection(props: { section: Shown }) {
   const { t } = useTranslation("config");
   const { api, core, context } = usePortal();
   const coreId = core?.id;
@@ -143,6 +161,11 @@ export default function ShownSection(props: { section: "registration" | "account
           {props.section === "data-files" && (
             <p className="mt-2 text-sm text-muted" data-testid="data-files-note">
               {t("shown.dataFiles")}
+            </p>
+          )}
+          {props.section === "services-files" && (
+            <p className="mt-2 text-sm text-muted" data-testid="services-files-note">
+              {t("shown.servicesFiles")}
             </p>
           )}
           {props.section === "account-policy" && (

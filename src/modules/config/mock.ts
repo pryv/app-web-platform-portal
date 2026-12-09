@@ -1,6 +1,6 @@
 import { ApiError } from "../../contract";
 import { defineMock, type MockCall } from "../../contract/mock";
-import { ABUSE_MIN } from "./keys";
+import { ABUSE_MIN, MAIL_KINDS, MAIL_TEMPLATE_KEYS } from "./keys";
 
 /**
  * Mock routes of the platform configuration (`npm run dev:mock`, tests), with
@@ -49,6 +49,20 @@ import { ABUSE_MIN } from "./keys";
  * `platform-config-lengthen-only` `{ key, current }`, the dry run too).
  * Access tracking and username changes are owner-only. The private webhook
  * receivers stay in the files (not a key of the store).
+ *
+ * From the core release after 2.0.0-rc.102: the services keys (the mail
+ * switches, breaker, templates, link hosts and sender; Let's Encrypt; the
+ * OAuth token lifetimes, developer terms, limits and audiences, the client
+ * metadata documents; cross-account messaging; delegation; shared secrets;
+ * the setup), with their flags and part of their cross-checks (a mail
+ * switched on needs its page, a link host wildcard on a public suffix, the
+ * member access lifetimes, shared secrets off while `sso.enabled` is in the
+ * called core's files, metadata clients accepted without the client
+ * template's scope in the files) and the files floor of
+ * `letsEncrypt.enabled` (a row false does not apply on a core whose files say
+ * true; true does not apply on a core whose files give an unset
+ * `letsEncrypt.atRestKey`). A key the store cannot hold is read from the
+ * called core's files in `localByCore`.
  */
 
 export interface MockKeyDef {
@@ -69,8 +83,12 @@ export interface MockKeyDef {
   crossCheck?: (value: unknown, effective: (key: string) => unknown) => string[];
   /** The local value is the release's default (a take-over skips it). */
   localIsDefault?: boolean;
-  /** Why a store value cannot apply on a core with this local value (the core's `localCheck`), or null. */
-  localCheck?: (local: unknown, value: unknown) => string | null;
+  /**
+   * Why a store value cannot apply on a core with this local value (the
+   * core's `localCheck`), or null; `files` reads another key of that core's
+   * files (`localByCore`, undefined when not given).
+   */
+  localCheck?: (local: unknown, value: unknown, files: (key: string) => unknown) => string | null;
   /** Why replacing the row holding `current` by `next` (undefined: removing it) is refused (the core's `lengthenOnly`), or null. */
   lengthenOnly?: (current: unknown, next: unknown) => string | null;
 }
@@ -339,6 +357,216 @@ function dataPolicyKeys(): Record<string, MockKeyDef> {
   return keys;
 }
 
+// --- services keys (mail, certificates, OAuth, messaging, delegation, shared secrets, setup) --- //
+
+/** As ajv words a string its pattern refuses. */
+const matching = (re: RegExp, max: number) => (v: unknown) =>
+  typeof v !== "string" ? "must be string" : v.length > max ? `must NOT have more than ${max} characters` : re.test(v) ? null : `must match pattern "${re.source}"`;
+const TEMPLATE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const EMAIL_RE = /^[^\s<>"@]+@[^\s<>"@]+$/;
+const hasControl = (s: string) => [...s].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f);
+/** A list of distinct strings each `item` accepts, at most `max`. */
+const listWith = (item: (x: unknown) => string | null, max: number) => (v: unknown) => {
+  if (!Array.isArray(v)) return "must be array";
+  if (v.length > max) return `must NOT have more than ${max} items`;
+  if (new Set(v.map((x) => JSON.stringify(x))).size !== v.length) return "must NOT have duplicate items";
+  return v.map(item).find((p) => p != null) ?? null;
+};
+const hostName = (v: unknown) => (typeof v === "string" && v.length > 0 && v.length <= 260 && !/[\s/@]/.test(v) && !hasControl(v) ? null : "must be a host name");
+const linkHost = (v: unknown) => (typeof v === "string" && v.length <= 255 && !/[\s/@:]/.test(v) && !hasControl(v) ? null : "must be a host name");
+const metadataHost = matching(/^(\*\.)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$/, 260);
+const shortName = matching(/^[A-Za-z0-9._-]+$/, 100);
+const peer = (v: unknown) => {
+  const p = (v ?? {}) as Record<string, unknown>;
+  if (typeof v !== "object" || v == null || Array.isArray(v)) return "must be object";
+  if (Object.keys(p).some((k) => k !== "host" && k !== "api")) return "must NOT have additional properties";
+  return hostName(p.host) ?? (typeof p.api === "string" && /^https?:\/\/[^\s"'<>\\@/]+(\/[^\s"'<>\\]*)?$/.test(p.api) ? null : "api must be an http(s) URL");
+};
+
+/**
+ * As the core's `linkHostEntryProblem` (part): a wildcard on a domain others
+ * get names under is refused.
+ */
+function linkHostsProblems(get: (k: string) => unknown): string[] {
+  const value = get("services.email.templateLinkHosts");
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const name = String(entry).toLowerCase();
+    if (!name.startsWith("*.")) return [];
+    const host = name.slice(2);
+    return !host.includes(".") || /^(co|com|org|net|ac|gov|edu)\.[a-z]{2}$/.test(host) || host === "github.io"
+      ? [`services.email.templateLinkHosts: ${JSON.stringify(entry)} is a wildcard on a domain where others get names (list your own domain, or each host)`]
+      : [];
+  });
+}
+
+/** As the core's mail switch check (part): a mail switched on needs the page it links to on this core. */
+function mailSwitchProblems(get: (k: string) => unknown): string[] {
+  const on = (kind: string) => get("services.email.enabled") !== false && get(`services.email.send${kind}`) !== false;
+  const missing = (k: string) => {
+    const v = get(k);
+    return typeof v !== "string" || v === "" || v.includes("REPLACE");
+  };
+  const out: string[] = [];
+  if (on("ResetPassword") && missing("auth.passwordResetPageURL")) out.push("the password-reset mail needs auth.passwordResetPageURL, which this core does not have");
+  if (on("VerifyEmail") && missing("auth.emailVerificationPageURL")) out.push("the email-verification mail needs auth.emailVerificationPageURL, which this core does not have");
+  return out;
+}
+
+/** As the core: the shortest member access lifetime may not exceed the longest. */
+function memberAccessTtlProblems(get: (k: string) => unknown): string[] {
+  const [min, max] = [get("cmc.memberAccess.minTtl"), get("cmc.memberAccess.maxTtl")];
+  return typeof min === "number" && typeof max === "number" && min > max
+    ? [`cmc.memberAccess.minTtl (${min}) exceeds cmc.memberAccess.maxTtl (${max}): the longest lifetime of a member access would be raised to it`]
+    : [];
+}
+
+/** As the core's client metadata check (part): accepting such clients needs the client template's scope in this core's files. */
+function metadataProblems(get: (k: string) => unknown): string[] {
+  const mode = get("oauth.clientMetadataDocuments.mode");
+  const scope = get("oauth.clientMetadataDocuments.client.scope");
+  return mode != null && mode !== "off" && (typeof scope !== "string" || scope === "")
+    ? ["oauth.clientMetadataDocuments.client.scope is required: the maximum scope set, in the grammar of the installed OAuth extension"]
+    : [];
+}
+
+/**
+ * As the core's `localCheck` of `letsEncrypt.enabled`: the files are a floor
+ * (false does not apply where the files say true), and true needs this core's
+ * at-rest key (a core whose files give none in `localByCore` has one).
+ */
+function letsEncryptEnabled(local: unknown, value: unknown, files: (key: string) => unknown): string | null {
+  if (value === false) {
+    return local === true
+      ? "letsEncrypt.enabled is true in the files of this core: a row may turn certificates on, not off, where the files turn them on (this core keeps renewing them)"
+      : null;
+  }
+  const key = files("letsEncrypt.atRestKey");
+  return value === true && key !== undefined && (typeof key !== "string" || key === "" || key === "REPLACE ME")
+    ? "letsEncrypt.atRestKey (base64 of 32 bytes) is not set in the files of this core: certificates cannot be stored here"
+    : null;
+}
+
+function servicesKeys(): Record<string, MockKeyDef> {
+  const MAIL = { appliesAt: "live", capability: "config", localIsDefault: true } as const;
+  const OAUTH = { appliesAt: "live", capability: "oauthClients", stepUp: true, localIsDefault: true } as const;
+  const OAUTH_OWNER = { ...OAUTH, ownerOnly: true } as const;
+  const keys: Record<string, MockKeyDef> = {
+    "services.email.maxPerHour": { ...MAIL, stepUp: true, local: 500, check: intIn(1, 100000) },
+    "services.email.templateLinkHosts": { ...MAIL, ...GUARDED, local: [], localIsDefault: true, check: listWith(linkHost, 100), crossCheck: addedProblems("services.email.templateLinkHosts", linkHostsProblems) },
+    "services.email.from.name": { ...MAIL, ...GUARDED, appliesAt: "restart", local: "", check: (v) => (typeof v === "string" && v.length <= 200 && !/[<>"]/.test(v) && !hasControl(v) ? null : 'must match pattern "^[^<>"]*$"') },
+    "services.email.from.address": { ...MAIL, ...GUARDED, appliesAt: "restart", local: "", check: matching(EMAIL_RE, 254) },
+    "letsEncrypt.enabled": { ...DATA, ...GUARDED, local: false, localIsDefault: true, check: bool, localCheck: letsEncryptEnabled },
+    "letsEncrypt.email": { ...DATA, stepUp: true, local: null, check: matching(EMAIL_RE, 254) },
+    "letsEncrypt.renewBeforeDays": { ...DATA, stepUp: true, local: 30, localIsDefault: true, check: intIn(7, 60) },
+    "letsEncrypt.staging": { ...DATA, ...GUARDED, local: false, localIsDefault: true, check: bool },
+    "oauth.accessTokenTTL": { ...OAUTH_OWNER, local: 3600, check: intIn(60, 86400) },
+    "oauth.refreshTokenTTL": { ...OAUTH_OWNER, local: 2592000, check: intIn(3600, 365 * 86400) },
+    "oauth.refreshReuseGraceSeconds": { ...OAUTH, local: 10, check: intIn(0, 60) },
+    "oauth.refreshRetireGraceSeconds": { ...OAUTH, local: 60, check: intIn(0, 3600) },
+    "oauth.idTokenTTL": { ...OAUTH, local: 300, check: intIn(60, 3600) },
+    "oauth.developerTerms": {
+      ...OAUTH,
+      local: { url: null, version: null },
+      localIsDefault: true,
+      check: (v) => {
+        const o = (v ?? {}) as Record<string, unknown>;
+        if (typeof v !== "object" || v == null || Array.isArray(v)) return "must be object";
+        if (Object.keys(o).some((k) => k !== "url" && k !== "version")) return "must NOT have additional properties";
+        if (typeof o.url !== "string" || !/^https:\/\/[^\s"'<>\\@/]+(\/[^\s"'<>\\]*)?$/.test(o.url)) return "url must be an https URL";
+        return typeof o.version === "string" && o.version.length > 0 && o.version.length <= 100 && !/\s/.test(o.version) ? null : "version must be a version string";
+      },
+    },
+    "oauth.clientRegistration.limits.appsPerAccount": { ...OAUTH, local: 20, check: intIn(1, 1000) },
+    "oauth.clientRegistration.limits.creationsPerDay": { ...OAUTH, local: 5, check: intIn(1, 1000) },
+    "oauth.clientRegistration.audiences": { ...OAUTH_OWNER, local: [], check: listWith(httpsUrl, 100) },
+    "cmc.trustedPeers": { ...DATA, ...GUARDED, local: [], localIsDefault: true, check: listWith(peer, 100) },
+    "cmc.allowedPeerHosts": { ...DATA, ...GUARDED, local: null, check: listWith(hostName, 1000) },
+    "cmc.memberAccess.ratePerMinute": { ...DATA, local: 1000, localIsDefault: true, check: intIn(1, 100000) },
+    "cmc.memberAccess.mintBurst": { ...DATA, local: 5000, localIsDefault: true, check: intIn(1, 100000) },
+    "cmc.memberAccess.askRatePerMinute": { ...DATA, local: 3000, localIsDefault: true, check: intIn(1, 100000) },
+    "cmc.memberAccess.askBurst": { ...DATA, local: 10000, localIsDefault: true, check: intIn(1, 100000) },
+    "cmc.memberAccess.chatRatePerMinute": { ...DATA, local: 60, localIsDefault: true, check: intIn(1, 100000) },
+    "cmc.memberAccess.chatBurst": { ...DATA, local: 120, localIsDefault: true, check: intIn(1, 100000) },
+    "cmc.memberAccess.defaultTtl": { ...DATA, appliesAt: "restart", local: 86400, localIsDefault: true, check: intIn(60, 2592000) },
+    "cmc.memberAccess.minTtl": {
+      ...DATA,
+      appliesAt: "restart",
+      stepUp: true,
+      local: 60,
+      localIsDefault: true,
+      check: intIn(1, 86400),
+      crossCheck: addedProblems("cmc.memberAccess.minTtl", memberAccessTtlProblems),
+    },
+    "cmc.memberAccess.maxTtl": {
+      ...DATA,
+      appliesAt: "restart",
+      stepUp: true,
+      local: 604800,
+      localIsDefault: true,
+      check: intIn(60, 2592000),
+      crossCheck: addedProblems("cmc.memberAccess.maxTtl", memberAccessTtlProblems),
+    },
+    "cmc.memberAccess.allowNameOnly": { ...DATA, appliesAt: "restart", stepUp: true, local: true, localIsDefault: true, check: bool },
+    "delegation.maxPendingInvitesReceived": { ...DATA, local: 50, localIsDefault: true, check: intIn(1, 500) },
+    "delegation.maxPendingInvitesSent": { ...DATA, local: 20, localIsDefault: true, check: intIn(1, 500) },
+    "delegation.accountCreation.followRegistrationPolicy": { ...DATA, ...GUARDED, local: true, localIsDefault: true, check: bool },
+    "delegation.accountCreation.maxPerDay": { ...DATA, stepUp: true, local: 20, localIsDefault: true, check: intIn(1, 1000) },
+    "sharedSecrets.enabled": {
+      ...DATA,
+      ...GUARDED,
+      local: true,
+      localIsDefault: true,
+      check: bool,
+      crossCheck: (v, effective) =>
+        v === false && effective("sso.enabled") === true
+          ? ["sharedSecrets.enabled false while sso.enabled is true on this core: the SSO callback hands the session token through a shared secret only"]
+          : [],
+    },
+    "sharedSecrets.maxSizeBytes": { ...DATA, local: 4096, localIsDefault: true, check: intIn(256, 65536) },
+    "sharedSecrets.maxTtl": { ...DATA, stepUp: true, local: 2592000, localIsDefault: true, check: intIn(60, 365 * 86400) },
+    "setup.codeTtlHours": { ...DATA, ...GUARDED, local: 24, localIsDefault: true, check: intIn(1, 720) },
+    "setup.registrationWhilePending": { ...DATA, ...GUARDED, local: "closed", localIsDefault: true, check: oneOf(["closed", "open"]) },
+  };
+  const switchCheck = (key: string) => addedProblems(key, mailSwitchProblems);
+  keys["services.email.enabled"] = { ...MAIL, stepUp: true, local: true, check: bool, crossCheck: switchCheck("services.email.enabled") };
+  for (const kind of MAIL_KINDS) {
+    const key = `services.email.send${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
+    keys[key] = { ...MAIL, stepUp: true, local: true, check: bool, crossCheck: switchCheck(key) };
+  }
+  for (const key of MAIL_TEMPLATE_KEYS) {
+    const name = key.slice("services.email.".length, -"Template".length).replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+    keys[key] = { ...MAIL, ...GUARDED, local: name === "welcome" ? "welcome-email" : name, check: matching(TEMPLATE_NAME_RE, 100) };
+  }
+  const metadata: Array<[string, unknown, (v: unknown) => string | null]> = [
+    ["mode", "off", oneOf(["off", "allowList", "any"])],
+    ["allowedHosts", [], listWith(metadataHost, 100)],
+    ["deniedHosts", [], listWith(metadataHost, 100)],
+    ["cacheSeconds", 3600, intIn(1, 30 * 86400)],
+    ["staleGraceSeconds", 86400, intIn(0, 30 * 86400)],
+    ["negativeCacheSeconds", 60, intIn(0, 86400)],
+    ["fetchTimeoutMs", 5000, intIn(1, 60000)],
+    ["maxDocumentBytes", 16384, intIn(256, 1024 * 1024)],
+    ["fetchesPerMinute", 60, intIn(1, 100000)],
+    ["newClientsPerMinute", 10, intIn(1, 100000)],
+    ["unconsentedRowSeconds", 3600, intIn(600, 30 * 86400)],
+    ["authMethods", ["none", "private_key_jwt"], listWith(oneOf(["none", "private_key_jwt"]), 2)],
+    ["client.launchTypes", [], listWith(shortName, 20)],
+    ["client.subjectType", "pairwise", oneOf(["pairwise", "public"])],
+    ["client.maxEntries", 200, intIn(1, 1000)],
+    ["client.offlineAccessAllowed", true, bool],
+    ["client.accessTokenTTL", null, intIn(60, 86400)],
+    ["client.refreshTokenTTL", null, intIn(3600, 365 * 86400)],
+    ["client.refreshTokenAbsoluteTTL", null, intIn(3600, 365 * 86400)],
+    ["client.regions", [], listWith(shortName, 100)],
+  ];
+  for (const [leaf, local, check] of metadata) {
+    const key = `oauth.clientMetadataDocuments.${leaf}`;
+    keys[key] = { ...OAUTH_OWNER, local, localIsDefault: local != null, check, crossCheck: addedProblems(key, metadataProblems) };
+  }
+  return keys;
+}
+
 export function seedConfig(): ConfigMockState {
   const keys: Record<string, MockKeyDef> = {
     "service.name": { local: "Pryv Lab", appliesAt: "live", capability: "config", check: (v) => (typeof v === "string" && v.length > 0 && v.length <= 100 ? null : "must be 1 to 100 characters") },
@@ -406,6 +634,7 @@ export function seedConfig(): ConfigMockState {
     "portal.cors.allowedOrigins": { ...SIGN_IN, local: [], localIsDefault: true, check: listOf(ORIGIN_RE, "origins", 50) },
     "portal.customCapabilities": { local: [], localIsDefault: true, appliesAt: "live", capability: "config", check: listOf(/^x-[a-z0-9-]{1,40}$/, "x-<name> capabilities", 50) },
     ...dataPolicyKeys(),
+    ...servicesKeys(),
   };
   return {
     rev: 3,
@@ -496,7 +725,8 @@ function localOf(s: ConfigMockState, key: string, def: MockKeyDef, coreId: strin
 /** Why a store value of the key does not apply on the core, or null. */
 function notAppliedOn(s: ConfigMockState, key: string, def: MockKeyDef, coreId: string, rows: Record<string, MockRow> = s.rows): string | null {
   const row = rows[key];
-  const local = row != null && def.localCheck != null ? def.localCheck(localOf(s, key, def, coreId), row.value) : null;
+  const files = (k: string) => s.localByCore[coreId]?.[k];
+  const local = row != null && def.localCheck != null ? def.localCheck(localOf(s, key, def, coreId), row.value, files) : null;
   return def.notApplied ?? s.notAppliedByCore[coreId]?.[key] ?? local ?? null;
 }
 
@@ -750,8 +980,11 @@ export default defineMock({
         if (problem != null) {
           throw new ApiError(400, "invalid-parameters-format", `The value of "${key}" does not match its schema.`, { key, errors: [{ message: problem }] });
         }
-        // `@mail`: whether the called core's mail is configured (not a key).
-        const problems = def.crossCheck?.(body.value, (k) => (k === "@mail" ? s.mailConfigured : effectiveOn(s, k, coreIdOf(call)))) ?? [];
+        // `@mail`: whether the called core's mail is configured (not a key); a key the store
+        // cannot hold is read from the called core's files (`localByCore`).
+        const read = (k: string) =>
+          k === "@mail" ? s.mailConfigured : s.keys[k] == null ? s.localByCore[coreIdOf(call)]?.[k] : effectiveOn(s, k, coreIdOf(call));
+        const problems = def.crossCheck?.(body.value, read) ?? [];
         if (problems.length > 0) {
           throw new ApiError(400, "platform-config-cross-check", `The value of "${key}" would make this core's configuration invalid: ${problems.join("; ")}`, { key, problems });
         }

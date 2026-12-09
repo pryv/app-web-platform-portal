@@ -63,7 +63,8 @@ function codesIn(section: string): string[] {
 describe("[PBDP] data policy keys", () => {
   it("[PBDP1] every data policy key of the core is in its section; the managed store's keys only where the core offers it", async () => {
     // The keys of the mock are the core's data policy keys (the private webhook receivers stay in the files).
-    const keys = Object.keys(seedConfig().keys).filter((k) => !["identity", "signin", "apps", "portal", "other"].includes(sectionOf(k)));
+    const dataPolicy = ["deletions", "uploads", "webhooks", "accounts", "email-verification", "auto-deletion", "erasure"];
+    const keys = Object.keys(seedConfig().keys).filter((k) => dataPolicy.includes(sectionOf(k)));
     expect(keys).toHaveLength(46);
     expect(keys).not.toContain("webhooks.allowedPrivateHosts");
     expect(STORE_SECTIONS.map((s) => s.id)).toEqual(expect.arrayContaining(["deletions", "uploads", "webhooks", "accounts", "email-verification", "auto-deletion", "erasure"]));

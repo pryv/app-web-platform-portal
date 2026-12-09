@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+The services keys of the platform store, for the core release that adds them (after 2.0.0-rc.102). Key descriptions
+from open-pryv.io `22d4a0fa`. Every new field is optional and the contract stays 1: against an earlier core the new
+keys are simply not listed.
+
+### Added
+
+- Platform configuration: sections "Mail" (the mail switch and one switch per mail, the hourly limit, the sender),
+  "Mail templates and links" (the template of each mail, the hosts a mail carrying a secret may link to),
+  "Certificates (Let's Encrypt)", "OAuth tokens" (token lifetimes and refresh graces), "OAuth client metadata
+  documents", "Cross-account messaging" (pinned peers, platforms exchanges are limited to, member access limits and
+  lifetimes), "Delegation", "Shared secrets" and "Platform setup"; "App registration" adds the developer terms, the
+  app limits and the audiences an app may name.
+- Editors: a mail template name, an email address and a sender name checked in the form as the core's schema does; a
+  lifetime in seconds edited as an amount and a unit ("1 hour (3600 s)"); a size in bytes; host lists that accept a
+  `*.` wildcard; the pinned peers as one `host api-address` per line; the developer terms as an address and a version
+  written together. Values the files leave empty or null are shown in words ("(none)", "(the platform's)", "(no
+  restriction: any platform)"); none is the removal of the store value, never a value of the store.
+- The confirmation warns of what a value does beyond its key: the staging CA (untrusted certificates), certificates
+  turned off, mail or the password reset mail turned off, shared secrets off, registration open during the setup,
+  accounts created by a delegation outside the registration policy, member accesses that name the member only,
+  metadata clients from any host.
+- The core's refusals are shown in the form: a mail switched on while a core lacks the page it links to, a link host
+  wildcard on a public suffix, the longest member access lifetime below the shortest, shared secrets off while a
+  core's files turn single sign-on on, metadata clients accepted without the client template in the files. A store
+  value of `letsEncrypt.enabled` a core does not apply (its files turn certificates on, or hold no at-rest key) is
+  named per core.
+- "Services set in the files": the mail transport and its credentials, the certificates' local parts and at-rest key,
+  the OAuth settings read before the platform store or by other processes, the private network and retry loop of
+  cross-account messaging, whether delegation is on, shown from this core's effective configuration.
+
+### Changed
+
+- "Registration policy" no longer shows `setup.registrationWhilePending`: it is a store key ("Platform setup").
+
 ## 0.8.0 - 2026-12-08
 
 The data policy keys of the platform store, for the core release that adds them (2.0.0-rc.101). Key descriptions
