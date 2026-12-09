@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 - 2026-12-09
 
-The services keys of the platform store, for the core release that adds them (after 2.0.0-rc.102). Key descriptions
-from open-pryv.io `22d4a0fa`. Every new field is optional and the contract stays 1: against an earlier core the new
-keys are simply not listed.
+The services keys of the platform store, for the core release that adds them (2.0.0-rc.103). Key descriptions and
+server snapshot from open-pryv.io `8195b08c`. Every new field is optional and the contract stays 1: against an
+earlier core the new keys are simply not listed.
 
 ### Added
 
