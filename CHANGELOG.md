@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 - 2026-12-10
 
-The sign-in policy keys of the platform store, for the core release that adds them (the release after
-2.0.0-rc.103). Key descriptions and server snapshot from open-pryv.io `5c2a076b`. Every new field is optional and the
-contract stays 1: against an earlier core the new keys are not listed, and its sign-in policy stays shown read-only.
+The sign-in policy keys of the platform store, for the core release that adds them (2.0.0-rc.104). Key descriptions
+and server snapshot from open-pryv.io `5c2a076b`. Every new field is optional and the contract stays 1: against an
+earlier core the new keys are not listed, and its sign-in policy stays shown read-only.
 
 ### Added
 
@@ -36,6 +36,8 @@ contract stays 1: against an earlier core the new keys are not listed, and its s
 - "Configuration files": a line of a sign-in policy key is never listed as one to remove, even from a core of an
   earlier release (a store value laxer than it would apply on that core).
 - The mock answers a store value a core does not apply with `source: local`, as the core does.
+
+## 0.9.0 - 2026-12-09
 
 The services keys of the platform store, for the core release that adds them (2.0.0-rc.103). Key descriptions and
 server snapshot from open-pryv.io `8195b08c`. Every new field is optional and the contract stays 1: against an
