@@ -57,6 +57,8 @@ export interface AdminSessionInfo {
   userId: string;
   homeCore: string;
   mfaAt: number | null;
+  /** Whether the sign-in behind the session passed a second factor (absent from a core that does not say). */
+  secondFactor?: boolean;
   createdAt: number | null;
   expiresAt: number;
   stepUpFresh: boolean;

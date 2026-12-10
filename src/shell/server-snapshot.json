@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "pryv/open-pryv.io",
-    "commit": "8195b08c2770207af5c301b805837448949bed49"
+    "commit": "5c2a076b2c0767e58a9e7429f2cb58a5cc36660b"
   },
   "routes": [
     {

@@ -1,3 +1,5 @@
+import { SIGN_IN_FLOOR_KEYS } from "../config/keys";
+
 /** `configMeta` of `GET /system/admin/config/effective`. */
 export interface ConfigMeta {
   format: string;
@@ -42,18 +44,27 @@ export interface FileLine {
 
 export const FILE_STATUSES = ["removable", "movable", "floor"] as const;
 
-/** The report's lines, by status (the order of `FILE_STATUSES`), each sorted by key; malformed lines left out. */
-export function fileGroups(files: unknown): Record<FileLine["status"], Array<FileLine & { key: string }>> {
-  const out: Record<FileLine["status"], Array<FileLine & { key: string }>> = { removable: [], movable: [], floor: [] };
+/**
+ * The report's lines, by status (the order of `FILE_STATUSES`), each sorted
+ * by key; malformed lines left out. A line of a sign-in policy key is this
+ * core's minimum (a platform store value laxer than it does not apply on the
+ * core): never one to remove, whatever an earlier release reports (`kept`
+ * marks the lines moved to `floor` here).
+ */
+export function fileGroups(files: unknown): Record<FileLine["status"], Array<FileLine & { key: string; kept?: true }>> {
+  const out: Record<FileLine["status"], Array<FileLine & { key: string; kept?: true }>> = { removable: [], movable: [], floor: [] };
   if (files == null || typeof files !== "object") return out;
   for (const [key, raw] of Object.entries(files as Record<string, unknown>)) {
     const line = raw as Partial<FileLine> | null;
     if (line == null || !FILE_STATUSES.includes(line.status as FileLine["status"])) continue;
-    out[line.status as FileLine["status"]].push({
+    const kept = line.status === "removable" && SIGN_IN_FLOOR_KEYS.includes(key);
+    const status = kept ? "floor" : (line.status as FileLine["status"]);
+    out[status].push({
       key,
-      status: line.status as FileLine["status"],
+      status,
       reason: typeof line.reason === "string" ? line.reason : "",
       layers: Array.isArray(line.layers) ? line.layers.filter((l): l is string => typeof l === "string") : [],
+      ...(kept ? { kept: true as const } : {}),
     });
   }
   for (const s of FILE_STATUSES) out[s].sort((a, b) => a.key.localeCompare(b.key));

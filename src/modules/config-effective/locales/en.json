@@ -62,8 +62,9 @@
     "hint": {
       "removable": "The core reads the same value without the line (the default, or the platform store value it applies).",
       "movable": "The platform store can hold the key: set it there (the portal's platform configuration or the command line), then remove the line.",
-      "floor": "Needed before the platform store answers, specific to this core, or kept on purpose."
+      "floor": "Needed before the platform store answers, specific to this core, kept on purpose, or this core's minimum of the sign-in policy (removing it would let a laxer platform value apply here)."
     },
+    "keptMinimum": "Kept by the portal: a sign-in policy line is this core's minimum once the platform store holds the key (removing it would let a laxer platform value apply here).",
     "col": {
       "reason": "Why",
       "layers": "Set in"

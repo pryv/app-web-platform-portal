@@ -14,7 +14,14 @@ import { useKeyDocs } from "../config-effective/keyDocs";
 
 type Row = { key: string; entry: KeyEntry };
 
-const ACCOUNT_POLICY = [/^auth\.password/, /^auth\.sessionMaxAge$/, /^services\.mfa\.(active|mode)$/, /^admin\.session\.requireMfa$/];
+/**
+ * The account policy a core reads from its files. A core that lists the
+ * sign-in policy keys in the platform store (they are edited in the sections
+ * above) leaves them out here: what stays is the legacy SMS-only selector,
+ * the authenticator and SMS settings, the pending second-factor sessions and
+ * the password check queue. A core of an earlier release shows it all here.
+ */
+const ACCOUNT_POLICY = [/^auth\.password/, /^auth\.sessionMaxAge$/, /^auth\.trustedApps$/, /^services\.mfa\./, /^admin\.session\./];
 // Registration while the setup is pending is a store key since the services keys (section "setup").
 const REGISTRATION = [/^hostings\./];
 /**
@@ -47,15 +54,16 @@ const SERVICES_FILES = [
   /^cmc\.(allowedPrivateHosts|retryLoop\.|memberAccess\.(maxInFlightPerMembership|sweepIntervalMs)$)/,
   /^delegation\.active$/,
 ];
-type Shown = "registration" | "account-policy" | "data-files" | "services-files";
+type Shown = "registration" | "account-policy-files" | "data-files" | "services-files";
 const PATTERNS: Record<Shown, RegExp[]> = {
   registration: REGISTRATION,
-  "account-policy": ACCOUNT_POLICY,
+  "account-policy-files": ACCOUNT_POLICY,
   "data-files": DATA_FILES,
   "services-files": SERVICES_FILES,
 };
 
-export default function ShownSection(props: { section: Shown }) {
+/** `exclude`: the keys this core holds in the platform store (edited in their own section, not shown here). */
+export default function ShownSection(props: { section: Shown; exclude?: readonly string[] }) {
   const { t } = useTranslation("config");
   const { api, core, context } = usePortal();
   const coreId = core?.id;
@@ -85,7 +93,7 @@ export default function ShownSection(props: { section: Shown }) {
   const patterns = PATTERNS[props.section];
   const keys = current?.keys ?? {};
   const rows: Row[] = Object.keys(keys)
-    .filter((k) => patterns.some((p) => p.test(k)))
+    .filter((k) => patterns.some((p) => p.test(k)) && !(props.exclude ?? []).includes(k))
     .sort()
     .map((key) => ({ key, entry: keys[key] }));
   const mode = registrationMode(keys.invitationTokens);
@@ -168,7 +176,7 @@ export default function ShownSection(props: { section: Shown }) {
               {t("shown.servicesFiles")}
             </p>
           )}
-          {props.section === "account-policy" && (
+          {props.section === "account-policy-files" && (
             <p className="mt-2 text-sm text-muted">
               {t("shown.policyFiles")}{" "}
               <Link to="/cli-only" className="text-primary underline">

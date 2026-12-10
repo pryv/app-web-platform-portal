@@ -6,8 +6,9 @@ import ConfigPage from "./ConfigPage";
  * Admin space: the platform configuration held in the platform store, edited
  * key by key from the core's list route (source, lock, pin, step-up, when a
  * change applies, cores still on an older revision), with the registration
- * and account policy of this core's files shown read-only. Sections:
- * `config?section=<identity | signin | registration | account-policy | apps | portal | other>`.
+ * policy and what stays in this core's files shown read-only. Sections:
+ * `config?section=<id>` (`keys.ts` `ALL_SECTIONS`), or a group of them:
+ * `account-policy` (the sign-in policy sections and what stays in the files).
  */
 const config = defineModule({
   id: "config",

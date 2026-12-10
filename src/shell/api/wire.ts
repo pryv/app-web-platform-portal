@@ -178,6 +178,7 @@ export function parseSessionInfo(body: unknown): AdminSessionInfo {
     userId,
     homeCore: str(s.homeCore) ?? "",
     mfaAt: num(s.mfaAt),
+    ...(typeof s.secondFactor === "boolean" ? { secondFactor: s.secondFactor } : {}),
     createdAt: num(s.createdAt),
     expiresAt,
     stepUpFresh: s.stepUpFresh === true,

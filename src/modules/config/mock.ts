@@ -1,6 +1,7 @@
 import { ApiError } from "../../contract";
 import { defineMock, type MockCall } from "../../contract/mock";
-import { ABUSE_MIN, MAIL_KINDS, MAIL_TEMPLATE_KEYS } from "./keys";
+import type { FloorOrder } from "./api";
+import { ABUSE_MIN, MAIL_KINDS, MAIL_TEMPLATE_KEYS, PORTAL_APP_ID, TRUSTED_APPS_KEY, entryTrusts, parseOriginPattern, trustedAppEntries, trustedEntryProblem } from "./keys";
 
 /**
  * Mock routes of the platform configuration (`npm run dev:mock`, tests), with
@@ -63,6 +64,24 @@ import { ABUSE_MIN, MAIL_KINDS, MAIL_TEMPLATE_KEYS } from "./keys";
  * true; true does not apply on a core whose files give an unset
  * `letsEncrypt.atRestKey`). A key the store cannot hold is read from the
  * called core's files in `localByCore`.
+ *
+ * From the core release after 2.0.0-rc.103: the sign-in policy keys
+ * (password rules, failed password limits, session lifetimes, trusted apps,
+ * administrator sessions, second factor), owner-only with a step-up, with
+ * their schemas' bounds (a limiter never laxer than the release's default,
+ * the switches at their strict value only). A core's own value
+ * (`localByCore`, never the release's default) is a minimum: the list
+ * answers `floor`, `localFloor` and, for a store value laxer than it,
+ * `clampedBy` with `notApplied`; the dry run answers `wouldApplyHere` (and
+ * `clampedBy`). A value of `auth.trustedApps` that would no longer trust the
+ * portal from `requestOrigin` answers 409 `would-lock-out` `{ key, origin,
+ * appId }` (a removal: checked on the called core's files); a write of
+ * `admin.session.requireMfa` or `services.mfa.active` while `secondFactor`
+ * is false answers 409 `would-lock-out` `{ key, secondFactor: false }`, but
+ * `services.mfa.active` turned on through the session's home core
+ * (`homeCore`) where it is off (accepted, with a warning). Trusted-apps
+ * writes answer `warnings` (every wildcard entry, a sign-in page no entry
+ * trusts). `GET admin/session` answers `secondFactor`.
  */
 
 export interface MockKeyDef {
@@ -91,6 +110,10 @@ export interface MockKeyDef {
   localCheck?: (local: unknown, value: unknown, files: (key: string) => unknown) => string | null;
   /** Why replacing the row holding `current` by `next` (undefined: removing it) is refused (the core's `lengthenOnly`), or null. */
   lengthenOnly?: (current: unknown, next: unknown) => string | null;
+  /** A sign-in policy key: which way is stricter (a core's own value is a minimum). */
+  floor?: FloorOrder;
+  /** A store value makes administrators need a second factor (the lockout guard of a session without one). */
+  adminMfa?: true;
 }
 
 /** The keys that decide the origins a core accepts portal calls from (`portalOrigin`). */
@@ -163,6 +186,14 @@ export interface ConfigMockState {
   portalOrigin: string | null;
   /** Whether the cores' mail is configured (the registration gate's cross-check). */
   mailConfigured: boolean;
+  /** The `Origin` of the portal's requests (the trusted-apps guard), or null: no origin, no check. */
+  requestOrigin: string | null;
+  /** Whether the sign-in behind the administrator session passed a second factor. */
+  secondFactor: boolean;
+  /** The administrator session's home core. */
+  homeCore: string;
+  /** Keys a core pins to its own files (`platform.configStore.localOnly`), besides a key's own `pinnedLocal` (read by the other cores' lists). */
+  pinnedByCore: Record<string, string[]>;
 }
 
 const URL_RE = /^https?:\/\/[^\s"'<>\\@/]+(\/[^\s"'<>\\]*)?$/;
@@ -567,6 +598,175 @@ function servicesKeys(): Record<string, MockKeyDef> {
   return keys;
 }
 
+// --- sign-in policy keys (the core's schemas, floor orders and guards) --- //
+
+const HIGHER: FloorOrder = { stricter: "higher" };
+const LOWER: FloorOrder = { stricter: "lower" };
+const LOWER_ZERO_OFF: FloorOrder = { stricter: "lower", zeroIsOff: true };
+/** As ajv words a value an `enum` of one refuses. */
+const only = (value: boolean) => (v: unknown) => (v === value ? null : "must be equal to one of the allowed values");
+
+/** As the core: the password ages fit each other, and an expiry needs the password-reset mail and its page on this core. */
+function passwordAgeProblems(get: (k: string) => unknown): string[] {
+  const [min, max] = [get("auth.passwordAgeMinDays"), get("auth.passwordAgeMaxDays")];
+  const out: string[] = [];
+  if (typeof min === "number" && typeof max === "number" && max > 0 && min >= max) {
+    out.push(`auth.passwordAgeMinDays (${min}) is not below auth.passwordAgeMaxDays (${max}): a password would expire before it may be changed`);
+  }
+  const resetOn = get("services.email.enabled") !== false && get("services.email.sendResetPassword") !== false;
+  const page = get("auth.passwordResetPageURL");
+  if (typeof max === "number" && max > 0 && (!resetOn || typeof page !== "string" || page === "" || page.includes("REPLACE"))) {
+    out.push("auth.passwordAgeMaxDays expires passwords while the password-reset mail (and its page) is not on for this core: an expired password could not be replaced");
+  }
+  return out;
+}
+
+/** As the core's schema and value check of `auth.trustedApps` in a store value. */
+function trustedAppsCheck(v: unknown): string | null {
+  if (typeof v !== "string") return "must be string";
+  if (v.length < 1 || v.length > 20000 || hasControl(v)) return "must match its pattern";
+  for (const e of trustedAppEntries(v)) {
+    const problem = trustedEntryProblem(e);
+    if (problem === "invalid.trustedAppAny") return "must match its pattern (an entry trusting every origin)";
+    if (problem === "invalid.trustedAppNearAny") return `the entry of ${e.appId} trusts every host under a public domain: name a domain of your own`;
+  }
+  return null;
+}
+
+function trustedAppsProblems(get: (k: string) => unknown): string[] {
+  const entries = trustedAppEntries(get(TRUSTED_APPS_KEY));
+  const bad = entries.filter((e) => trustedEntryProblem(e) === "invalid.trustedApp" || trustedEntryProblem(e) === "invalid.trustedAppOrigin");
+  if (bad.length > 0) return bad.map((e) => `auth.trustedApps entry is invalid: '${e.appId}@${e.origin}'`);
+  return entries.length === 0 ? ["auth.trustedApps holds no entry: no application could sign in from a browser"] : [];
+}
+
+/** The local values the mock's cores ship (the release's defaults), with the core's bounds. */
+function signInKeys(): Record<string, MockKeyDef> {
+  const POLICY = { appliesAt: "live", capability: "config", stepUp: true, ownerOnly: true, localIsDefault: true } as const;
+  const ages = (key: string) => addedProblems(key, passwordAgeProblems);
+  const keys: Record<string, MockKeyDef> = {
+    "auth.passwordComplexityMinLength": { ...POLICY, local: 0, floor: HIGHER, check: intIn(0, 64) },
+    "auth.passwordComplexityMinCharCategories": { ...POLICY, local: 0, floor: HIGHER, check: intIn(0, 4) },
+    "auth.passwordPreventReuseHistoryLength": { ...POLICY, local: 0, floor: HIGHER, check: intIn(0, 50) },
+    "auth.passwordAgeMinDays": { ...POLICY, local: 0, floor: HIGHER, check: intIn(0, 365), crossCheck: ages("auth.passwordAgeMinDays") },
+    "auth.passwordAgeMaxDays": {
+      ...POLICY,
+      local: 0,
+      floor: LOWER_ZERO_OFF,
+      check: (v) => intIn(0, 3650)(v) ?? ((v as number) >= 1 && (v as number) <= 29 ? "must NOT be valid" : null),
+      crossCheck: ages("auth.passwordAgeMaxDays"),
+    },
+    "auth.passwordAttempts.freeFailures": { ...POLICY, local: 5, floor: LOWER, check: intIn(0, 5) },
+    "auth.passwordAttempts.baseSeconds": { ...POLICY, local: 2, floor: HIGHER, check: intIn(2, 300) },
+    "auth.passwordAttempts.maxSeconds": { ...POLICY, local: 300, floor: HIGHER, check: intIn(300, 86400) },
+    "auth.passwordAttempts.windowSeconds": { ...POLICY, local: 900, floor: HIGHER, check: intIn(900, 86400) },
+    "auth.passwordAttempts.perIp.maxFailures": { ...POLICY, local: 30, floor: LOWER_ZERO_OFF, check: intIn(3, 30) },
+    "auth.passwordAttempts.perIp.windowSeconds": { ...POLICY, local: 900, floor: HIGHER, check: intIn(900, 86400) },
+    "auth.sessionMaxAge": { ...POLICY, local: 14 * DAY_MS, floor: LOWER, check: intIn(5 * 60000, 365 * DAY_MS) },
+    "auth.passwordResetRequestMaxAge": { ...POLICY, local: 3600000, floor: LOWER, check: intIn(5 * 60000, 7 * DAY_MS) },
+    // No default: the files must hold it (the take-over copies it).
+    [TRUSTED_APPS_KEY]: {
+      ...POLICY,
+      localIsDefault: false,
+      local: "pryv-platform-portal@http://localhost:*, pryv-platform-portal@https://*.backloop.dev, pryv-app-web-user-account@https://account.mock.test",
+      check: trustedAppsCheck,
+      crossCheck: addedProblems(TRUSTED_APPS_KEY, trustedAppsProblems),
+    },
+    "admin.session.ttlMinutes": { ...POLICY, local: 60, floor: LOWER, check: intIn(5, 1440) },
+    "admin.session.stepUpMinutes": { ...POLICY, local: 5, floor: LOWER, check: intIn(1, 60) },
+    "admin.session.requireMfa": { ...POLICY, local: true, floor: { stricter: true }, check: only(true), adminMfa: true },
+    "services.mfa.active": { ...POLICY, local: true, floor: { stricter: true }, check: only(true), adminMfa: true },
+    "services.mfa.methods.totp.active": { ...POLICY, local: true, floor: { stricter: true }, check: only(true) },
+    "services.mfa.allowLoginWhenMethodInactive": { ...POLICY, local: false, floor: { stricter: false }, check: only(false) },
+    "services.mfa.attempts.perSession": { ...POLICY, local: 5, floor: LOWER, check: intIn(1, 5) },
+    "services.mfa.attempts.perAccountWindowSeconds": { ...POLICY, local: 900, floor: HIGHER, check: intIn(900, 86400) },
+    "services.mfa.attempts.backoff.freeFailures": { ...POLICY, local: 3, floor: LOWER, check: intIn(0, 3) },
+    "services.mfa.attempts.backoff.baseSeconds": { ...POLICY, local: 2, floor: HIGHER, check: intIn(2, 300) },
+    "services.mfa.attempts.backoff.maxSeconds": { ...POLICY, local: 300, floor: HIGHER, check: intIn(300, 86400) },
+  };
+  return keys;
+}
+
+/** As the core's `floorRank`: a higher rank is stricter; null, no place in the order. */
+function floorRank(f: FloorOrder, v: unknown): number | null {
+  if (typeof f.stricter === "boolean") return typeof v === "boolean" ? (v === f.stricter ? 1 : 0) : null;
+  if (typeof v !== "number" || !Number.isFinite(v)) return null;
+  if (f.stricter === "higher") return v;
+  return f.zeroIsOff === true && v === 0 ? -Infinity : -v;
+}
+
+/** What a core's operator set for a key in its files (never the release's default), or undefined. */
+function operatorOf(s: ConfigMockState, key: string, coreId: string): unknown {
+  const own = s.localByCore[coreId];
+  return own != null && Object.prototype.hasOwnProperty.call(own, key) ? own[key] : undefined;
+}
+
+/** As the core: a store value laxer than the core's own value (or one with no rank) does not apply there. */
+function floorClamp(s: ConfigMockState, key: string, def: MockKeyDef, coreId: string, value: unknown): { local: unknown } | null {
+  if (def.floor == null) return null;
+  const local = operatorOf(s, key, coreId);
+  if (local === undefined) return null;
+  const [mine, row] = [floorRank(def.floor, local), floorRank(def.floor, value)];
+  if (mine == null) return { local };
+  return row != null && row < mine ? { local } : null;
+}
+
+const floorDetail = (key: string, local: unknown, value: unknown) =>
+  `${key} is ${JSON.stringify(local)} in the files of this core, stricter than ${JSON.stringify(value)}: this core keeps its value (a row applies here only when it is at least as strict; to loosen it here, change or remove the line in this core's files)`;
+
+/** As the core's trusted-apps warnings: every wildcard entry, and the sign-in pages of the called core no entry trusts. */
+function trustedAppsWarnings(s: ConfigMockState, coreId: string, value: unknown): string[] {
+  const entries = trustedAppEntries(value);
+  const out: string[] = [];
+  for (const e of entries) {
+    const p = parseOriginPattern(e.origin);
+    if (p != null && !p.any && p.subdomainsOf) out.push(`the entry of ${e.appId} trusts every host under ${p.host} (${p.protocol}//*.${p.host}): check that each of them is yours`);
+  }
+  for (const key of ["service.account", "access.defaultAuthUrl", "auth.passwordResetPageURL"]) {
+    const page = effectiveOn(s, key, coreId);
+    if (typeof page !== "string" || page === "") continue;
+    let origin: string;
+    try {
+      origin = new URL(page).origin;
+    } catch {
+      continue;
+    }
+    if (!entries.some((e) => entryTrusts(e, e.appId, origin))) out.push(`no entry trusts ${origin} (${key} on this core): users of ${origin} could no longer sign in`);
+  }
+  return [...new Set(out)];
+}
+
+/** As the core's guard of the trusted apps: the value (a removal: the called core's files) must trust the portal from the request's origin. */
+function trustedAppsGuard(s: ConfigMockState, key: string, coreId: string, value: unknown): void {
+  if (key !== TRUSTED_APPS_KEY || s.requestOrigin == null) return;
+  const v = value === undefined ? localOf(s, key, s.keys[key], coreId) : value;
+  if (trustedAppEntries(v).some((e) => entryTrusts(e, PORTAL_APP_ID, s.requestOrigin as string))) return;
+  throw new ApiError(
+    409,
+    "would-lock-out",
+    `This portal (${PORTAL_APP_ID} from ${s.requestOrigin}) would no longer be allowed to sign in with this change of "${key}": keep an entry for it, then repeat the request.`,
+    { key, origin: s.requestOrigin, appId: PORTAL_APP_ID },
+  );
+}
+
+/**
+ * As the core's guard of the administrators' second factor: a session
+ * without one may not write an `adminMfa` key, but turn `services.mfa.active`
+ * on through its home core where it is off (answers the warning, else null).
+ */
+function secondFactorGuard(s: ConfigMockState, key: string, def: MockKeyDef, coreId: string, value: unknown): string | null {
+  if (def.adminMfa !== true || value === undefined || s.secondFactor) return null;
+  if (key === "services.mfa.active" && s.homeCore === coreId && effectiveOn(s, key, coreId) !== true) {
+    return "administrators will need a second factor where admin.session.requireMfa holds, and this session did not pass one: enrol one in the account app before your next sign-in";
+  }
+  throw new ApiError(
+    409,
+    "would-lock-out",
+    `With this value of "${key}" administrators need a second factor on the cores that apply it, and the sign-in behind this session did not pass one: sign in again with your second factor (set one up in the account app first), then repeat the request.`,
+    { key, secondFactor: false },
+  );
+}
+
 export function seedConfig(): ConfigMockState {
   const keys: Record<string, MockKeyDef> = {
     "service.name": { local: "Pryv Lab", appliesAt: "live", capability: "config", check: (v) => (typeof v === "string" && v.length > 0 && v.length <= 100 ? null : "must be 1 to 100 characters") },
@@ -635,6 +835,7 @@ export function seedConfig(): ConfigMockState {
     "portal.customCapabilities": { local: [], localIsDefault: true, appliesAt: "live", capability: "config", check: listOf(/^x-[a-z0-9-]{1,40}$/, "x-<name> capabilities", 50) },
     ...dataPolicyKeys(),
     ...servicesKeys(),
+    ...signInKeys(),
   };
   return {
     rev: 3,
@@ -654,6 +855,11 @@ export function seedConfig(): ConfigMockState {
     notAppliedByCore: {},
     portalOrigin: null,
     mailConfigured: true,
+    // The portal's own origin (as a browser sends it), where there is one.
+    requestOrigin: typeof location !== "undefined" ? location.origin : null,
+    secondFactor: true,
+    homeCore: "core-a",
+    pinnedByCore: {},
     history: [
       {
         rev: 3,
@@ -713,6 +919,10 @@ function stateOf(call: MockCall): ConfigMockState {
   s.notAppliedByCore ??= {};
   s.portalOrigin ??= null;
   s.mailConfigured ??= true;
+  if (s.requestOrigin === undefined) s.requestOrigin = null;
+  s.secondFactor ??= true;
+  s.homeCore ??= "core-a";
+  s.pinnedByCore ??= {};
   return s as ConfigMockState;
 }
 
@@ -727,7 +937,8 @@ function notAppliedOn(s: ConfigMockState, key: string, def: MockKeyDef, coreId: 
   const row = rows[key];
   const files = (k: string) => s.localByCore[coreId]?.[k];
   const local = row != null && def.localCheck != null ? def.localCheck(localOf(s, key, def, coreId), row.value, files) : null;
-  return def.notApplied ?? s.notAppliedByCore[coreId]?.[key] ?? local ?? null;
+  const clamp = row != null ? floorClamp(s, key, def, coreId, row.value) : null;
+  return def.notApplied ?? s.notAppliedByCore[coreId]?.[key] ?? (clamp != null ? floorDetail(key, clamp.local, row!.value) : null) ?? local ?? null;
 }
 
 /** What a core reads of a key, with the given store rows. */
@@ -776,11 +987,13 @@ function lockoutCheck(call: MockCall, s: ConfigMockState, key: string, after: un
 function entryView(s: ConfigMockState, coreId: string, key: string, def: MockKeyDef, row: MockRow | undefined): Record<string, unknown> {
   const notApplied = notAppliedOn(s, key, def, coreId);
   const local = localOf(s, key, def, coreId);
-  const fromStore = row != null && notApplied == null && def.pinnedLocal !== true;
+  const pinned = def.pinnedLocal === true || (s.pinnedByCore[coreId] ?? []).includes(key);
+  const fromStore = row != null && notApplied == null && !pinned;
   const out: Record<string, unknown> = {
     key,
     effective: fromStore ? row.value : local,
-    source: row != null && def.pinnedLocal !== true ? "platform-db" : "local",
+    // As the core: a row this core does not apply (pinned, or not applied here) reads as the files.
+    source: fromStore ? "platform-db" : "local",
     appliesAt: def.appliesAt,
     sensitive: def.sensitive === true,
     stepUp: def.sensitive === true || def.stepUp === true,
@@ -788,8 +1001,16 @@ function entryView(s: ConfigMockState, coreId: string, key: string, def: MockKey
     locked: def.locked === true,
     ownerOnly: def.ownerOnly === true,
   };
-  if (def.pinnedLocal === true) out.pinnedLocal = true;
+  if (pinned) out.pinnedLocal = true;
   if (notApplied != null && row != null) out.notApplied = notApplied;
+  // A sign-in policy key: which way is stricter, this core's own value, and the store value it keeps out.
+  if (def.floor != null) {
+    out.floor = def.floor;
+    const own = operatorOf(s, key, coreId);
+    if (own !== undefined) out.localFloor = { value: own };
+    const clamp = row != null ? floorClamp(s, key, def, coreId, row.value) : null;
+    if (clamp != null && notApplied === floorDetail(key, clamp.local, row!.value)) out.clampedBy = clamp;
+  }
   if (row != null) {
     out.value = row.value;
     out.updatedAt = row.updatedAt;
@@ -856,6 +1077,25 @@ const updatedByOf = (call: MockCall): MockRow["updatedBy"] => ({ kind: "session"
 
 export default defineMock({
   admin: [
+    {
+      // The shell answers it in the portal; here for the module's pages alone (the tests): whether the sign-in passed a second factor.
+      method: "GET",
+      path: "admin/session",
+      permission: null,
+      handle(call) {
+        const s = stateOf(call);
+        return {
+          adminSession: {
+            userId: `id-${call.username ?? "owner"}`,
+            homeCore: s.homeCore,
+            secondFactor: s.secondFactor,
+            stepUpFresh: call.stepUpFresh,
+            permissions: call.permissions,
+            expiresAt: Date.now() + 3600000,
+          },
+        };
+      },
+    },
     {
       method: "GET",
       path: "admin/platform-config",
@@ -989,21 +1229,39 @@ export default defineMock({
           throw new ApiError(400, "platform-config-cross-check", `The value of "${key}" would make this core's configuration invalid: ${problems.join("; ")}`, { key, problems });
         }
         lockoutCheck(call, s, key, body.value);
+        const coreId = coreIdOf(call);
+        trustedAppsGuard(s, key, coreId, body.value);
+        const turnsOn = secondFactorGuard(s, key, def, coreId, body.value);
         lengthenOnlyCheck(s, key, def, body.value);
+        const warnings = [...(key === TRUSTED_APPS_KEY ? trustedAppsWarnings(s, coreId, body.value) : []), ...(turnsOn != null ? [turnsOn] : [])];
+        const withWarnings = warnings.length > 0 ? { warnings } : {};
         if (validateOnly) {
           checkRev(s, body.ifRev);
-          return { valid: true, key, appliesAt: def.appliesAt, stepUp: def.sensitive === true || def.stepUp === true };
+          // Whether this core would apply the value (its own stricter value, or another reason).
+          const candidate = { ...s.rows, [key]: { value: body.value, updatedAt: 0, updatedBy: updatedByOf(call) } };
+          const notHere = def.pinnedLocal === true ? "pinned to this core's files" : notAppliedOn(s, key, def, coreId, candidate);
+          const clamp = floorClamp(s, key, def, coreId, body.value);
+          return {
+            valid: true,
+            key,
+            appliesAt: def.appliesAt,
+            stepUp: def.sensitive === true || def.stepUp === true,
+            wouldApplyHere: notHere == null,
+            ...(notHere != null ? { notApplied: notHere } : {}),
+            ...(notHere != null && clamp != null ? { clampedBy: clamp } : {}),
+            ...withWarnings,
+          };
         }
         checkWrite(call, s, def, body.ifRev);
         const before = s.rows[key];
         // The value the row already holds: no write, no revision, no history.
         if (before != null && JSON.stringify(before.value) === JSON.stringify(body.value)) {
-          return { entry: entryView(s, coreIdOf(call), key, def, before), appliesAt: def.appliesAt, rev: s.rev };
+          return { entry: entryView(s, coreId, key, def, before), appliesAt: def.appliesAt, rev: s.rev, ...withWarnings };
         }
         const updatedBy = updatedByOf(call);
         s.rows[key] = { value: body.value, updatedAt: Date.now(), updatedBy };
         written(call, s, key, def, before, updatedBy);
-        return { entry: entryView(s, coreIdOf(call), key, def, s.rows[key]), appliesAt: def.appliesAt, rev: s.rev };
+        return { entry: entryView(s, coreId, key, def, s.rows[key]), appliesAt: def.appliesAt, rev: s.rev, ...withWarnings };
       },
     },
     {
@@ -1019,6 +1277,7 @@ export default defineMock({
         // A key this core pins to its files can still be removed (no added power).
         checkAllowed(call, key, def, false);
         lockoutCheck(call, s, key, undefined);
+        trustedAppsGuard(s, key, coreIdOf(call), undefined);
         lengthenOnlyCheck(s, key, def, undefined);
         checkWrite(call, s, def, raw == null ? null : Number(raw));
         const before = s.rows[key];
@@ -1026,7 +1285,12 @@ export default defineMock({
         delete s.rows[key];
         if (before != null) written(call, s, key, def, before, updatedByOf(call));
         const deleted = before != null;
-        return { key, deleted, ...(def === UNKNOWN_KEY ? {} : { entry: entryView(s, coreIdOf(call), key, def, undefined) }), rev: s.rev };
+        // A list that replaced every core's own: each one goes back to its files.
+        const warnings =
+          key === TRUSTED_APPS_KEY && deleted
+            ? { warnings: ["each core goes back to the trusted applications of its own files (auth.trustedApps): check the portal and the sign-in pages are listed there"] }
+            : {};
+        return { key, deleted, ...(def === UNKNOWN_KEY ? {} : { entry: entryView(s, coreIdOf(call), key, def, undefined) }), rev: s.rev, ...warnings };
       },
     },
     {
@@ -1049,8 +1313,17 @@ export default defineMock({
           if (def == null) throw unknownKey(key);
           checkAllowed(call, key, def, true);
         }
-        if (!call.stepUpFresh) throw new ApiError(403, "forbidden", "This act needs a recent second factor.", { stepUp: true });
         const coreId = coreIdOf(call);
+        // The guards that speak for the other cores run on what the seed would write.
+        for (const key of keys as string[]) {
+          const def = s.keys[key];
+          const local = localOf(s, key, def, coreId);
+          if (s.rows[key] != null || local == null || local === "" || def.check?.(local) != null) continue;
+          if (def.localIsDefault === true && !Object.prototype.hasOwnProperty.call(s.localByCore[coreId] ?? {}, key)) continue;
+          trustedAppsGuard(s, key, coreId, local);
+          if (def.adminMfa === true && !s.secondFactor) secondFactorGuard(s, key, def, "", local);
+        }
+        if (!call.stepUpFresh) throw new ApiError(403, "forbidden", "This act needs a recent second factor.", { stepUp: true });
         const written: string[] = [];
         const skipped: Array<{ key: string; reason: string }> = [];
         const updatedBy = updatedByOf(call);
@@ -1075,11 +1348,13 @@ export default defineMock({
           if (written.some((k) => s.keys[k].appliesAt === "restart")) s.restartRev = s.rev;
           s.history.push({ rev: s.rev, at: Date.now(), updatedBy, changes });
         }
+        const warnings = written.includes(TRUSTED_APPS_KEY) ? trustedAppsWarnings(s, coreId, s.rows[TRUSTED_APPS_KEY].value) : [];
         return {
           written,
           skipped,
           entries: [...(keys as string[])].sort().map((k) => entryView(s, coreId, k, s.keys[k], s.rows[k])),
           rev: s.rev,
+          ...(warnings.length > 0 ? { warnings } : {}),
         };
       },
     },

@@ -391,6 +391,8 @@ export class MockPortalApi implements PortalApi {
       userId: `id-${s.username}`,
       homeCore: this.home().id,
       mfaAt: s.mfaAt,
+      // As the core: whether the sign-in passed a second factor (the mock stamps it only then).
+      secondFactor: s.mfaAt != null,
       createdAt: s.createdAt,
       expiresAt: session.expiresAt,
       stepUpFresh: this.fresh(s.mfaAt),

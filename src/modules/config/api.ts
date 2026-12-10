@@ -31,6 +31,27 @@ export interface ConfigEntry {
   pinnedLocal?: boolean;
   /** The store row is valid but cannot apply on this core: why. */
   notApplied?: string;
+  /**
+   * A sign-in policy key: which way is stricter (`zeroIsOff`: 0 turns the
+   * rule off, the laxest value). A core's own value is a minimum there: a
+   * store value laxer than it does not apply on that core.
+   */
+  floor?: FloorOrder;
+  /** This core's own value of a sign-in policy key (set by its operator, not a default), whether or not a store value exists. */
+  localFloor?: { value: unknown };
+  /** The store value is not applied here because this core's own value is stricter (`notApplied` says so too). */
+  clampedBy?: { local: unknown };
+}
+
+export type FloorOrder = { stricter: "higher" } | { stricter: "lower"; zeroIsOff?: true } | { stricter: true } | { stricter: false };
+
+/** The floor order of an entry's `floor`, or undefined when absent or not understood. */
+export function floorOf(e: Pick<ConfigEntry, "floor">): FloorOrder | undefined {
+  const f = e.floor as { stricter?: unknown; zeroIsOff?: unknown } | undefined;
+  if (f == null || typeof f !== "object") return undefined;
+  if (f.stricter === "lower") return f.zeroIsOff === true ? { stricter: "lower", zeroIsOff: true } : { stricter: "lower" };
+  if (f.stricter === "higher" || f.stricter === true || f.stricter === false) return { stricter: f.stricter } as FloorOrder;
+  return undefined;
 }
 
 export interface ConfigList {
@@ -121,27 +142,56 @@ export function parseHistory(body: unknown): HistoryEntry[] {
 }
 
 /**
+ * What a core's dry run says beyond "valid": whether it would apply the
+ * value itself (`wouldApplyHere` false: its own stricter value, `clampedBy`,
+ * or another reason, `notApplied`), and the non-blocking `warnings` of the
+ * write. Empty for a core that says nothing of it.
+ */
+export interface DryRun {
+  wouldApplyHere?: boolean;
+  notApplied?: string;
+  clampedBy?: { local: unknown };
+  warnings: string[];
+}
+
+/** `warnings` of an answer: its strings, or none. */
+export function warningsOf(body: unknown): string[] {
+  const w = (body as { warnings?: unknown } | null)?.warnings;
+  return Array.isArray(w) ? w.filter((x): x is string => typeof x === "string") : [];
+}
+
+export function parseDryRun(body: unknown): DryRun {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const out: DryRun = { warnings: warningsOf(body) };
+  if (typeof b.wouldApplyHere === "boolean") out.wouldApplyHere = b.wouldApplyHere;
+  if (typeof b.notApplied === "string") out.notApplied = b.notApplied;
+  const clamp = b.clampedBy as { local?: unknown } | null | undefined;
+  if (clamp != null && typeof clamp === "object" && "local" in clamp) out.clampedBy = { local: clamp.local };
+  return out;
+}
+
+/**
  * The checks of a write without the write: `PUT <key>` with `validateOnly`
  * in the body. Sent in the body, not the query: a core that does not know
  * `validateOnly` then refuses the unknown parameter (400) instead of writing.
- * Answers null when the core accepts the value or does not check ahead (that
- * refusal), else what the write would be refused with.
+ * Answers what the core said of the value (`ok`, empty when it does not
+ * check ahead: that refusal), else what the write would be refused with.
  */
 export async function validateWrite(
   admin: (path: string, init?: RequestInit) => Promise<unknown>,
   key: string,
   value: unknown,
   ifRev: number,
-): Promise<WriteFailure | null> {
+): Promise<{ ok: DryRun } | { failure: WriteFailure }> {
   try {
-    await admin(keyPath(key), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value, ifRev, validateOnly: true }) });
-    return null;
+    const body = await admin(keyPath(key), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value, ifRev, validateOnly: true }) });
+    return { ok: parseDryRun(body) };
   } catch (err) {
     if (err instanceof ApiError && err.status === 400) {
       const parameters = (err.data as { parameters?: unknown } | null)?.parameters;
-      if (Array.isArray(parameters) && parameters.includes("validateOnly")) return null;
+      if (Array.isArray(parameters) && parameters.includes("validateOnly")) return { ok: { warnings: [] } };
     }
-    return writeFailure(err);
+    return { failure: writeFailure(err) };
   }
 }
 
@@ -160,12 +210,11 @@ export async function validateOnCores(
   key: string,
   value: unknown,
   ifRev: number,
-): Promise<Array<CoreAnswer<null>>> {
+): Promise<Array<CoreAnswer<DryRun>>> {
   return Promise.all(
-    cores.map(async (c): Promise<CoreAnswer<null>> => {
+    cores.map(async (c): Promise<CoreAnswer<DryRun>> => {
       if (!c.available) return { coreId: c.id, skipped: "unavailable" };
-      const f = await validateWrite(c.admin, key, value, ifRev);
-      return f == null ? { coreId: c.id, ok: null } : { coreId: c.id, failure: f };
+      return { coreId: c.id, ...(await validateWrite(c.admin, key, value, ifRev)) };
     }),
   );
 }
@@ -201,6 +250,8 @@ export interface SeedResult {
   written: string[];
   skipped: Array<{ key: string; reason: string }>;
   rev: number;
+  /** Non-blocking warnings of what was written (the trusted applications). */
+  warnings: string[];
 }
 
 export function parseSeed(body: unknown): SeedResult {
@@ -211,7 +262,7 @@ export function parseSeed(body: unknown): SeedResult {
         .filter((s) => s != null && typeof s.key === "string")
         .map((s) => ({ key: s!.key as string, reason: typeof s!.reason === "string" ? s!.reason : "" }))
     : [];
-  return { written, skipped, rev: typeof b.rev === "number" ? b.rev : 0 };
+  return { written, skipped, rev: typeof b.rev === "number" ? b.rev : 0, warnings: warningsOf(body) };
 }
 
 /**
@@ -224,8 +275,14 @@ export function shownValue(entry: Pick<ConfigEntry, "sensitive">, value: unknown
 
 export type WriteFailure =
   | { kind: "stale" }
-  /** The core would no longer accept the origin this portal calls it from (`portal.*` keys). */
-  | { kind: "would-lock-out"; key: string; origin: string; message: string }
+  /**
+   * The change would lock this portal out (409 `would-lock-out`), as `lockout`
+   * says: `origin`, the core would no longer accept the origin this portal
+   * calls it from (`portal.*` keys); `trustedApps`, this portal (`appId`)
+   * could no longer sign in from `origin`; `secondFactor`, administrators
+   * would need a second factor the sign-in behind this session did not pass.
+   */
+  | { kind: "would-lock-out"; lockout: "origin" | "trustedApps" | "secondFactor"; key: string; origin: string; appId?: string; message: string }
   /** The key's store value may only be lengthened (`current`: the value in force); shortening it is done in each core's files. */
   | { kind: "lengthen-only"; key: string; current: unknown; message: string }
   | { kind: "invalid"; messages: string[] }
@@ -241,11 +298,14 @@ export type WriteFailure =
 export function writeFailure(err: unknown): WriteFailure {
   if (!(err instanceof ApiError)) return { kind: "other", message: err instanceof Error ? err.message : String(err) };
   if (err.status === 409 && err.id === "would-lock-out") {
-    const data = (err.data ?? {}) as { key?: unknown; origin?: unknown };
+    const data = (err.data ?? {}) as { key?: unknown; origin?: unknown; appId?: unknown; secondFactor?: unknown };
+    const lockout = typeof data.appId === "string" ? "trustedApps" : data.secondFactor === false ? "secondFactor" : "origin";
     return {
       kind: "would-lock-out",
+      lockout,
       key: typeof data.key === "string" ? data.key : "",
       origin: typeof data.origin === "string" ? data.origin : "",
+      ...(typeof data.appId === "string" ? { appId: data.appId } : {}),
       message: err.message,
     };
   }

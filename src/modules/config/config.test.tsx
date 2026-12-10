@@ -237,14 +237,18 @@ describe("[PBCF] platform configuration editor", () => {
     expect((h.state as unknown as ConfigMockState).rows["oauth.clientRegistration.mode"].value).toBe("delegated");
   });
 
-  it("[PBCF10] registration and account policy are shown from the effective configuration, with no change button", async () => {
+  it("[PBCF10] account policy: what stays in the files is shown read-only; a key the core holds in the store leaves it for its own section", async () => {
     const mock = defineMock({ ...configMock, admin: [...configMock.admin!, effectiveRoute] });
     renderModulePage(<ConfigPage />, { mock, permissions: ALL, path: "/page?section=account-policy" });
-    expect(await screen.findByText("auth.passwordComplexityMinLength")).toBeTruthy();
-    expect(screen.getByText("12")).toBeTruthy();
-    expect(screen.getByText("services.mfa.mode")).toBeTruthy();
-    expect(screen.queryAllByRole("button", { name: /^Change / })).toHaveLength(0);
-    expect(screen.getByText(/changed in the files/)).toBeTruthy();
+    const files = await waitFor(() => {
+      const el = document.querySelector('[data-section="account-policy-files"]');
+      expect(el?.textContent).toContain("services.mfa.mode");
+      return el as HTMLElement;
+    });
+    expect(within(files).queryByText("auth.passwordComplexityMinLength")).toBeNull();
+    expect(within(files).queryAllByRole("button", { name: /^Change / })).toHaveLength(0);
+    // The store key is in its own section, with its change button (owner only: config:security is not held here).
+    expect(within(document.querySelector('[data-section="passwords"]') as HTMLElement).getByText("auth.passwordComplexityMinLength", { selector: "code" })).toBeTruthy();
   });
 
   it("[PBCF11] registration policy: open or by invitation, the hostings, a link to the invitation tokens", async () => {

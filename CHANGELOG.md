@@ -1,6 +1,41 @@
 # Changelog
 
-## 0.9.0 - 2026-12-09
+## Unreleased
+
+The sign-in policy keys of the platform store, for the core release that adds them (the release after
+2.0.0-rc.103). Key descriptions and server snapshot from open-pryv.io `5c2a076b`. Every new field is optional and the
+contract stays 1: against an earlier core the new keys are not listed, and its sign-in policy stays shown read-only.
+
+### Added
+
+- Platform configuration, "Account policy" is now edited from the portal (owner only, with a recent second factor):
+  sections "Password rules", "Failed sign-in attempts", "Sessions", "Trusted apps", "Administrator sessions" and
+  "Second factor". The "Account policy" link shows them together, with what stays in each core's files ("Account
+  policy set in the files": the legacy SMS-only selector, the authenticator and SMS settings, the pending
+  second-factor sessions, the password check queue).
+- Each core's own minimum: a sign-in policy key says which way is stricter; a core whose own files set a value says
+  so, and a store value laxer than it is named per core ("core-b keeps its stricter value 12 characters (set in its
+  files): the platform value 8 characters does not apply there"). Before a change every core is asked, and the
+  confirmation lists the cores where the value would not apply.
+- Editors bounded by the core's schemas: the failed password and second-factor limits from the release's default (the
+  laxest value the store holds, said in the form) to their strict end, never switched off; a password expiry of 0 (no
+  expiry) or 30 days at least; minutes and characters as units. The second-factor switches have no off switch: saving
+  sets their strict value for every core, and the form says how a core turns one off in its files.
+- Trusted apps edited one entry per row (app id, origin pattern), checked as the core reads them: an entry for every
+  origin, or a wildcard over a public or hosting domain, is refused in the form. This portal's own entry is marked and
+  cannot be removed while it is the only one; the cores that pin the key to their files are named. The core's
+  warnings (every wildcard entry, a sign-in page no entry trusts, the removal of the store value) are shown before the
+  confirmation and after the write or the take-over.
+- A session whose sign-in did not pass a second factor is warned before it writes `admin.session.requireMfa` or
+  `services.mfa.active` (the core refuses it, but turning the second factor on through the session's home core where
+  it is off). The core's lock-out refusals of the trusted apps and of the second factor are shown with their own
+  words.
+
+### Changed
+
+- "Configuration files": a line of a sign-in policy key is never listed as one to remove, even from a core of an
+  earlier release (a store value laxer than it would apply on that core).
+- The mock answers a store value a core does not apply with `source: local`, as the core does.
 
 The services keys of the platform store, for the core release that adds them (2.0.0-rc.103). Key descriptions and
 server snapshot from open-pryv.io `8195b08c`. Every new field is optional and the contract stays 1: against an

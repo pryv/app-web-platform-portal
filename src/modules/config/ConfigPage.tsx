@@ -3,37 +3,49 @@ import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button, FormField, Modal, Notice, Select, Table, TextArea, TextInput, useConfirm, usePortal, type Column } from "../../contract";
 import {
+  floorOf,
   keyPath,
   parseList,
   readOnCores,
   shownValue,
   validateOnCores,
   valueAfterRemoval,
+  warningsOf,
   writeFailure,
   type ConfigEntry,
   type ConfigList,
   type CoreAnswer,
+  type DryRun,
+  type FloorOrder,
   type HistoryChange,
   type SeedResult,
   type WriteFailure,
 } from "./api";
 import {
+  ADMIN_MFA_KEYS,
   ALL_SECTIONS,
   DURATION_UNITS,
   FILES_ONLY_KEYS,
   LISTED_WHEN_OFFERED,
+  NAV_SECTIONS,
+  PORTAL_APP_ID,
   PORTAL_CORS_KEY,
   PORTAL_ORIGIN_KEYS,
+  SECTION_GROUPS,
   SHOWN_SECTIONS,
+  TRUSTED_APPS_KEY,
   WARN_WHEN,
   boundText,
   editorFor,
+  entryTrusts,
   fromDraft,
   hintKey,
   hintParams,
   keyValueText,
+  rowParts,
   sectionOf,
   toDraft,
+  trustedRow,
   type DraftError,
   type Editor,
   type SectionId,
@@ -63,7 +75,9 @@ export default function ConfigPage() {
   const { api, core, cores, context, readOnly } = usePortal();
   const [params] = useSearchParams();
   const asked = params.get("section");
-  const section = ALL_SECTIONS.includes(asked as SectionId) ? (asked as SectionId) : null;
+  // One section, or a group of them (`account-policy`).
+  const section = asked != null && (ALL_SECTIONS.includes(asked as SectionId) || SECTION_GROUPS[asked] != null) ? asked : null;
+  const inGroup = section != null && SECTION_GROUPS[section] != null;
   const coreId = core?.id;
 
   const [round, setRound] = useState(0);
@@ -118,20 +132,38 @@ export default function ConfigPage() {
       live = false;
     };
   }, [others, coreId, round]);
-  /** The other cores where the key's store value does not apply, and why. */
-  const notAppliedElsewhere = (key: string): Array<{ coreId: string; reason: string }> => {
+  /** The key as each other core lists it (a core of an earlier release may not list it). */
+  const entriesElsewhere = (key: string): Array<{ coreId: string; entry: ConfigEntry }> => {
     if (elsewhere == null || elsewhere.core !== coreId) return [];
-    const out: Array<{ coreId: string; reason: string }> = [];
+    const out: Array<{ coreId: string; entry: ConfigEntry }> = [];
     for (const a of elsewhere.answers) {
       if (!("ok" in a)) continue;
       const e = a.ok.entries.find((x) => x.key === key);
-      if (e?.notApplied != null) out.push({ coreId: a.coreId, reason: e.notApplied });
+      if (e != null) out.push({ coreId: a.coreId, entry: e });
     }
     return out;
   };
 
-  // Cores that would no longer accept this portal's origin after a change of a portal key.
-  const [lockout, setLockout] = useState<{ origin: string; cores: string[]; message: string } | null>(null);
+  // Whether the sign-in behind this administrator session passed a second factor (null: the core does not say).
+  const [session, setSession] = useState<{ core: string | undefined; secondFactor: boolean | null } | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .admin<{ adminSession?: { secondFactor?: unknown } }>("admin/session")
+      .then((b) => {
+        const v = b?.adminSession?.secondFactor;
+        if (live) setSession({ core: coreId, secondFactor: typeof v === "boolean" ? v : null });
+      })
+      .catch(() => live && setSession({ core: coreId, secondFactor: null }));
+    return () => {
+      live = false;
+    };
+  }, [api, coreId]);
+  const withoutSecondFactor = session != null && session.core === coreId && session.secondFactor === false;
+  const portalOrigin = typeof window !== "undefined" ? window.location.origin : "";
+
+  // A change refused because it would lock this portal out: the cores that refuse it, and why.
+  const [lockout, setLockout] = useState<{ kind: "origin" | "trustedApps" | "secondFactor"; origin: string; appId?: string; cores: string[]; message: string } | null>(null);
   const [takeOver, setTakeOver] = useState<{ section: string; keys: ConfigEntry[] } | null>(null);
   const tr: Translate = (k, o) => t(k, o ?? {});
   const show = (e: Pick<ConfigEntry, "key" | "sensitive">, v: unknown) => shownValue(e, v, (x) => keyValueText(e.key, x, tr), t("state.hidden"));
@@ -154,10 +186,22 @@ export default function ConfigPage() {
     if (f.kind === "invalid") return t("error.invalid", { errors: f.messages.join("; ") });
     if (f.kind === "cross-check") return t("error.cross-check", { problems: f.messages.join("; ") });
     if (f.kind === "other" || f.kind === "permission") return t("error.other", { message: f.message });
-    if (f.kind === "would-lock-out") return t("lockout.one", { origin: f.origin, message: f.message });
+    if (f.kind === "would-lock-out") {
+      if (f.lockout === "trustedApps") return t("lockout.trustedAppsOne", { appId: f.appId ?? PORTAL_APP_ID, origin: f.origin, message: f.message });
+      if (f.lockout === "secondFactor") return t("lockout.secondFactorOne", { message: f.message });
+      return t("lockout.one", { origin: f.origin, message: f.message });
+    }
     if (f.kind === "lengthen-only") return t("error.lengthen-only", { current: keyValueText(f.key, f.current, tr) });
     return t(`error.${f.kind}`);
   }
+
+  const lockoutOf = (f: Extract<WriteFailure, { kind: "would-lock-out" }>, cores: string[]) => ({
+    kind: f.lockout,
+    origin: f.origin,
+    ...(f.appId != null ? { appId: f.appId } : {}),
+    cores,
+    message: f.message,
+  });
 
   function failed(f: WriteFailure) {
     if (f.kind === "stale") {
@@ -165,11 +209,19 @@ export default function ConfigPage() {
       return;
     }
     if (f.kind === "would-lock-out") {
-      setLockout({ origin: f.origin, cores: [coreId ?? ""], message: f.message });
+      setLockout(lockoutOf(f, [coreId ?? ""]));
       return;
     }
     setMessage({ tone: "danger", text: failureText(f) });
   }
+
+  /** The warnings of a write's answer (or of the core's dry run), as lines of the done message. */
+  const warningLines = (warnings: string[]): ReactNode[] =>
+    warnings.map((w, i) => (
+      <p key={`w${i}`} className="mt-1 text-sm" data-testid="answer-warning">
+        {t("warnings.line", { warning: w })}
+      </p>
+    ));
 
   /**
    * The core's checks of a value before the confirmation (`validateOnly`):
@@ -179,13 +231,15 @@ export default function ConfigPage() {
    * checked on every core: the cores that would no longer accept this
    * portal's origin refuse it, the others' refusals become notes.
    */
-  async function checkFirst(entry: ConfigEntry, value: unknown, inForm: boolean): Promise<ReactNode[] | null> {
+  async function checkFirst(entry: ConfigEntry, value: unknown, inForm: boolean): Promise<Checked | null> {
     if (list == null) return null;
     setBusy(true);
     setLockout(null);
-    let answers: Array<CoreAnswer<null>>;
+    // A portal key may lock this portal out of another core; a sign-in policy value may not apply on another core.
+    const everyCore = PORTAL_ORIGIN_KEYS.includes(entry.key) || floorOf(entry) != null || entry.key === TRUSTED_APPS_KEY;
+    let answers: Array<CoreAnswer<DryRun>>;
     try {
-      answers = await validateOnCores([here, ...(PORTAL_ORIGIN_KEYS.includes(entry.key) ? others : [])], entry.key, value, list.rev);
+      answers = await validateOnCores([here, ...(everyCore ? others : [])], entry.key, value, list.rev);
     } finally {
       setBusy(false);
     }
@@ -196,7 +250,7 @@ export default function ConfigPage() {
     }
     const lockedOut = failures.flatMap((x) => (x.f.kind === "would-lock-out" ? [{ coreId: x.coreId, f: x.f }] : []));
     if (lockedOut.length > 0) {
-      setLockout({ origin: lockedOut[0].f.origin, cores: lockedOut.map((x) => x.coreId), message: lockedOut[0].f.message });
+      setLockout(lockoutOf(lockedOut[0].f, lockedOut.map((x) => x.coreId)));
       return null;
     }
     const mine = answers[0];
@@ -206,11 +260,37 @@ export default function ConfigPage() {
       else setMessage({ tone: "danger", text });
       return null;
     }
-    return answers.slice(1).flatMap((a) => {
-      if ("skipped" in a) return [t("cores.unavailable", { core: a.coreId })];
-      if ("failure" in a) return [t("cores.refused", { core: a.coreId, reason: failureText(a.failure as Exclude<WriteFailure, { kind: "stale" }>) })];
-      return [];
-    });
+    const checked: Checked = { notes: [], notApplied: [], warnings: [] };
+    const shown = (v: unknown) => show(entry, v);
+    // The cores where the value would not apply: its own stricter value, or another reason the core gives.
+    const notHere = (coreLabel: string | null, d: DryRun) => {
+      if (d.wouldApplyHere !== false) return;
+      const params = { core: coreLabel ?? "", value: shown(value), reason: d.notApplied ?? "" };
+      if (d.clampedBy != null) checked.notApplied.push(t(coreLabel == null ? "floorNote.clampedHere" : "floorNote.clampedOn", { ...params, local: shown(d.clampedBy.local) }));
+      else checked.notApplied.push(t(coreLabel == null ? "state.notApplied" : "state.notAppliedOn", params));
+    };
+    // Each warning once, with the cores that gave it when not all of them did.
+    const byWarning = new Map<string, string[]>();
+    const asked = answers.filter((a) => "ok" in a).length;
+    for (const a of answers) {
+      if ("skipped" in a) {
+        checked.notes.push(t("cores.unavailable", { core: a.coreId }));
+        continue;
+      }
+      if ("failure" in a) {
+        // A core of an earlier release does not know a sign-in policy key (404): it does not apply the value.
+        checked.notes.push(
+          a.failure.kind === "not-here"
+            ? t("cores.notChecked", { core: a.coreId })
+            : t("cores.refused", { core: a.coreId, reason: failureText(a.failure as Exclude<WriteFailure, { kind: "stale" }>) }),
+        );
+        continue;
+      }
+      notHere(a === mine ? null : a.coreId, a.ok);
+      for (const w of a.ok.warnings) byWarning.set(w, [...(byWarning.get(w) ?? []), a.coreId]);
+    }
+    for (const [w, ids] of byWarning) checked.warnings.push(ids.length === asked ? w : t("warnings.onCores", { cores: ids.join(", "), warning: w }));
+    return checked;
   }
 
   /**
@@ -218,7 +298,7 @@ export default function ConfigPage() {
    * removal): what each core reads once it is removed, from its files.
    */
   async function removalByCore(entry: ConfigEntry): Promise<ReactNode | null> {
-    if (!PORTAL_ORIGIN_KEYS.includes(entry.key)) return null;
+    if (!PORTAL_ORIGIN_KEYS.includes(entry.key) && entry.key !== TRUSTED_APPS_KEY && floorOf(entry) == null) return null;
     setBusy(true);
     let answers: Array<CoreAnswer<ConfigEntry>>;
     try {
@@ -267,14 +347,18 @@ export default function ConfigPage() {
     setLockout(null);
     try {
       // Always with the revision read: a write never replaces a change made since (409 instead).
-      if (method === "PUT") {
-        await api.admin(keyPath(entry.key), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value, ifRev: rev }) });
-      } else {
-        await api.admin(`${keyPath(entry.key)}?ifRev=${rev}`, { method: "DELETE" });
-      }
+      const answer =
+        method === "PUT"
+          ? await api.admin(keyPath(entry.key), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value, ifRev: rev }) })
+          : await api.admin(`${keyPath(entry.key)}?ifRev=${rev}`, { method: "DELETE" });
       setMessage({
         tone: "success",
-        text: t(method === "PUT" ? "done.set" : "done.unset", { key: entry.key }) + " " + t(appliesKey(entry)),
+        text: (
+          <>
+            {t(method === "PUT" ? "done.set" : "done.unset", { key: entry.key }) + " " + t(appliesKey(entry))}
+            {warningLines(warningsOf(answer))}
+          </>
+        ),
       });
       setEditing(null);
       setRound((r) => r + 1);
@@ -293,11 +377,11 @@ export default function ConfigPage() {
       setEditing({ ...editing, error: draftErrorText(editor, parsed, tr) });
       return;
     }
-    const notes = await checkFirst(entry, parsed.value, true);
-    if (notes == null) return;
+    const checked = await checkFirst(entry, parsed.value, true);
+    if (checked == null) return;
     const ok = await confirm({
       title: t("confirm.setTitle", { key: entry.key }),
-      message: <WriteSummary entry={entry} after={parsed.value} notes={notes} />,
+      message: <WriteSummary entry={entry} after={parsed.value} checked={checked} />,
       confirmLabel: t("confirm.set"),
     });
     if (ok) await write("PUT", entry, parsed.value);
@@ -326,15 +410,15 @@ export default function ConfigPage() {
     if (entry == null || (change.before != null && !("value" in change.before))) return;
     const before = change.before;
     setLockout(null);
-    const notes = before != null ? await checkFirst(entry, before.value, false) : [];
-    if (notes == null) return;
+    const checked = before != null ? await checkFirst(entry, before.value, false) : NOTHING_CHECKED;
+    if (checked == null) return;
     const byCore = before == null ? await removalByCore(entry) : null;
     const ok = await confirm({
       title: t("history.confirmTitle", { key: entry.key, rev }),
       message: (
         <>
           <p className="mb-2">{t(before == null ? "history.confirmUnset" : "history.confirmSet")}</p>
-          <WriteSummary entry={entry} after={before == null ? undefined : before.value} notes={notes} />
+          <WriteSummary entry={entry} after={before == null ? undefined : before.value} checked={checked} />
           {byCore}
         </>
       ),
@@ -348,7 +432,9 @@ export default function ConfigPage() {
   const offered = context?.capabilities ?? [];
   // A key of a capability this core does not offer (the managed store not mounted here) is not listed.
   const entries = (list?.entries ?? []).filter((e) => !LISTED_WHEN_OFFERED.includes(e.capability) || offered.includes(e.capability));
-  const sectionsShown = section == null ? ALL_SECTIONS : [section];
+  const sectionsShown: readonly SectionId[] = section == null ? ALL_SECTIONS : (SECTION_GROUPS[section] ?? [section as SectionId]);
+  // The keys this core lists in the store: a shown section leaves them out (they are edited above).
+  const storeKeys = entries.map((e) => e.key);
   const restartKeys = (lastList?.entries ?? []).filter((e) => e.appliesAt === "restart" && e.source === "platform-db").map((e) => e.key);
 
   /** What a key does: the portal's text for a store key, else the core's configuration comment. */
@@ -422,7 +508,11 @@ export default function ConfigPage() {
         </>
       ),
     },
-    { key: "state", header: t("col.state"), render: (e) => <KeyState entry={e} locked={lockedHere(e)} elsewhere={notAppliedElsewhere(e.key)} /> },
+    {
+      key: "state",
+      header: t("col.state"),
+      render: (e) => <KeyState entry={e} locked={lockedHere(e)} elsewhere={entriesElsewhere(e.key)} show={(v) => show(e, v)} />,
+    },
     {
       key: "actions",
       header: t("col.actions"),
@@ -462,6 +552,7 @@ export default function ConfigPage() {
     const lines: ReactNode[] = [
       <p key="written">{result.written.length > 0 ? t("takeOver.written", { keys: result.written.join(", ") }) : t("takeOver.none")}</p>,
       ...result.skipped.map((s) => <p key={s.key}>{t("takeOver.skipped", { key: s.key, reason: s.reason })}</p>),
+      ...warningLines(result.warnings),
     ];
     setMessage({ tone: result.written.length > 0 ? "success" : "danger", text: <>{lines}</> });
     setRound((r) => r + 1);
@@ -472,14 +563,20 @@ export default function ConfigPage() {
     lockout == null ? null : (
       <Notice tone="danger">
         <div data-testid="lockout">
-          <p className="mb-1">{t("lockout.title", { origin: lockout.origin })}</p>
+          <p className="mb-1">
+            {lockout.kind === "trustedApps"
+              ? t("lockout.trustedAppsTitle", { appId: lockout.appId ?? PORTAL_APP_ID, origin: lockout.origin })
+              : lockout.kind === "secondFactor"
+                ? t("lockout.secondFactorTitle")
+                : t("lockout.title", { origin: lockout.origin })}
+          </p>
           <ul className="mb-1 list-disc pl-6">
             {lockout.cores.map((c) => (
               <li key={c}>{c}</li>
             ))}
           </ul>
           <p className="mb-2 text-sm">{lockout.message}</p>
-          {cors != null && blocked(cors) == null && lockout.origin !== "" && !(Array.isArray(cors.effective) && cors.effective.includes(lockout.origin)) && (
+          {lockout.kind === "origin" && cors != null && blocked(cors) == null && lockout.origin !== "" && !(Array.isArray(cors.effective) && cors.effective.includes(lockout.origin)) && (
             <Button variant="secondary" onClick={() => addOrigin(lockout.origin)}>
               {t("lockout.add", { origin: lockout.origin })}
             </Button>
@@ -499,7 +596,7 @@ export default function ConfigPage() {
         <Link to="?" className={section == null ? "font-medium" : "text-primary underline"}>
           {t("section.all")}
         </Link>
-        {ALL_SECTIONS.map((s) => (
+        {NAV_SECTIONS.map((s) => (
           <Link key={s} to={`?section=${s}`} className={section === s ? "font-medium" : "text-primary underline"}>
             {t(`section.${s}`)}
           </Link>
@@ -537,9 +634,10 @@ export default function ConfigPage() {
       )}
       {list != null &&
         sectionsShown.map((s) => {
-          if ((SHOWN_SECTIONS as readonly string[]).includes(s)) return <ShownSection key={s} section={s as (typeof SHOWN_SECTIONS)[number]} />;
+          if ((SHOWN_SECTIONS as readonly string[]).includes(s)) return <ShownSection key={s} section={s as (typeof SHOWN_SECTIONS)[number]} exclude={storeKeys} />;
           const rows = entries.filter((e) => sectionOf(e.key) === s);
-          if (rows.length === 0 && (section == null || s === "other")) return null;
+          // A core of an earlier release lists none of a section's keys: the section is left out (its files part shows them).
+          if (rows.length === 0 && (section == null || inGroup || s === "other")) return null;
           const open = !folded.includes(s);
           const copyable = takeOverKeys(rows);
           return (
@@ -590,8 +688,17 @@ export default function ConfigPage() {
             label={t(`label.${editedEntry.key}`, { defaultValue: editedEntry.key })}
             draft={editing.draft}
             error={editing.error}
+            portalOrigin={portalOrigin}
             onChange={(draft) => setEditing({ ...editing, draft, error: null })}
           />
+          {editedEntry.key === TRUSTED_APPS_KEY && (
+            <TrustedAppsNotes entry={editedEntry} pinnedOn={[...(editedEntry.pinnedLocal === true ? [coreId ?? ""] : []), ...entriesElsewhere(TRUSTED_APPS_KEY).filter((x) => x.entry.pinnedLocal === true).map((x) => x.coreId)]} />
+          )}
+          {ADMIN_MFA_KEYS.includes(editedEntry.key) && withoutSecondFactor && (
+            <Notice tone="warning">
+              <span data-testid="second-factor-warning">{t("secondFactor.missing")}</span>
+            </Notice>
+          )}
           {editedEntry.stepUp === true && <p className="mb-2 text-sm text-muted">{t("state.stepUp")}</p>}
           {lockoutNotice}
           <div className="flex gap-2">
@@ -652,12 +759,44 @@ function LockIcon(props: { label: string }) {
   );
 }
 
+/** What the confirmation of a write says besides before / after: the other cores' refusals, where it would not apply, the warnings. */
+type Checked = { notes: ReactNode[]; notApplied: ReactNode[]; warnings: ReactNode[] };
+const NOTHING_CHECKED: Checked = { notes: [], notApplied: [], warnings: [] };
+
+/** The text of a floor order (`config:floor.*`). */
+const floorText = (f: FloorOrder) => (f.stricter === "lower" ? (f.zeroIsOff === true ? "floor.lowerZeroOff" : "floor.lower") : `floor.${String(f.stricter)}`);
+
 /** What the core says about a key, as short lines. */
-function KeyState(props: { entry: ConfigEntry; locked: boolean; elsewhere: Array<{ coreId: string; reason: string }> }) {
+function KeyState(props: { entry: ConfigEntry; locked: boolean; elsewhere: Array<{ coreId: string; entry: ConfigEntry }>; show: (v: unknown) => string }) {
   const { t } = useTranslation("config");
   const e = props.entry;
   const lines: ReactNode[] = [];
-  for (const o of props.elsewhere) lines.push(<span key={`na-${o.coreId}`}>{t("state.notAppliedOn", { core: o.coreId, reason: o.reason })}</span>);
+  // A sign-in policy key: which way is stricter, and each core's own value (a laxer store value does not apply there).
+  const floor = floorOf(e);
+  if (floor != null) lines.push(<span key="floor">{t(floorText(floor))}</span>);
+  if (e.clampedBy != null) {
+    lines.push(
+      <span key="clamped" data-testid="clamped-here">
+        {t("floorNote.clampedHere", { local: props.show(e.clampedBy.local), value: props.show(e.value) })}
+      </span>,
+    );
+  } else if (e.localFloor != null) {
+    lines.push(<span key="own">{t("floorNote.ownHere", { value: props.show(e.localFloor.value) })}</span>);
+  }
+  for (const o of props.elsewhere) {
+    const there = o.entry;
+    if (there.clampedBy != null) {
+      lines.push(
+        <span key={`na-${o.coreId}`} data-testid={`clamped-${o.coreId}`}>
+          {t("floorNote.clampedOn", { core: o.coreId, local: props.show(there.clampedBy.local), value: props.show(there.value) })}
+        </span>,
+      );
+    } else if (there.notApplied != null) {
+      lines.push(<span key={`na-${o.coreId}`}>{t("state.notAppliedOn", { core: o.coreId, reason: there.notApplied })}</span>);
+    } else if (there.localFloor != null) {
+      lines.push(<span key={`own-${o.coreId}`}>{t("floorNote.ownOn", { core: o.coreId, value: props.show(there.localFloor.value) })}</span>);
+    }
+  }
   if (props.locked) {
     lines.push(
       <span key="locked">
@@ -667,7 +806,7 @@ function KeyState(props: { entry: ConfigEntry; locked: boolean; elsewhere: Array
     );
   }
   if (e.pinnedLocal === true) lines.push(<span key="pinned">{t("state.pinned")}</span>);
-  if (e.notApplied != null) lines.push(<span key="notApplied">{t("state.notApplied", { reason: e.notApplied })}</span>);
+  if (e.notApplied != null && e.clampedBy == null) lines.push(<span key="notApplied">{t("state.notApplied", { reason: e.notApplied })}</span>);
   if (e.sensitive === true) lines.push(<span key="sensitive">{t("state.sensitive")}</span>);
   if (e.stepUp === true) lines.push(<span key="stepUp">{t("state.stepUp")}</span>);
   if (e.ownerOnly === true) lines.push(<span key="ownerOnly">{t("state.ownerOnly")}</span>);
@@ -682,7 +821,10 @@ function KeyState(props: { entry: ConfigEntry; locked: boolean; elsewhere: Array
 }
 
 /** Before / after of a write, and when it applies. */
-function WriteSummary(props: { entry: ConfigEntry; after: unknown; notes?: ReactNode[] }) {
+function WriteSummary(props: { entry: ConfigEntry; after: unknown; checked?: Checked }) {
+  const notes = props.checked?.notes ?? [];
+  const notApplied = props.checked?.notApplied ?? [];
+  const warnings = props.checked?.warnings ?? [];
   const { t } = useTranslation("config");
   const e = props.entry;
   const hidden = t("state.hidden");
@@ -704,11 +846,31 @@ function WriteSummary(props: { entry: ConfigEntry; after: unknown; notes?: React
           {t(`warn.${e.key}`)}
         </dd>
       )}
-      {props.notes != null && props.notes.length > 0 && (
+      {notApplied.length > 0 && (
+        <dd className="mt-1" data-testid="not-applied-cores">
+          <p>{t("floorNote.title")}</p>
+          <ul className="list-disc pl-6">
+            {notApplied.map((n, i) => (
+              <li key={i}>{n}</li>
+            ))}
+          </ul>
+        </dd>
+      )}
+      {warnings.length > 0 && (
+        <dd className="mt-1 text-danger" data-testid="write-warnings">
+          <p>{t("warnings.title")}</p>
+          <ul className="list-disc pl-6">
+            {warnings.map((n, i) => (
+              <li key={i}>{n}</li>
+            ))}
+          </ul>
+        </dd>
+      )}
+      {notes.length > 0 && (
         <dd className="mt-1 text-danger" data-testid="other-cores">
           <p>{t("cores.notesTitle")}</p>
           <ul className="list-disc pl-6">
-            {props.notes.map((n, i) => (
+            {notes.map((n, i) => (
               <li key={i}>{n}</li>
             ))}
           </ul>
@@ -733,6 +895,8 @@ function ValueField(props: {
   stored?: string;
   draft: string | string[];
   error: string | null;
+  /** The origin this portal is opened from (the trusted applications mark its own entry). */
+  portalOrigin?: string;
   onChange: (draft: string | string[]) => void;
 }) {
   const { t } = useTranslation("config");
@@ -740,10 +904,30 @@ function ValueField(props: {
   const { editor, draft, onChange } = props;
   const base = t(hintKey(editor), hintParams(editor, tr));
   // A key that only lengthens: the value in force is the floor of a write (the core refuses below it, no pre-check here).
+  // A limiter: its lax bound is the release's default.
   const hint =
     editor.kind === "number" && editor.lengthenOnly === true
       ? `${base} ${props.stored == null ? t("hint.lengthenOnlyNone") : t("hint.lengthenOnly", { current: props.stored })}`
-      : base;
+      : (editor.kind === "number" || editor.kind === "duration") && editor.limit === true
+        ? `${base} ${t("hint.limit")}`
+        : base;
+  if (editor.kind === "strict") {
+    return (
+      <div className="mb-3" data-testid="strict-switch">
+        <p className="font-medium">{props.label}</p>
+        <p className="mt-1">{t(`strict.set-${String(editor.value)}`)}</p>
+        <span className="mt-1 block text-sm text-muted">{hint}</span>
+        {props.error != null && (
+          <span role="alert" className="mt-1 block text-sm text-danger">
+            {props.error}
+          </span>
+        )}
+      </div>
+    );
+  }
+  if (editor.kind === "trustedApps") {
+    return <TrustedAppsField label={props.label} hint={hint} error={props.error} draft={Array.isArray(draft) ? draft : [draft]} portalOrigin={props.portalOrigin ?? ""} onChange={onChange} />;
+  }
   if (editor.kind === "boolean") {
     return (
       <div className="mb-3">
@@ -873,5 +1057,87 @@ function ValueField(props: {
     <FormField label={props.label} hint={hint} error={props.error}>
       {control}
     </FormField>
+  );
+}
+
+/**
+ * The trusted applications, one entry per row (app id, origin pattern). The
+ * entry that trusts this portal from the origin it is opened from is marked,
+ * and cannot be removed while it is the only one (the core refuses a value
+ * without it: 409 `would-lock-out`); the core's dry run is the authority.
+ */
+function TrustedAppsField(props: { label: string; hint: string; error: string | null; draft: string[]; portalOrigin: string; onChange: (draft: string[]) => void }) {
+  const { t } = useTranslation("config");
+  const rows = props.draft.map(rowParts);
+  const trustsPortal = (r: { appId: string; origin: string }) =>
+    props.portalOrigin !== "" && entryTrusts({ appId: r.appId.trim(), origin: r.origin.trim() }, PORTAL_APP_ID, props.portalOrigin);
+  const portalRows = rows.filter(trustsPortal).length;
+  const write = (next: Array<{ appId: string; origin: string }>) => props.onChange(next.map((r) => trustedRow(r.appId, r.origin)));
+  return (
+    <fieldset className="mb-3">
+      <legend className="font-medium">{props.label}</legend>
+      <table className="mb-2 w-full text-sm">
+        <thead>
+          <tr>
+            <th className="text-left">{t("trustedApps.appId")}</th>
+            <th className="text-left">{t("trustedApps.origin")}</th>
+            <th>
+              <span className="sr-only">{t("col.actions")}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => {
+            const mine = trustsPortal(r);
+            const only = mine && portalRows === 1;
+            return (
+              <tr key={i} data-testid="trusted-row">
+                <td className="pr-2">
+                  <TextInput aria-label={t("trustedApps.appIdOf", { n: i + 1 })} value={r.appId} onChange={(ev) => write(rows.map((x, j) => (j === i ? { ...x, appId: ev.target.value } : x)))} />
+                </td>
+                <td className="pr-2">
+                  <TextInput aria-label={t("trustedApps.originOf", { n: i + 1 })} value={r.origin} onChange={(ev) => write(rows.map((x, j) => (j === i ? { ...x, origin: ev.target.value } : x)))} />
+                  {mine && <span className="block text-sm text-muted">{only ? t("trustedApps.thisPortalOnly") : t("trustedApps.thisPortal")}</span>}
+                </td>
+                <td>
+                  <Button variant="secondary" disabled={only} aria-label={t("trustedApps.remove", { n: i + 1 })} onClick={() => write(rows.filter((_, j) => j !== i))}>
+                    {t("trustedApps.removeShort")}
+                  </Button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {portalRows === 0 && props.portalOrigin !== "" && (
+        <p className="mb-2 text-sm text-danger" data-testid="no-portal-entry">
+          {t("trustedApps.noPortal", { appId: PORTAL_APP_ID, origin: props.portalOrigin })}
+        </p>
+      )}
+      <Button variant="secondary" onClick={() => write([...rows, { appId: "", origin: "" }])}>
+        {t("trustedApps.add")}
+      </Button>
+      <span className="mt-1 block text-sm text-muted">{props.hint}</span>
+      {props.error != null && (
+        <span role="alert" className="mt-1 block text-sm text-danger">
+          {props.error}
+        </span>
+      )}
+    </fieldset>
+  );
+}
+
+/** Beside the trusted applications' form: how to start (take over from the files), and the cores that keep their own list. */
+function TrustedAppsNotes(props: { entry: ConfigEntry; pinnedOn: string[] }) {
+  const { t } = useTranslation("config");
+  return (
+    <div className="mb-2 text-sm">
+      {props.entry.value === undefined && <p className="mb-2 text-muted">{t("trustedApps.noRow")}</p>}
+      {props.pinnedOn.length > 0 && (
+        <Notice tone="warning">
+          <span data-testid="trusted-pinned">{t("trustedApps.pinned", { cores: props.pinnedOn.join(", ") })}</span>
+        </Notice>
+      )}
+    </div>
   );
 }

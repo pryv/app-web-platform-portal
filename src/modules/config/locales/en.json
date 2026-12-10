@@ -10,6 +10,13 @@
     "signin": "Sign-in pages and apps",
     "registration": "Registration policy",
     "account-policy": "Account policy",
+    "passwords": "Password rules",
+    "signin-attempts": "Failed sign-in attempts",
+    "sessions": "Sessions",
+    "trusted-apps": "Trusted apps",
+    "admin-sessions": "Administrator sessions",
+    "second-factor": "Second factor",
+    "account-policy-files": "Account policy set in the files",
     "apps": "App registration",
     "portal": "Portal",
     "deletions": "Deletions and history",
@@ -36,7 +43,13 @@
     "identity": "Name, home page, support and terms addresses, and the catalogues every app and core loads.",
     "signin": "Where users sign in, reset their password and approve apps, and the addresses and logos access requests may name. Owner only: a change needs config:security and a recent second factor.",
     "registration": "Who may create an account: decided by each core's configuration files, shown here.",
-    "account-policy": "Password rules, session length and second factor: decided by each core's configuration files (the platform store does not hold the sign-in policy). Shown here; changed in the files.",
+    "passwords": "The rules a new password must meet, and when passwords expire. Owner only: a change needs config:security and a recent second factor; it applies to the next password set, not to the passwords in use. A core whose own files set a stricter value keeps it (each key says where). An expiry is refused while a core's password-reset mail or its page is off.",
+    "signin-attempts": "How wrong passwords are slowed down, per account and per client address. The release's defaults are the laxest values the platform store may hold: it never switches a limit off (a core's own files may, on that core). A core whose own files set a stricter value keeps it; a core that tunes these limits in its files writes every key of the block. Owner only.",
+    "sessions": "How long a personal sign-in session lasts (extended at each use: a shorter value shortens a session at its next use) and how long a password-reset link works. A core whose own files set a shorter value keeps it. Owner only.",
+    "trusted-apps": "The apps that may sign users in from a browser, and from which origins. The platform store value replaces each core's list, whole; a core that keeps its own list pins the key in its files, where an origin added here is not trusted. The entry of this portal cannot be removed. To start, Take over from the files copies this core's list. The line stays in each core's files (the core needs it to start). Owner only.",
+    "admin-sessions": "How long an administrator session lasts, how recent a second factor a sensitive act needs, and whether administrators sign in with a second factor. A core whose own files set a stricter value keeps it. Owner only.",
+    "second-factor": "Whether the second factor is on, and the limits of wrong codes. The platform store turns the second factor on, never off: to turn it off on a core, set it in that core's files and give the key back to the files. A core whose own files set a stricter value keeps it. Owner only.",
+    "account-policy-files": "What each core keeps in its own files: the legacy SMS-only selector, the authenticator settings (a change breaks enrolments, or waits for a restart), the SMS provider, the pending second-factor sessions and the password check queue. A core of an earlier release shows its whole sign-in policy here: it is changed in its files.",
     "apps": "Whether accounts may register OAuth apps, what an app of each level may do, the developers' terms, how many apps an account may register and the audiences an app may name (owner only).",
     "portal": "Where this portal is, the addresses it may call the cores from, and the spaces and modules it shows on the platform.",
     "deletions": "What a deletion or an update keeps of an event's history, and who may delete an account. Owner only: a change needs config:security and a recent second factor; each key says when it applies.",
@@ -229,11 +242,37 @@
     "sharedSecrets.maxSizeBytes": "Largest secret",
     "sharedSecrets.maxTtl": "Longest lifetime of a secret",
     "setup.codeTtlHours": "Lifetime of a setup code",
-    "setup.registrationWhilePending": "Registration while the setup is pending"
+    "setup.registrationWhilePending": "Registration while the setup is pending",
+    "auth.passwordComplexityMinLength": "Shortest password",
+    "auth.passwordComplexityMinCharCategories": "Character categories a password needs",
+    "auth.passwordPreventReuseHistoryLength": "Former passwords that may not be reused",
+    "auth.passwordAgeMinDays": "Days before a password may be changed again",
+    "auth.passwordAgeMaxDays": "Days before a password expires",
+    "auth.passwordAttempts.freeFailures": "Wrong passwords before a delay",
+    "auth.passwordAttempts.baseSeconds": "First delay",
+    "auth.passwordAttempts.maxSeconds": "Longest delay",
+    "auth.passwordAttempts.windowSeconds": "Wrong passwords are counted over",
+    "auth.passwordAttempts.perIp.maxFailures": "Wrong passwords per client address",
+    "auth.passwordAttempts.perIp.windowSeconds": "Per client address, counted over",
+    "auth.sessionMaxAge": "Lifetime of a sign-in session",
+    "auth.passwordResetRequestMaxAge": "Lifetime of a password reset link",
+    "auth.trustedApps": "Trusted apps",
+    "admin.session.ttlMinutes": "Lifetime of an administrator session",
+    "admin.session.stepUpMinutes": "How recent a second factor a sensitive act needs",
+    "admin.session.requireMfa": "Administrators sign in with a second factor",
+    "services.mfa.active": "Second factor on",
+    "services.mfa.methods.totp.active": "Authenticator apps (TOTP) on",
+    "services.mfa.allowLoginWhenMethodInactive": "Sign-in when an account's method is off",
+    "services.mfa.attempts.perSession": "Wrong codes per sign-in",
+    "services.mfa.attempts.perAccountWindowSeconds": "Wrong codes are counted over",
+    "services.mfa.attempts.backoff.freeFailures": "Wrong codes before a delay",
+    "services.mfa.attempts.backoff.baseSeconds": "First delay after a wrong code",
+    "services.mfa.attempts.backoff.maxSeconds": "Longest delay after a wrong code"
   },
   "value": {
     "none": "(none)",
     "forever": "forever (0)",
+    "off": "0 (off)",
     "noPeers": "(none)",
     "peer": "{{host}} ({{api}})",
     "terms": "version {{version}}: {{url}}"
@@ -244,11 +283,18 @@
     "oauth.clientMetadataDocuments.client.refreshTokenTTL": "(the platform's)",
     "oauth.clientMetadataDocuments.client.refreshTokenAbsoluteTTL": "(the platform's)"
   },
+  "valueZero": {
+    "auth.passwordAgeMaxDays": "0 (no expiry)"
+  },
   "unit": {
     "days_one": "{{count}} day",
     "days_other": "{{count}} days",
     "hours_one": "{{count}} hour",
     "hours_other": "{{count}} hours",
+    "minutes_one": "{{count}} minute",
+    "minutes_other": "{{count}} minutes",
+    "chars_one": "{{count}} character",
+    "chars_other": "{{count}} characters",
     "mb_one": "{{count}} MB",
     "mb_other": "{{count}} MB",
     "bytes_one": "{{count}} byte",
@@ -271,8 +317,10 @@
   "unitName": {
     "days": "days",
     "hours": "hours",
+    "minutes": "minutes",
     "mb": "MB",
-    "bytes": "bytes"
+    "bytes": "bytes",
+    "chars": "characters"
   },
   "terms": {
     "url": "Address of the terms (https)",
@@ -311,6 +359,46 @@
     "ownerOnly": "A change needs the owner's permission config:security",
     "localOverride": "This core's files say {{value}} (replaced by the platform store)"
   },
+  "floor": {
+    "higher": "A higher value is stricter",
+    "lower": "A lower value is stricter",
+    "lowerZeroOff": "A lower value is stricter; 0 turns the rule off",
+    "true": "On is the strict value: the platform store turns it on only",
+    "false": "Off is the strict value: the platform store turns it off only"
+  },
+  "floorNote": {
+    "ownHere": "This core's files set {{value}}: a platform value laxer than it does not apply here",
+    "ownOn": "The files of {{core}} set {{value}}: a platform value laxer than it does not apply there",
+    "clampedHere": "This core keeps its stricter value {{local}} (set in its files): the platform value {{value}} does not apply here",
+    "clampedOn": "{{core}} keeps its stricter value {{local}} (set in its files): the platform value {{value}} does not apply there",
+    "title": "Where it would not apply:"
+  },
+  "warnings": {
+    "title": "Before you confirm:",
+    "onCores": "{{cores}}: {{warning}}",
+    "line": "Note: {{warning}}"
+  },
+  "secondFactor": {
+    "missing": "Your sign-in did not pass a second factor, and with this value administrators need one: the core refuses the change. Sign in again with your second factor (set one up in the account app first), then repeat. One exception: turning the second factor on through your home core, where it is off, is accepted; enrol a second factor before your next sign-in."
+  },
+  "strict": {
+    "set-true": "Saving turns it on for every core.",
+    "set-false": "Saving turns it off for every core."
+  },
+  "trustedApps": {
+    "appId": "App id",
+    "origin": "Origin pattern",
+    "appIdOf": "App id of entry {{n}}",
+    "originOf": "Origin pattern of entry {{n}}",
+    "thisPortal": "Trusts this portal",
+    "thisPortalOnly": "This portal's entry: keep it, or first add another that trusts this portal",
+    "remove": "Remove entry {{n}}",
+    "removeShort": "Remove",
+    "add": "Add an entry",
+    "noPortal": "No entry trusts this portal ({{appId}} from {{origin}}): the core refuses the change.",
+    "noRow": "No platform store value yet: each core reads its own files. Take over from the files (in the section) copies this core's list to start from.",
+    "pinned": "Pinned to their own files on {{cores}}: an origin added here is not trusted there. An administrator whose account lives on such a core signs in there: add a new portal address to that core's files too."
+  },
   "blocked": {
     "readOnly": "Read-only",
     "filesOnly": "Set in each core's files",
@@ -348,6 +436,11 @@
     "terms": "Both are written together. No terms is the removal of the store value (Back to the files).",
     "duration-none": "An amount and its unit, from {{min}} to {{max}}. None (the platform's) is not a value of the store: give the key back to the files for it.",
     "int": "A whole number from {{min}} to {{max}}.",
+    "int-zeroOff": "0 turns it off, or a whole number from {{nonZeroMin}} to {{max}}.",
+    "limit": "The release's default is the laxest value the platform store may hold (a core's own files may go further on that core).",
+    "strict-true": "The platform store holds on only. To turn it off on a core, set it in that core's files and give this key back to the files.",
+    "strict-false": "The platform store holds off only. To turn it on on a core, set it in that core's files and give this key back to the files.",
+    "trustedApps": "An app id (or * for every app) and an origin pattern: https://portal.example.com, https://*.example.com for any one name under it, http://localhost:* for any port. An entry for every origin (*), or a wildcard over a public or hosting domain (*.com, *.co.uk, *.github.io), is refused in the platform store.",
     "lengthenOnly": "The platform store keeps it {{current}} now: from the portal it may only be lengthened (0 is forever). To shorten it, on a core's shell: node bin/platform-config.js set accountErasure.ledger.retentionDays <days> --shorten-ledger-retention.",
     "lengthenOnlyNone": "No store value yet: it applies on a core only when it keeps the records at least as long as that core's files. Once written, it may only be lengthened from the portal.",
     "int-none":"A whole number from {{min}} to {{max}}. None is not a value of the store: give the key back to the files for it.",
@@ -361,6 +454,13 @@
     "json": "This is not valid JSON.",
     "integer": "Enter a whole number.",
     "range": "Enter a value from {{min}} to {{max}}.",
+    "rangeOrZero": "Enter 0, or a value from {{min}} to {{max}}.",
+    "trustedApp": "Not an entry: \"{{line}}\". Write an app id (no space, comma nor @) and an origin pattern.",
+    "trustedAppAny": "\"{{line}}\" trusts every origin: the platform store refuses it (a core's own files may, with the key pinned).",
+    "trustedAppOrigin": "\"{{line}}\": the origin pattern is not <scheme>://<host>[:<port>] (* only as the whole first label of the host, or as the port).",
+    "trustedAppNearAny": "\"{{line}}\" trusts every host under a public or hosting domain: name a domain of your own.",
+    "trustedAppsEmpty": "Keep one entry at least.",
+    "trustedAppsLong": "The list is too long (at most 20000 characters).",
     "duration": "Enter an amount, such as 10 or 1.5, that makes a whole number of milliseconds.",
     "listSize": "Enter from {{min}} to {{max}} values.",
     "decreasing": "Each value must be smaller than the one before it.",
@@ -453,7 +553,7 @@
     },
     "accountPolicy": {
       "label": "Account policy",
-      "hint": "Password and second-factor rules (shown; changed in the core's files)."
+      "hint": "Password rules, failed sign-in limits, sessions, trusted apps and second factor."
     }
   },
   "about": {
@@ -518,18 +618,43 @@
     "sharedSecrets.enabled": "The one-time hand-off of a secret. Off: access requests give the token in their answer, and single sign-on fails (refused while a core's files turn sso.enabled on). Owner only.",
     "setup.codeTtlHours": "How long a setup code works, in hours (1 to 720). Owner only.",
     "setup.registrationWhilePending": "Whether accounts may register before the platform has its first administrator: closed or open. Owner only.",
+    "auth.passwordComplexityMinLength": "The fewest characters a new password may have (0: no minimum; at most 64 in the platform store). Applies to the next password set or changed, not to the passwords in use.",
+    "auth.passwordComplexityMinCharCategories": "How many of the four character categories (lower case, upper case, digits, other) a new password must hold (0 to 4).",
+    "auth.passwordPreventReuseHistoryLength": "How many former passwords of an account a new one may not repeat (0: any may be reused; at most 50 in the platform store).",
+    "auth.passwordAgeMinDays": "Days a password must be kept before it may be changed again (0: at any time). Below the expiry when passwords expire (refused otherwise).",
+    "auth.passwordAgeMaxDays": "Days after which a password expires and the sign-in asks for a new one through the reset mail (0: no expiry; else 30 days at least in the platform store). Refused while a core's password-reset mail or its page is off.",
+    "auth.passwordAttempts.freeFailures": "Wrong passwords of an account within the counting period before each further one delays the next attempt (never a lock-out). The platform store holds the release's default (5) or fewer.",
+    "auth.passwordAttempts.baseSeconds": "The first delay once the free failures are used; it doubles at each further wrong password up to the longest delay. The platform store holds the release's default (2 seconds) or more.",
+    "auth.passwordAttempts.maxSeconds": "The longest delay between attempts on an account. The platform store holds the release's default (5 minutes) or more (it never switches the delay off).",
+    "auth.passwordAttempts.windowSeconds": "How long wrong passwords of an account are counted. The platform store holds the release's default (15 minutes) or more.",
+    "auth.passwordAttempts.perIp.maxFailures": "Wrong passwords from one client address, whatever the account, before that address is refused until the period ends (every user behind one proxy address shares it). The platform store holds 3 to the release's default (30); it never switches the limit off.",
+    "auth.passwordAttempts.perIp.windowSeconds": "How long wrong passwords from one client address are counted. The platform store holds the release's default (15 minutes) or more.",
+    "auth.trustedApps": "The apps that may drive the browser sign-in and password reset, and from which origins: <appId>@<origin pattern> entries. The platform store value replaces each core's list, whole, except on a core that pins the key to its files. A value that would no longer trust this portal is refused; every wildcard entry is named in the confirmation.",
+    "admin.session.ttlMinutes": "How long an administrator session lasts, renewed by use (5 minutes to 24 hours in the platform store). Applies to the sessions opened or renewed after the change.",
+    "admin.session.stepUpMinutes": "How recent the second factor (or password confirmation) must be for a sensitive act: role grants, owner-only keys, erasures (1 to 60 minutes in the platform store).",
+    "admin.session.requireMfa": "Administrators sign in with their second factor wherever the second factor is on. The platform store turns it on only. Writing it from a session whose sign-in did not pass a second factor is refused.",
+    "services.mfa.attempts.perSession": "Wrong codes one pending second-factor sign-in may take before it ends. The platform store holds 1 to the release's default (5).",
+    "services.mfa.attempts.perAccountWindowSeconds": "How long wrong codes of an account are counted across sign-ins. The platform store holds the release's default (15 minutes) or more.",
+    "services.mfa.attempts.backoff.freeFailures": "Wrong codes of an account before each further one delays the next attempt. The platform store holds the release's default (3) or fewer.",
+    "services.mfa.attempts.backoff.baseSeconds": "The first delay after the free wrong codes; it doubles up to the longest delay. The platform store holds the release's default (2 seconds) or more.",
+    "services.mfa.attempts.backoff.maxSeconds": "The longest delay between second-factor attempts on an account. The platform store holds the release's default (5 minutes) or more.",
     "accountErasure.ledger.retentionDays": "How long the records that prove an erasure are kept, in days; 0 keeps them forever. A store value applies on a core only when it keeps the records at least as long as that core's files (else it says so: not applied there). From the portal it may only be lengthened: a lower value, 0 (forever) to a number of days, or the removal of the store value is refused; shortening it is done on a core's shell with node bin/platform-config.js and --shorten-ledger-retention, recorded in that core's platform trail."
   },
   "sectionToggle": "Show or hide {{section}}",
   "lockout": {
     "title": "This change would lock this portal out: these cores would no longer accept calls from {{origin}}, the address you use now.",
     "one": "This change would lock this portal out: the core would no longer accept calls from {{origin}}. {{message}}",
+    "trustedAppsTitle": "This change would stop this portal ({{appId}} from {{origin}}) from signing in: keep an entry for it. Refused by:",
+    "trustedAppsOne": "This change would stop this portal ({{appId}} from {{origin}}) from signing in. {{message}}",
+    "secondFactorTitle": "Your sign-in did not pass a second factor, and with this value administrators need one. Refused by:",
+    "secondFactorOne": "Refused: your sign-in did not pass a second factor. {{message}}",
     "add": "Add {{origin}} to the other addresses first"
   },
   "cores": {
     "notesTitle": "Checked on the other cores:",
     "unavailable": "{{core}}: not checked, marked unavailable in the core list",
-    "refused": "{{core}}: {{reason}}"
+    "refused": "{{core}}: {{reason}}",
+    "notChecked": "{{core}}: not checked (an earlier release that does not know this key, or your roles do not let you there)"
   },
   "removal": {
     "title": "Once the store value is removed, each core reads its own files:",

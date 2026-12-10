@@ -48,12 +48,24 @@ export function CoreFiles(props: { core: CoreRef }) {
               {t(`files.status.${status}`)} ({groups[status].length})
             </h3>
             <p className="mb-1 text-sm text-muted">{t(`files.hint.${status}`)}</p>
-            <Table<FileLine & { key: string }>
+            <Table<FileLine & { key: string; kept?: true }>
               rows={groups[status]}
               rowKey={(r) => r.key}
               columns={[
                 { key: "key", header: t("col.key"), className: "whitespace-nowrap", render: (r) => <code>{r.key}</code> },
-                { key: "reason", header: t("files.col.reason"), className: "w-full", render: (r) => r.reason },
+                {
+                  key: "reason",
+                  header: t("files.col.reason"),
+                  className: "w-full",
+                  render: (r) =>
+                    r.kept === true ? (
+                      <>
+                        {r.reason} <span data-testid="kept-minimum">{t("files.keptMinimum")}</span>
+                      </>
+                    ) : (
+                      r.reason
+                    ),
+                },
                 { key: "layers", header: t("files.col.layers"), className: "whitespace-nowrap", render: (r) => r.layers.map(layer).join(", ") },
               ]}
             />

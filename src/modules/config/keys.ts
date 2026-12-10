@@ -12,7 +12,7 @@
 export type ListItem = "name" | "url" | "host" | "hostWildcard" | "origin";
 
 /** The unit a whole number counts (shown beside the value and in the form). */
-export type Unit = "days" | "hours" | "mb" | "bytes";
+export type Unit = "days" | "hours" | "minutes" | "mb" | "bytes" | "chars";
 
 /**
  * What a text is, checked in the form as the key's schema does: a mail
@@ -44,13 +44,26 @@ export type Editor =
       zeroIsForever?: true;
       /** The store value may only be lengthened (the core refuses a lower value or a removal): the form shows the value in force. */
       lengthenOnly?: true;
+      /** 0 turns the rule off (shown so); any other value is at least `nonZeroMin`. */
+      zeroIsOff?: true;
+      nonZeroMin?: number;
+      /** A limiter: the lax end of the bounds is the release's default (a store value is never laxer). */
+      limit?: true;
     }
   /**
    * Milliseconds (`seconds`: seconds), edited as an amount and a unit
    * (seconds, minutes, hours, days), within `min..max` (in the key's unit).
    * `nullIsNone`: null (the files' value) is shown so and cannot be written.
+   * `limit`: as for a number.
    */
-  | { kind: "duration"; min: number; max: number; seconds?: true; nullIsNone?: true }
+  | { kind: "duration"; min: number; max: number; seconds?: true; nullIsNone?: true; limit?: true }
+  /**
+   * A switch the platform store holds at its strict value only (`value`):
+   * the form sets it for every core; the other value stays in each core's files.
+   */
+  | { kind: "strict"; value: boolean }
+  /** The trusted applications: `<appId>@<origin pattern>` entries, one per row (one comma-separated text in the store). */
+  | { kind: "trustedApps" }
   /** A list of whole numbers within `min..max`, one per line; `decreasing`: strictly decreasing. */
   | { kind: "numberList"; min: number; max: number; minItems: number; maxItems: number; decreasing?: true; unit?: Unit }
   | { kind: "boolean" }
@@ -128,14 +141,51 @@ export const STORE_SECTIONS: ReadonlyArray<{ id: string; keys?: readonly string[
   { id: "delegation", prefixes: ["delegation."] },
   { id: "shared-secrets", prefixes: ["sharedSecrets."] },
   { id: "setup", prefixes: ["setup."] },
+  // Account policy (sign-in policy).
+  {
+    id: "passwords",
+    keys: [
+      "auth.passwordComplexityMinLength",
+      "auth.passwordComplexityMinCharCategories",
+      "auth.passwordPreventReuseHistoryLength",
+      "auth.passwordAgeMinDays",
+      "auth.passwordAgeMaxDays",
+    ],
+    prefixes: [],
+  },
+  { id: "signin-attempts", prefixes: ["auth.passwordAttempts."] },
+  { id: "sessions", keys: ["auth.sessionMaxAge", "auth.passwordResetRequestMaxAge"], prefixes: [] },
+  { id: "trusted-apps", keys: ["auth.trustedApps"], prefixes: [] },
+  { id: "admin-sessions", prefixes: ["admin.session."] },
+  { id: "second-factor", prefixes: ["services.mfa."] },
 ];
 
 /** Sections shown from this core's effective configuration (not in the platform store). */
-export const SHOWN_SECTIONS = ["registration", "account-policy", "data-files", "services-files"] as const;
+export const SHOWN_SECTIONS = ["registration", "account-policy-files", "data-files", "services-files"] as const;
+
+/** The account policy: the sign-in policy sections of the store, then what stays in each core's files. */
+export const ACCOUNT_POLICY_SECTIONS = [
+  "passwords",
+  "signin-attempts",
+  "sessions",
+  "trusted-apps",
+  "admin-sessions",
+  "second-factor",
+  "account-policy-files",
+] as const;
+
+/** A link that shows several sections (`?section=account-policy`). */
+export const SECTION_GROUPS: Readonly<Record<string, readonly SectionId[]>> = { "account-policy": ACCOUNT_POLICY_SECTIONS };
 
 export type SectionId =
   | "identity"
   | "signin"
+  | "passwords"
+  | "signin-attempts"
+  | "sessions"
+  | "trusted-apps"
+  | "admin-sessions"
+  | "second-factor"
   | "apps"
   | "portal"
   | "deletions"
@@ -161,7 +211,7 @@ export const ALL_SECTIONS: readonly SectionId[] = [
   "identity",
   "signin",
   "registration",
-  "account-policy",
+  ...ACCOUNT_POLICY_SECTIONS,
   "apps",
   "portal",
   "deletions",
@@ -184,6 +234,48 @@ export const ALL_SECTIONS: readonly SectionId[] = [
   "services-files",
   "other",
 ];
+
+/** The section links of the page: a group stands for its sections (listed once, where its first one is). */
+export const NAV_SECTIONS: readonly string[] = ALL_SECTIONS.flatMap((s) => {
+  const group = Object.entries(SECTION_GROUPS).find(([, members]) => members.includes(s));
+  if (group == null) return [s];
+  return group[1][0] === s ? [group[0]] : [];
+});
+
+/**
+ * The sign-in policy keys a core's own value is a minimum for (`floor` in
+ * the core's list): a store value laxer than it does not apply on that core,
+ * and its line in the core's files is never one to remove.
+ */
+export const SIGN_IN_FLOOR_KEYS: readonly string[] = [
+  "auth.passwordComplexityMinLength",
+  "auth.passwordComplexityMinCharCategories",
+  "auth.passwordPreventReuseHistoryLength",
+  "auth.passwordAgeMinDays",
+  "auth.passwordAgeMaxDays",
+  ...["freeFailures", "baseSeconds", "maxSeconds", "windowSeconds", "perIp.maxFailures", "perIp.windowSeconds"].map((k) => `auth.passwordAttempts.${k}`),
+  "auth.sessionMaxAge",
+  "auth.passwordResetRequestMaxAge",
+  "admin.session.ttlMinutes",
+  "admin.session.stepUpMinutes",
+  "admin.session.requireMfa",
+  "services.mfa.active",
+  "services.mfa.methods.totp.active",
+  "services.mfa.allowLoginWhenMethodInactive",
+  ...["perSession", "perAccountWindowSeconds", "backoff.freeFailures", "backoff.baseSeconds", "backoff.maxSeconds"].map((k) => `services.mfa.attempts.${k}`),
+];
+
+/**
+ * The keys whose store value makes administrators need a second factor
+ * wherever it applies: a session whose sign-in did not pass one is refused
+ * (409 `would-lock-out`), but turning `services.mfa.active` on through its
+ * home core where the second factor is off.
+ */
+export const ADMIN_MFA_KEYS: readonly string[] = ["admin.session.requireMfa", "services.mfa.active"];
+
+export const TRUSTED_APPS_KEY = "auth.trustedApps";
+/** The app id this portal signs in with (the core's trusted-apps guard checks it). */
+export const PORTAL_APP_ID = "pryv-platform-portal";
 
 /**
  * Capabilities whose keys are listed only where the core offers the
@@ -365,6 +457,42 @@ const SERVICES: Record<string, Editor> = {
   "setup.registrationWhilePending": { kind: "enum", options: ["closed", "open"] },
 };
 
+const limitInt = (min: number, max: number): Editor => ({ kind: "number", min, max, limit: true });
+const limitSecs = (min: number, max: number): Editor => ({ kind: "duration", min, max, seconds: true, limit: true });
+
+/**
+ * The sign-in policy keys: the bounds are the keys' schemas in the core. A
+ * limiter's lax bound is the release's default; the switches hold their
+ * strict value only.
+ */
+const SIGN_IN_POLICY: Record<string, Editor> = {
+  "auth.passwordComplexityMinLength": int(0, 64, "chars"),
+  "auth.passwordComplexityMinCharCategories": int(0, 4),
+  "auth.passwordPreventReuseHistoryLength": int(0, 50),
+  "auth.passwordAgeMinDays": int(0, 365, "days"),
+  "auth.passwordAgeMaxDays": { kind: "number", min: 0, max: 3650, unit: "days", zeroIsOff: true, nonZeroMin: 30 },
+  "auth.passwordAttempts.freeFailures": limitInt(0, 5),
+  "auth.passwordAttempts.baseSeconds": limitSecs(2, 300),
+  "auth.passwordAttempts.maxSeconds": limitSecs(300, DAY_S),
+  "auth.passwordAttempts.windowSeconds": limitSecs(900, DAY_S),
+  "auth.passwordAttempts.perIp.maxFailures": limitInt(3, 30),
+  "auth.passwordAttempts.perIp.windowSeconds": limitSecs(900, DAY_S),
+  "auth.sessionMaxAge": ms(5 * 60000, 365 * DAY_MS),
+  "auth.passwordResetRequestMaxAge": ms(5 * 60000, 7 * DAY_MS),
+  "auth.trustedApps": { kind: "trustedApps" },
+  "admin.session.ttlMinutes": int(5, 24 * 60, "minutes"),
+  "admin.session.stepUpMinutes": int(1, 60, "minutes"),
+  "admin.session.requireMfa": { kind: "strict", value: true },
+  "services.mfa.active": { kind: "strict", value: true },
+  "services.mfa.methods.totp.active": { kind: "strict", value: true },
+  "services.mfa.allowLoginWhenMethodInactive": { kind: "strict", value: false },
+  "services.mfa.attempts.perSession": limitInt(1, 5),
+  "services.mfa.attempts.perAccountWindowSeconds": limitSecs(900, DAY_S),
+  "services.mfa.attempts.backoff.freeFailures": limitInt(0, 3),
+  "services.mfa.attempts.backoff.baseSeconds": limitSecs(2, 300),
+  "services.mfa.attempts.backoff.maxSeconds": limitSecs(300, DAY_S),
+};
+
 const KNOWN: Record<string, Editor> = {
   "service.name": { kind: "text" },
   "service.home": { kind: "url" },
@@ -392,6 +520,7 @@ const KNOWN: Record<string, Editor> = {
   "portal.customCapabilities": { kind: "list" },
   ...DATA_POLICY,
   ...SERVICES,
+  ...SIGN_IN_POLICY,
 };
 
 const LEVEL_KEY = /^oauth\.clientRegistration\.levels\.[A-Za-z][A-Za-z0-9-]*\.(consent|scopeTemplate|maxGrants)$/;
@@ -430,7 +559,10 @@ export function hintKey(editor: Editor): string {
   if (editor.kind === "list") return editor.item != null && editor.item !== "name" ? `hint.list-${editor.item}` : "hint.list";
   if (editor.kind === "text" && editor.format != null) return `hint.text-${editor.format}${editor.none === true ? "-none" : editor.noneByRemoval === true ? "-noneByRemoval" : ""}`;
   if (editor.kind === "duration" && editor.nullIsNone === true) return "hint.duration-none";
-  if (editor.kind === "number" && editor.min != null && editor.max != null) return editor.nullIsNone === true ? "hint.int-none" : "hint.int";
+  if (editor.kind === "strict") return `hint.strict-${String(editor.value)}`;
+  if (editor.kind === "number" && editor.min != null && editor.max != null) {
+    return editor.nullIsNone === true ? "hint.int-none" : editor.zeroIsOff === true ? "hint.int-zeroOff" : "hint.int";
+  }
   if (editor.kind === "numberList" && editor.decreasing === true) return "hint.numberList-decreasing";
   return `hint.${editor.kind}`;
 }
@@ -476,6 +608,7 @@ export function hintParams(editor: Editor, t: Translate): Record<string, unknown
   if (editor.kind === "duration" || ((editor.kind === "number" || editor.kind === "numberList") && editor.min != null && editor.max != null)) {
     const params: Record<string, unknown> = { min: boundText(editor, editor.min as number, t), max: boundText(editor, editor.max as number, t) };
     if (editor.kind === "numberList") params.maxItems = editor.maxItems;
+    if (editor.kind === "number" && editor.nonZeroMin != null) params.nonZeroMin = boundText(editor, editor.nonZeroMin, t);
     return params;
   }
   return {};
@@ -491,6 +624,8 @@ export function toDraft(editor: Editor, value: unknown): string | string[] {
     return [n == null ? "" : String(n / u.ms), u.id];
   }
   if (editor.kind === "peers") return peersOf(value).map((p) => `${p.host} ${p.api}`);
+  if (editor.kind === "strict") return String(editor.value);
+  if (editor.kind === "trustedApps") return trustedAppEntries(value).map((e) => trustedRow(e.appId, e.origin));
   if (editor.kind === "terms") {
     const v = (value ?? {}) as { url?: unknown; version?: unknown };
     return [typeof v.url === "string" ? v.url : "", typeof v.version === "string" ? v.version : ""];
@@ -506,6 +641,119 @@ function peersOf(value: unknown): Array<{ host: string; api: string }> {
     const o = (p ?? {}) as { host?: unknown; api?: unknown };
     return typeof o.host === "string" && typeof o.api === "string" ? [{ host: o.host, api: o.api }] : [];
   });
+}
+
+// --- trusted applications (`auth.trustedApps`), read as the core's parser does --- //
+
+/** One entry of the trusted applications, as written. */
+export interface TrustedEntry {
+  appId: string;
+  origin: string;
+}
+
+/** Separates the app id from the origin pattern in a row of the trusted-apps form. */
+const ROW_SEP = "\u001f";
+export const trustedRow = (appId: string, origin: string) => `${appId}${ROW_SEP}${origin}`;
+export function rowParts(row: string): TrustedEntry {
+  const at = row.indexOf(ROW_SEP);
+  if (at >= 0) return { appId: row.slice(0, at), origin: row.slice(at + 1) };
+  const last = row.lastIndexOf("@");
+  return last < 0 ? { appId: row, origin: "" } : { appId: row.slice(0, last), origin: row.slice(last + 1) };
+}
+
+/** The entries of a trusted-apps text (`<appId>@<origin>`, comma-separated), empty ones left out; the app id ends at the last `@`. */
+export function trustedAppEntries(value: unknown): TrustedEntry[] {
+  if (typeof value !== "string") return [];
+  return value
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s !== "")
+    .map((s) => {
+      const e = rowParts(s);
+      return { appId: e.appId.trim(), origin: e.origin.trim() };
+    });
+}
+
+export type OriginPattern = { any: true } | { any: false; protocol: string; host: string; subdomainsOf: boolean; port: string | null };
+
+/** An origin pattern as the core reads it (`*`, `<scheme>://<host>[:<port>]`, `*.` as the first label, `:*` any port), or null when it refuses it. */
+export function parseOriginPattern(raw: string): OriginPattern | null {
+  if (raw === "*") return { any: true };
+  let text = raw;
+  let trailing = false;
+  if (text.endsWith("*")) {
+    trailing = true;
+    text = text.slice(0, -1);
+    if (text.endsWith(":")) text = text.slice(0, -1);
+  }
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  if (url.hostname === "") return null;
+  let host = url.hostname;
+  let subdomainsOf = false;
+  if (host.includes("*")) {
+    if (!host.startsWith("*.") || host.slice(2).includes("*") || host.length <= 2) return null;
+    subdomainsOf = true;
+    host = host.slice(2);
+  }
+  const anyPort = trailing && /^[a-z][a-z0-9+.-]*:\/\/[^/?#]+$/i.test(text) && !/:\d+$/.test(text);
+  return { any: false, protocol: url.protocol, host, subdomainsOf, port: anyPort ? null : url.port };
+}
+
+/** Whether a pattern accepts a request from `origin` (`https://portal.example.com`). */
+export function originMatches(pattern: OriginPattern, origin: string): boolean {
+  if (pattern.any) return true;
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== pattern.protocol) return false;
+  if (pattern.port !== null && url.port !== pattern.port) return false;
+  if (pattern.subdomainsOf) return url.hostname.length > pattern.host.length + 1 && url.hostname.endsWith(`.${pattern.host}`);
+  return url.hostname === pattern.host;
+}
+
+/** Whether an entry trusts `appId` calling from `origin` (an entry of app id `*` trusts every app). */
+export function entryTrusts(entry: TrustedEntry, appId: string, origin: string): boolean {
+  if (entry.appId !== appId && entry.appId !== "*") return false;
+  const pattern = parseOriginPattern(entry.origin);
+  return pattern != null && originMatches(pattern, origin);
+}
+
+/**
+ * Second-level labels under which a registry sells names, and hosting
+ * domains where anyone gets a host: a wildcard over one of them trusts near
+ * any origin (the core refuses it in a store value; a heuristic, as the core's).
+ */
+const PUBLIC_SECOND_LEVELS = new Set(
+  "ac ad asso biz co com ed edu firm gen go gob gouv gov gr gv ind info int lg ltd me mil ne net nhs nom or org plc police sch tm".split(" "),
+);
+const HOSTING_DOMAINS = new Set(
+  "github.io gitlab.io herokuapp.com netlify.app vercel.app pages.dev workers.dev web.app firebaseapp.com appspot.com azurewebsites.net cloudfront.net amazonaws.com s3.amazonaws.com blogspot.com onrender.com fly.dev".split(
+    " ",
+  ),
+);
+
+function nearAnyOrigin(p: OriginPattern): boolean {
+  if (p.any) return true;
+  if (!p.subdomainsOf) return false;
+  const labels = p.host.toLowerCase().split(".").filter((l) => l !== "");
+  return labels.length < 2 || (labels.length === 2 && PUBLIC_SECOND_LEVELS.has(labels[0])) || HOSTING_DOMAINS.has(labels.join("."));
+}
+
+/** Why an entry is refused in a store value (a message key of `config:invalid.*`), or null. */
+export function trustedEntryProblem(e: TrustedEntry): string | null {
+  if (!/^[^\s,@]+$/.test(e.appId) || e.origin === "" || /[\s,]/.test(e.origin) || hasControl(e.appId + e.origin)) return "invalid.trustedApp";
+  if (e.origin === "*") return "invalid.trustedAppAny";
+  const pattern = parseOriginPattern(e.origin);
+  if (pattern == null) return "invalid.trustedAppOrigin";
+  return nearAnyOrigin(pattern) ? "invalid.trustedAppNearAny" : null;
 }
 
 export type DraftError = { error: string; bounds?: { min: number; max: number }; count?: number; line?: string };
@@ -589,11 +837,33 @@ export function fromDraft(editor: Editor, draft: string | string[]): { value: un
       const problem = editor.format != null && !(text === "" && editor.none === true) ? textProblem(editor.format, text) : null;
       return problem != null ? { error: problem } : { value: text };
     }
+    case "strict":
+      return { value: editor.value };
+    case "trustedApps": {
+      const rows = Array.isArray(draft) ? draft : draft.split(/[\n,]/);
+      const entries: string[] = [];
+      for (const row of rows) {
+        const parts = rowParts(row);
+        const e = { appId: parts.appId.trim(), origin: parts.origin.trim() };
+        if (e.appId === "" && e.origin === "") continue;
+        const line = `${e.appId}@${e.origin}`;
+        const problem = trustedEntryProblem(e);
+        if (problem != null) return { error: problem, line };
+        entries.push(line);
+      }
+      if (entries.length === 0) return { error: "invalid.trustedAppsEmpty" };
+      const value = entries.join(",");
+      return value.length > 20000 ? { error: "invalid.trustedAppsLong" } : { value };
+    }
     case "number": {
       const text = String(draft).trim();
       if (editor.min != null && editor.max != null) {
         if (text === "" && editor.nullIsNone === true) return { error: "invalid.noneByRemoval" };
-        return wholeNumber(text, editor.min, editor.max);
+        const n = wholeNumber(text, editor.min, editor.max);
+        if ("value" in n && editor.nonZeroMin != null && n.value !== 0 && n.value < editor.nonZeroMin) {
+          return { error: "invalid.rangeOrZero", bounds: { min: editor.nonZeroMin, max: editor.max } };
+        }
+        return n;
       }
       if (!/^-?\d+(\.\d+)?$/.test(text)) return { error: "invalid.number" };
       return { value: Number(text) };
@@ -678,6 +948,11 @@ export function keyValueText(key: string, value: unknown, t: Translate): string 
     return v.url == null && v.version == null ? t("value.none") : t("value.terms", { url: String(v.url ?? ""), version: String(v.version ?? "") });
   }
   if (e.kind === "number" && e.zeroIsForever === true && value === 0) return t("value.forever");
+  if (e.kind === "number" && e.zeroIsOff === true && value === 0) return t(`valueZero.${key}`, { defaultValue: t("value.off") });
+  if (e.kind === "trustedApps" && typeof value === "string") {
+    const entries = trustedAppEntries(value);
+    return entries.length === 0 ? t("value.none") : entries.map((x) => `${x.appId}@${x.origin}`).join(", ");
+  }
   if (e.kind === "number" && e.unit != null && typeof value === "number") return t(`unit.${e.unit}`, { count: value });
   if (e.kind === "numberList" && e.unit != null && Array.isArray(value) && value.length > 0) return t(`unit.${e.unit}List`, { list: value.join(", ") });
   return plain;
