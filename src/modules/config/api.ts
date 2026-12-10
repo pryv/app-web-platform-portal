@@ -285,6 +285,13 @@ export type WriteFailure =
   | { kind: "would-lock-out"; lockout: "origin" | "trustedApps" | "secondFactor"; key: string; origin: string; appId?: string; message: string }
   /** The key's store value may only be lengthened (`current`: the value in force); shortening it is done in each core's files. */
   | { kind: "lengthen-only"; key: string; current: unknown; message: string }
+  /**
+   * The hostings hierarchy would leave out what is in use (409
+   * `platform-config-in-use`): the cores whose hosting it would no longer
+   * list and the active administrator grants whose scope it would no longer
+   * know (20 of each at most; the totals beside).
+   */
+  | { kind: "in-use"; key: string; cores: InUseCore[]; coresTotal: number; grants: InUseGrant[]; grantsTotal: number; message: string }
   | { kind: "invalid"; messages: string[] }
   | { kind: "cross-check"; messages: string[] }
   | { kind: "owner-only" }
@@ -294,6 +301,28 @@ export type WriteFailure =
   | { kind: "not-here" }
   | { kind: "permission"; message: string }
   | { kind: "other"; message: string };
+
+export type InUseCore = { id: string; hosting: string };
+export type InUseGrant = { userId: string; role: string; scope: string };
+
+/** The `data` of a 409 `platform-config-in-use`, items of another shape left out. */
+function inUseFailure(raw: unknown, message: string): Extract<WriteFailure, { kind: "in-use" }> {
+  const data = (raw ?? {}) as Record<string, unknown>;
+  const items = (v: unknown) => (Array.isArray(v) ? (v as Array<Record<string, unknown> | null>).filter((x): x is Record<string, unknown> => x != null && typeof x === "object") : []);
+  const cores = items(data.cores).flatMap((c) => (typeof c.id === "string" ? [{ id: c.id, hosting: typeof c.hosting === "string" ? c.hosting : "" }] : []));
+  const grants = items(data.grants).flatMap((g) =>
+    typeof g.scope === "string" ? [{ userId: typeof g.userId === "string" ? g.userId : "", role: typeof g.role === "string" ? g.role : "", scope: g.scope }] : [],
+  );
+  return {
+    kind: "in-use",
+    key: typeof data.key === "string" ? data.key : "hostings",
+    cores,
+    coresTotal: typeof data.coresTotal === "number" ? Math.max(data.coresTotal, cores.length) : cores.length,
+    grants,
+    grantsTotal: typeof data.grantsTotal === "number" ? Math.max(data.grantsTotal, grants.length) : grants.length,
+    message,
+  };
+}
 
 export function writeFailure(err: unknown): WriteFailure {
   if (!(err instanceof ApiError)) return { kind: "other", message: err instanceof Error ? err.message : String(err) };
@@ -313,6 +342,7 @@ export function writeFailure(err: unknown): WriteFailure {
     const data = (err.data ?? {}) as { key?: unknown; current?: unknown };
     return { kind: "lengthen-only", key: typeof data.key === "string" ? data.key : "", current: data.current, message: err.message };
   }
+  if (err.status === 409 && err.id === "platform-config-in-use") return inUseFailure(err.data, err.message);
   if (err.status === 409) return { kind: "stale" };
   if (err.status === 404) return { kind: "not-here" };
   if (err.stepUpRequired || err.id === "step-up-cancelled") return { kind: "step-up" };

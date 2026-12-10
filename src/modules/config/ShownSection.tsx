@@ -22,7 +22,8 @@ type Row = { key: string; entry: KeyEntry };
  * the password check queue. A core of an earlier release shows it all here.
  */
 const ACCOUNT_POLICY = [/^auth\.password/, /^auth\.sessionMaxAge$/, /^auth\.trustedApps$/, /^services\.mfa\./, /^admin\.session\./];
-// Registration while the setup is pending is a store key since the services keys (section "setup").
+// Registration while the setup is pending is a store key since the services keys (section "setup");
+// the hostings hierarchy is shown here only from a core that does not list it in the store (section "hostings").
 const REGISTRATION = [/^hostings\./];
 /**
  * Data policy the platform store never holds, by design: the record of the
@@ -92,8 +93,10 @@ export default function ShownSection(props: { section: Shown; exclude?: readonly
 
   const patterns = PATTERNS[props.section];
   const keys = current?.keys ?? {};
+  // A store key that holds an object (`hostings`) leaves out its leaves too.
+  const excluded = (k: string) => (props.exclude ?? []).some((x) => k === x || k.startsWith(`${x}.`));
   const rows: Row[] = Object.keys(keys)
-    .filter((k) => patterns.some((p) => p.test(k)) && !(props.exclude ?? []).includes(k))
+    .filter((k) => patterns.some((p) => p.test(k)) && !excluded(k))
     .sort()
     .map((key) => ({ key, entry: keys[key] }));
   const mode = registrationMode(keys.invitationTokens);

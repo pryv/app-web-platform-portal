@@ -1,30 +1,50 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Notice, Table, usePortal } from "../../contract";
+import { Link } from "react-router-dom";
+import { ApiError, Button, Notice, Table, useConfirm, usePortal } from "../../contract";
+import { availabilityAct, availabilityAnswer, availabilityState, type CoreAvailability } from "./availability";
 import { anyPublished, secretDrift, type DriftRow } from "./drift";
 
-interface CoreRow {
+interface CoreRow extends CoreAvailability {
   id: string;
   url: string;
   hosting: string | null;
-  available: boolean;
   userCount?: number;
   /** The core's release, when it publishes it. */
   release?: string | null;
   /** First 8 hex of a keyed hash of each platform-wide secret (owner's `config:security` only). */
   secretFingerprints?: unknown;
+  /** Where the hostings hierarchy the answering core reads places the core's hosting (null: not listed, or no hierarchy). */
+  place?: { region: string; zone: string } | null;
+  /** Whether there is a hierarchy at all (absent: a core of an earlier release). */
+  hierarchy?: boolean;
+}
+
+/** The place of a row, when the answer gives one of the right shape. */
+function placeOf(r: CoreRow): { region: string; zone: string } | null {
+  const p = r.place as { region?: unknown; zone?: unknown } | null | undefined;
+  return p != null && typeof p.region === "string" && typeof p.zone === "string" ? { region: p.region, zone: p.zone } : null;
 }
 
 /**
  * The platform's cores, as the current core lists them (`GET /system/admin/cores`),
- * with their release, and whether they hold the same platform-wide secrets
- * (shown to the owner: the core sends the fingerprints to `config:security` only).
+ * with their hosting and its place in the hostings hierarchy, whether each one
+ * takes new accounts (closed and reopened here by a holder of `cores:write`,
+ * with a recent second factor), their release, and whether they hold the same
+ * platform-wide secrets (shown to the owner: the core sends the fingerprints
+ * to `config:security` only).
  */
 export default function Overview() {
   const { t } = useTranslation("overview");
-  const { api, core, context } = usePortal();
-  // Tagged with the core it was read from, so a core switch shows "loading" again.
+  const { api, core, context, readOnly } = usePortal();
+  // Tagged with the core it was read from, so a core switch shows "loading" again (a reload keeps the rows meanwhile).
   const [result, setResult] = useState<{ core: string | undefined; rows?: CoreRow[]; error?: string } | null>(null);
+  const [round, setRound] = useState(0);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
+  // Who closed a core and when, from the answer of a close (the list says only that it is closed).
+  const [closures, setClosures] = useState<Record<string, { at: number; by: string }>>({});
+  const [dialog, confirm] = useConfirm();
   const coreId = core?.id;
 
   useEffect(() => {
@@ -36,11 +56,98 @@ export default function Overview() {
     return () => {
       live = false;
     };
-  }, [api, coreId]);
+  }, [api, coreId, round]);
   const current = result?.core === coreId ? result : null;
   const rows = current?.rows ?? null;
   const error = current?.error ?? null;
-  const owner = (context?.permissions ?? []).includes("config:security");
+  const permissions = context?.permissions ?? [];
+  const owner = permissions.includes("config:security");
+  // Opening or closing a core is an act of the `cores` capability, under `cores:write` (platform scope).
+  const mayWrite =
+    !readOnly && context?.lockdown.cores !== "readonly" && !(context?.refusedPermissions ?? []).includes("cores:write") && permissions.includes("cores:write");
+
+  function failureText(err: unknown): string {
+    if (err instanceof ApiError) {
+      if (err.id === "core-closed-in-files") return t("availability.error.closedInFiles");
+      if (err.id === "core-not-joined") return t("availability.error.notJoined");
+      if (err.id === "step-up-cancelled" || err.stepUpRequired) return t("availability.error.stepUp");
+      if (err.status === 403 && err.id != null && err.id.startsWith("admin-lockdown")) return t("availability.error.locked");
+      if (err.status === 404) return t("availability.error.notHere");
+    }
+    return t("availability.error.other", { message: err instanceof Error ? err.message : String(err) });
+  }
+
+  async function setAvailability(r: CoreRow, available: boolean) {
+    const ok = await confirm({
+      title: t(available ? "availability.openTitle" : "availability.closeTitle", { core: r.id }),
+      message: <p>{t(available ? "availability.openBody" : "availability.closeBody", { core: r.id })}</p>,
+      confirmLabel: t(available ? "availability.open" : "availability.close"),
+      ...(available ? {} : { tone: "danger" as const }),
+    });
+    if (!ok) return;
+    setBusy(r.id);
+    setMessage(null);
+    try {
+      const body = await api.admin(`admin/cores/${encodeURIComponent(r.id)}/availability`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ available }),
+      });
+      const answer = availabilityAnswer(body);
+      if (answer?.closedAt != null && answer.closedBy != null) setClosures((prev) => ({ ...prev, [r.id]: { at: answer.closedAt as number, by: answer.closedBy as string } }));
+      const nowOpen = answer?.available ?? available;
+      setMessage({ tone: "success", text: t(nowOpen ? "availability.opened" : "availability.closedDone", { core: r.id }) });
+      setRound((x) => x + 1);
+    } catch (err) {
+      setMessage({ tone: "danger", text: failureText(err) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function statusCell(r: CoreRow): ReactNode {
+    const state = availabilityState(r);
+    const act = mayWrite ? availabilityAct(state) : null;
+    const closure = r.closedAt != null && r.closedBy != null ? { at: r.closedAt, by: r.closedBy } : closures[r.id];
+    return (
+      <>
+        <span className={state === "open" || state === "legacy-open" ? undefined : "text-danger"} data-testid={`availability-${r.id}`}>
+          {t(`availability.state.${state}`)}
+        </span>
+        {state === "closed" && closure != null && (
+          <span className="block text-sm text-muted">{t("availability.closedBy", { by: closure.by, at: new Date(closure.at).toLocaleString() })}</span>
+        )}
+        {state === "closedInFiles" && <span className="block text-sm text-muted">{t("availability.closedInFilesHint")}</span>}
+        {state === "joining" && <span className="block text-sm text-muted">{t("availability.joiningHint")}</span>}
+        {act != null && (
+          <Button
+            variant="secondary"
+            className="mt-1 block"
+            disabled={busy != null}
+            aria-label={t(act === "close" ? "availability.closeCore" : "availability.openCore", { core: r.id })}
+            onClick={() => void setAvailability(r, act === "open")}
+          >
+            {t(act === "close" ? "availability.close" : "availability.open")}
+          </Button>
+        )}
+      </>
+    );
+  }
+
+  function hostingCell(r: CoreRow): ReactNode {
+    const place = placeOf(r);
+    return (
+      <>
+        {r.hosting ?? <span className="text-muted">{t("hosting.none")}</span>}
+        {place != null && <span className="block text-sm text-muted">{t("hosting.place", { region: place.region, zone: place.zone })}</span>}
+        {r.hierarchy === true && place == null && (
+          <span className="block text-sm text-danger" data-testid={`unplaced-${r.id}`}>
+            {t("hosting.notListed")}
+          </span>
+        )}
+      </>
+    );
+  }
 
   return (
     <section>
@@ -51,6 +158,7 @@ export default function Overview() {
           {error}
         </p>
       )}
+      {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
       {rows == null && error == null && <p role="status">{t("loading")}</p>}
       {rows && (
         <table className="w-full border-collapse text-left">
@@ -65,16 +173,29 @@ export default function Overview() {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-divider">
+              <tr key={r.id} className="border-b border-divider align-top">
                 <td className="py-1 pr-3">{r.id}</td>
-                <td className="py-1 pr-3">{r.hosting ?? "-"}</td>
-                <td className="py-1 pr-3">{t(r.available ? "available" : "unavailable")}</td>
+                <td className="py-1 pr-3">{hostingCell(r)}</td>
+                <td className="py-1 pr-3">{statusCell(r)}</td>
                 <td className="py-1 pr-3">{typeof r.release === "string" ? r.release : "-"}</td>
                 <td className="py-1 pr-3">{r.userCount ?? "-"}</td>
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+      {rows && (
+        <p className="mt-2 text-sm text-muted">
+          {t("hosting.note")}
+          {permissions.includes("config:read") && (
+            <>
+              {" "}
+              <Link to="/config?section=hostings" className="text-primary underline">
+                {t("hosting.edit")}
+              </Link>
+            </>
+          )}
+        </p>
       )}
       {rows && (
         <section aria-label={t("secrets.title")} className="mt-6">
@@ -89,6 +210,7 @@ export default function Overview() {
           )}
         </section>
       )}
+      {dialog}
     </section>
   );
 }

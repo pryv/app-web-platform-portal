@@ -255,11 +255,20 @@ describe("[PBCF] platform configuration editor", () => {
     const mock = defineMock({ ...configMock, admin: [...configMock.admin!, effectiveRoute] });
     renderModulePage(<ConfigPage />, { mock, permissions: ALL, path: "/page?section=registration" });
     expect((await screen.findByTestId("registration-mode")).textContent).toBe("Registration is open: anyone may create an account.");
-    expect(screen.getByText(/set in the configuration files \(invitationTokens, hostings\); restart to apply/)).toBeTruthy();
-    expect(screen.getByText("hostings.regions.europe.zones.ch.hostings.eu-1.name")).toBeTruthy();
+    expect(screen.getByText(/set in the configuration files \(invitationTokens; hostings too, on a core that does not list them under Hostings\); restart to apply/)).toBeTruthy();
+    // This core lists `hostings` in the platform store (its own section): its leaves are not shown here.
+    expect(screen.queryByText("hostings.regions.europe.zones.ch.hostings.eu-1.name")).toBeNull();
     // No invitation tokens capability nor permission here: no action.
     expect(screen.queryByRole("link", { name: "Manage invitation tokens" })).toBeNull();
     expect(screen.queryAllByRole("button", { name: /^Change / })).toHaveLength(0);
+  });
+
+  it("[PBCF11b] a core of an earlier release, without `hostings` in the store: the hierarchy is shown with the registration policy", async () => {
+    const state = configMock.seed?.() as unknown as ConfigMockState;
+    delete state.keys.hostings;
+    const mock = defineMock({ ...configMock, admin: [...configMock.admin!, effectiveRoute] });
+    renderModulePage(<ConfigPage />, { mock, permissions: ALL, path: "/page?section=registration", state: state as unknown as Record<string, unknown> });
+    expect(await screen.findByText("hostings.regions.europe.zones.ch.hostings.eu-1.name")).toBeTruthy();
   });
 
   it("[PBCF13] registration by invitation (a redacted list): tokens never shown, the tokens page offered with invitations:read", async () => {

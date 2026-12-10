@@ -8,9 +8,48 @@
   "col": {
     "id": "Core",
     "hosting": "Hosting",
-    "status": "Status",
+    "status": "New accounts",
     "release": "Release",
     "users": "Accounts"
+  },
+  "hosting": {
+    "none": "default (none set)",
+    "place": "{{region}} / {{zone}}",
+    "notListed": "not in the hierarchy: list it under Hostings, or change core.hosting in this core's files",
+    "note": "A core's hosting is set in its own files (core.hosting) and changes at its restart; the place shown is the one the hostings hierarchy gives it.",
+    "edit": "Edit the hierarchy"
+  },
+  "availability": {
+    "state": {
+      "open": "open",
+      "closed": "closed by an administrator",
+      "closedInFiles": "closed in this core's files",
+      "joining": "joining the platform",
+      "unavailable": "closed (by its files, before this release recorded why)",
+      "legacy-open": "available",
+      "legacy-closed": "unavailable"
+    },
+    "closedBy": "by {{by}}, {{at}}",
+    "closedInFilesHint": "core.available is false in its files: change it there and restart the core to open it.",
+    "joiningHint": "It opens when its join is acknowledged.",
+    "close": "Close to new accounts",
+    "open": "Reopen",
+    "closeCore": "Close {{core}} to new accounts",
+    "openCore": "Reopen {{core}} to new accounts",
+    "closeTitle": "Close {{core}} to new accounts?",
+    "closeBody": "New accounts are no longer placed on {{core}}, and /reg/hostings counts it as unavailable. Its accounts keep working. The closure stays over its restarts until an administrator reopens it. A recent second factor is asked.",
+    "openTitle": "Reopen {{core}} to new accounts?",
+    "openBody": "New accounts may be created on {{core}} again. A recent second factor is asked.",
+    "opened": "{{core}} takes new accounts again.",
+    "closedDone": "{{core}} is closed to new accounts.",
+    "error": {
+      "closedInFiles": "Refused: this core is closed in its own files (core.available: false). Change them on that core and restart it to open it.",
+      "notJoined": "Refused: this core did not join yet; its join acknowledgement opens it.",
+      "stepUp": "This act needs a recent second factor: confirm your sign-in, then try again.",
+      "locked": "The operator locked the cores on this core: change it through another core.",
+      "notHere": "Your roles do not let you change this core's availability (cores:write at scope platform), or the core is not known here.",
+      "other": "The change failed: {{message}}"
+    }
   },
   "secrets": {
     "title": "Shared secrets",

@@ -1,6 +1,7 @@
 import { ApiError } from "../../contract";
 import { defineMock, type MockCall } from "../../contract/mock";
 import type { FloorOrder } from "./api";
+import { DEFAULT_HOSTING, modelProblem, placeOf, toModel } from "./hostings";
 import { ABUSE_MIN, MAIL_KINDS, MAIL_TEMPLATE_KEYS, PORTAL_APP_ID, TRUSTED_APPS_KEY, entryTrusts, parseOriginPattern, trustedAppEntries, trustedEntryProblem } from "./keys";
 
 /**
@@ -82,6 +83,15 @@ import { ABUSE_MIN, MAIL_KINDS, MAIL_TEMPLATE_KEYS, PORTAL_APP_ID, TRUSTED_APPS_
  * (`homeCore`) where it is off (accepted, with a warning). Trusted-apps
  * writes answer `warnings` (every wildcard entry, a sign-in page no entry
  * trusts). `GET admin/session` answers `secondFactor`.
+ *
+ * From the core release after 2.0.0-rc.104: the hostings hierarchy
+ * (`hostings`, one object, owner-only with a step-up, read at use). A write,
+ * its dry run, the removal of its row or a seed that would leave a core's
+ * hosting (the mock platform's cores, and `coreHostings`) or an active
+ * administrator grant's scope (`grants`) out of the hierarchy answers 409
+ * `platform-config-in-use` `{ key, cores, coresTotal, grants, grantsTotal }`
+ * (20 of each at most); a hierarchy that drops a region an OAuth client is
+ * restricted to (`clientRegions`) answers a warning.
  */
 
 export interface MockKeyDef {
@@ -194,6 +204,12 @@ export interface ConfigMockState {
   homeCore: string;
   /** Keys a core pins to its own files (`platform.configStore.localOnly`), besides a key's own `pinnedLocal` (read by the other cores' lists). */
   pinnedByCore: Record<string, string[]>;
+  /** The hosting each core's files name, besides the mock platform's cores (a core not joined yet, one this portal does not list). */
+  coreHostings: Record<string, string>;
+  /** The active administrator grants (the hostings guard reads their scopes). */
+  grants: Array<{ userId: string; role: string; scope: string }>;
+  /** The regions each OAuth client or publisher is restricted to (a hierarchy that drops one warns). */
+  clientRegions: string[][];
 }
 
 const URL_RE = /^https?:\/\/[^\s"'<>\\@/]+(\/[^\s"'<>\\]*)?$/;
@@ -836,6 +852,7 @@ export function seedConfig(): ConfigMockState {
     ...dataPolicyKeys(),
     ...servicesKeys(),
     ...signInKeys(),
+    hostings: { local: MOCK_HOSTINGS, appliesAt: "live", stepUp: true, ownerOnly: true, capability: "config", check: hostingsCheck },
   };
   return {
     rev: 3,
@@ -860,6 +877,9 @@ export function seedConfig(): ConfigMockState {
     secondFactor: true,
     homeCore: "core-a",
     pinnedByCore: {},
+    coreHostings: {},
+    grants: [{ userId: "id-support", role: "support", scope: "hosting:eu-1" }],
+    clientRegions: [],
     history: [
       {
         rev: 3,
@@ -923,7 +943,75 @@ function stateOf(call: MockCall): ConfigMockState {
   s.secondFactor ??= true;
   s.homeCore ??= "core-a";
   s.pinnedByCore ??= {};
+  s.coreHostings ??= {};
+  s.grants ??= [];
+  s.clientRegions ??= [];
   return s as ConfigMockState;
+}
+
+// --- the hostings hierarchy (one object key, its guard of what is in use) --- //
+
+/** The mock platform's hierarchy in the cores' files: its two cores' hostings under one zone. */
+export const MOCK_HOSTINGS = {
+  regions: {
+    europe: {
+      name: "Europe",
+      zones: { "eu-west": { name: "Western Europe", hostings: { "eu-1": { name: "Europe 1", url: "https://eu-1.mock.test/" }, "eu-2": { name: "Europe 2" } } } },
+    },
+  },
+};
+
+/** As the core's closed schema and value check of `hostings` (the same rules as the form). */
+function hostingsCheck(v: unknown): string | null {
+  if (v == null || typeof v !== "object" || Array.isArray(v) || typeof (v as { regions?: unknown }).regions !== "object") return "must have required property 'regions'";
+  const problem = modelProblem(toModel(v));
+  return problem == null ? null : `${problem.error.replace("invalid.", "")}${problem.line != null ? `: ${problem.line}` : ""}`;
+}
+
+/** The region keys of a hierarchy. */
+const regionsOf = (h: unknown) => toModel(h).map((r) => r.key);
+
+/** As the core's `scopeState`: whether a grant scope names something the hierarchy knows (`platform` and core scopes always). */
+function scopeKnown(scope: string, h: unknown): boolean {
+  const [kind, id] = [scope.slice(0, scope.indexOf(":")), scope.slice(scope.indexOf(":") + 1)];
+  const model = toModel(h);
+  if (kind === "region") return model.some((r) => r.key === id);
+  if (kind === "zone") return model.some((r) => r.zones.some((z) => z.key === id));
+  if (kind === "hosting") return h == null ? id === DEFAULT_HOSTING : placeOf(h, id) != null;
+  return true;
+}
+
+/**
+ * As the core's guard of the hierarchy (`after` undefined: the removal of the
+ * row, the called core's files apply): refused 409 `platform-config-in-use`
+ * when a core's hosting or an active grant's scope it knew is left out;
+ * answers the warning of the OAuth clients restricted to a region it drops.
+ */
+function hostingsGuard(call: MockCall, s: ConfigMockState, after: unknown): string[] {
+  const coreId = coreIdOf(call);
+  const before = effectiveOn(s, "hostings", coreId);
+  const next = after === undefined ? localOf(s, "hostings", s.keys.hostings, coreId) : after;
+  const coreHostings: Record<string, string> = Object.fromEntries(call.cores.map((c) => [c.id, c.hosting ?? DEFAULT_HOSTING]));
+  Object.assign(coreHostings, s.coreHostings);
+  const cores =
+    next == null
+      ? []
+      : Object.entries(coreHostings)
+          .filter(([, h]) => (before == null || placeOf(before, h) != null) && placeOf(next, h) == null)
+          .map(([id, hosting]) => ({ id, hosting }));
+  const grants = s.grants.filter((g) => scopeKnown(g.scope, before) && !scopeKnown(g.scope, next));
+  if (cores.length > 0 || grants.length > 0) {
+    throw new ApiError(
+      409,
+      "platform-config-in-use",
+      `The hostings hierarchy would leave ${cores.length} core(s) and ${grants.length} active administrator grant(s) out: keep them in the hierarchy, or first change the cores' core.hosting (and restart them) and the grants.`,
+      { key: "hostings", cores: cores.slice(0, 20), coresTotal: cores.length, grants: grants.slice(0, 20), grantsTotal: grants.length },
+    );
+  }
+  const kept = new Set(regionsOf(next));
+  const dropped = regionsOf(before).filter((r) => !kept.has(r));
+  const naming = s.clientRegions.filter((list) => list.some((r) => dropped.includes(r))).length;
+  return naming > 0 ? [`${naming} OAuth client(s) and 0 publisher(s) are restricted to a region this hierarchy drops (${dropped.join(", ")}): change their regions`] : [];
 }
 
 /** A core's own files' value of a key. */
@@ -1233,7 +1321,8 @@ export default defineMock({
         trustedAppsGuard(s, key, coreId, body.value);
         const turnsOn = secondFactorGuard(s, key, def, coreId, body.value);
         lengthenOnlyCheck(s, key, def, body.value);
-        const warnings = [...(key === TRUSTED_APPS_KEY ? trustedAppsWarnings(s, coreId, body.value) : []), ...(turnsOn != null ? [turnsOn] : [])];
+        const dropped = key === "hostings" ? hostingsGuard(call, s, body.value) : [];
+        const warnings = [...(key === TRUSTED_APPS_KEY ? trustedAppsWarnings(s, coreId, body.value) : []), ...(turnsOn != null ? [turnsOn] : []), ...dropped];
         const withWarnings = warnings.length > 0 ? { warnings } : {};
         if (validateOnly) {
           checkRev(s, body.ifRev);
@@ -1279,6 +1368,7 @@ export default defineMock({
         lockoutCheck(call, s, key, undefined);
         trustedAppsGuard(s, key, coreIdOf(call), undefined);
         lengthenOnlyCheck(s, key, def, undefined);
+        const dropped = key === "hostings" && s.rows[key] != null ? hostingsGuard(call, s, undefined) : [];
         checkWrite(call, s, def, raw == null ? null : Number(raw));
         const before = s.rows[key];
         if (before == null && def === UNKNOWN_KEY) throw unknownKey(key);
@@ -1289,7 +1379,9 @@ export default defineMock({
         const warnings =
           key === TRUSTED_APPS_KEY && deleted
             ? { warnings: ["each core goes back to the trusted applications of its own files (auth.trustedApps): check the portal and the sign-in pages are listed there"] }
-            : {};
+            : dropped.length > 0
+              ? { warnings: dropped }
+              : {};
         return { key, deleted, ...(def === UNKNOWN_KEY ? {} : { entry: entryView(s, coreIdOf(call), key, def, undefined) }), rev: s.rev, ...warnings };
       },
     },
@@ -1322,6 +1414,7 @@ export default defineMock({
           if (def.localIsDefault === true && !Object.prototype.hasOwnProperty.call(s.localByCore[coreId] ?? {}, key)) continue;
           trustedAppsGuard(s, key, coreId, local);
           if (def.adminMfa === true && !s.secondFactor) secondFactorGuard(s, key, def, "", local);
+          if (key === "hostings") hostingsGuard(call, s, local);
         }
         if (!call.stepUpFresh) throw new ApiError(403, "forbidden", "This act needs a recent second factor.", { stepUp: true });
         const written: string[] = [];

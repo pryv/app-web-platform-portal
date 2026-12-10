@@ -318,8 +318,8 @@ export default async function (systemAPI) {
   it("[SRV7] every module has a mock file, and every mock file belongs to a module", () => {
     const ids = MODULES.map((m) => m.id).sort();
     const mocks = MODULE_MOCKS.map(([id]) => id).sort();
-    // The two examples call routes the shell's mock answers.
-    expect(ids.filter((id) => !mocks.includes(id) && !["overview", "x-example"].includes(id))).toEqual([]);
+    // The example calls routes the shell's mock answers.
+    expect(ids.filter((id) => !mocks.includes(id) && !["x-example"].includes(id))).toEqual([]);
     expect(mocks.filter((id) => !ids.includes(id))).toEqual([]);
   });
 });

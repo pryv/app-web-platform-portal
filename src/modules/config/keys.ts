@@ -4,6 +4,7 @@
  * the keys; a key this table does not know is edited after the type of its
  * current value (text, number, true / false, or JSON).
  */
+import { fromModel, hostingsText, modelProblem, toModel, type RegionItem } from "./hostings";
 
 /**
  * What each item of a list is: the hint of the editor (the core checks the
@@ -74,6 +75,8 @@ export type Editor =
   | { kind: "peers" }
   /** The developer terms: an https address and a version, written together (`{ url, version }`). */
   | { kind: "terms" }
+  /** The hostings hierarchy (regions > zones > hostings), written as a whole; the draft is the form's lists in JSON (`hostings.ts`). */
+  | { kind: "hostings" }
   | { kind: "json" };
 
 /** The mail classes a switch turns on or off (`services.email.send<Kind>`), as the core lists them. */
@@ -113,6 +116,7 @@ export const STORE_SECTIONS: ReadonlyArray<{ id: string; keys?: readonly string[
     prefixes: ["access."],
   },
   { id: "identity", prefixes: ["service."] },
+  { id: "hostings", keys: ["hostings"], prefixes: [] },
   { id: "apps", keys: ["oauth.developerTerms"], prefixes: ["oauth.clientRegistration."] },
   { id: "portal", prefixes: ["portal."] },
   // Data policy.
@@ -179,6 +183,7 @@ export const SECTION_GROUPS: Readonly<Record<string, readonly SectionId[]>> = { 
 
 export type SectionId =
   | "identity"
+  | "hostings"
   | "signin"
   | "passwords"
   | "signin-attempts"
@@ -211,6 +216,7 @@ export const ALL_SECTIONS: readonly SectionId[] = [
   "identity",
   "signin",
   "registration",
+  "hostings",
   ...ACCOUNT_POLICY_SECTIONS,
   "apps",
   "portal",
@@ -518,6 +524,7 @@ const KNOWN: Record<string, Editor> = {
   "portal.url": { kind: "url", none: true },
   "portal.cors.allowedOrigins": { kind: "list", item: "origin" },
   "portal.customCapabilities": { kind: "list" },
+  hostings: { kind: "hostings" },
   ...DATA_POLICY,
   ...SERVICES,
   ...SIGN_IN_POLICY,
@@ -618,6 +625,7 @@ export function hintParams(editor: Editor, t: Translate): Record<string, unknown
 export function toDraft(editor: Editor, value: unknown): string | string[] {
   if (editor.kind === "list" || editor.kind === "numberList") return Array.isArray(value) ? value.map(String) : [];
   if (editor.kind === "json") return value === undefined ? "" : JSON.stringify(value, null, 2);
+  if (editor.kind === "hostings") return JSON.stringify(toModel(value));
   if (editor.kind === "duration") {
     const n = typeof value === "number" ? value * durationScale(editor) : null;
     const u = durationUnit(n);
@@ -632,6 +640,16 @@ export function toDraft(editor: Editor, value: unknown): string | string[] {
   }
   if (value == null) return "";
   return String(value);
+}
+
+/** The form's lists of a hostings draft (JSON of `RegionItem[]`), or null when it is not one. */
+export function hostingsDraft(draft: string | string[]): RegionItem[] | null {
+  try {
+    const parsed = JSON.parse(Array.isArray(draft) ? draft.join("") : draft) as unknown;
+    return Array.isArray(parsed) ? (parsed as RegionItem[]) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The `{ host, api }` items of a peers value (others dropped). */
@@ -870,6 +888,12 @@ export function fromDraft(editor: Editor, draft: string | string[]): { value: un
     }
     case "boolean":
       return { value: draft === "true" };
+    case "hostings": {
+      const model = hostingsDraft(draft);
+      if (model == null) return { error: "invalid.json" };
+      const problem = modelProblem(model);
+      return problem != null ? problem : { value: fromModel(model) };
+    }
     case "json":
       try {
         return { value: JSON.parse(String(draft)) as unknown };
@@ -947,6 +971,7 @@ export function keyValueText(key: string, value: unknown, t: Translate): string 
     const v = value as { url?: unknown; version?: unknown };
     return v.url == null && v.version == null ? t("value.none") : t("value.terms", { url: String(v.url ?? ""), version: String(v.version ?? "") });
   }
+  if (e.kind === "hostings") return value == null ? t("value.noHostings") : (hostingsText(value) ?? plain);
   if (e.kind === "number" && e.zeroIsForever === true && value === 0) return t("value.forever");
   if (e.kind === "number" && e.zeroIsOff === true && value === 0) return t(`valueZero.${key}`, { defaultValue: t("value.off") });
   if (e.kind === "trustedApps" && typeof value === "string") {

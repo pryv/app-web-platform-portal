@@ -1,9 +1,17 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
+import { ApiError } from "../../contract";
 import { defineMock } from "../../contract/mock";
+import App from "../../shell/App";
 import { MockPortalApi } from "../../shell/api/mock";
+import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
+import { ShellProvider } from "../../shell/ShellProvider";
+import { MODULES } from "../../modules";
 import { renderModulePage } from "../config/testHarness";
+import { availabilityAct, availabilityAnswer, availabilityState } from "./availability";
 import { secretDrift } from "./drift";
+import overviewMock, { type OverviewMockState } from "./mock";
 import Overview from "./Overview";
 
 const FP = { "auth.adminAccessKey": "1a2b3c4d", "cluster.peerKey": "5e6f7a8b" };
@@ -70,6 +78,14 @@ describe("[OVSD] cores: release and shared secrets", () => {
     expect(await read("reader", { reader: { "core-a": ["cores:read"] } })).toEqual({});
   });
 
+  it("[OVSD7] the mock platform answers the core list from the overview's mock (without cores:read: refused)", async () => {
+    const api = new MockPortalApi({ mfa: [], permissions: { reader: { "core-a": ["users:read"] } } });
+    const signed = await api.login("reader", "pw");
+    if (signed.kind !== "signed-in") throw new Error("not signed in");
+    const session = await api.openAdminSession(signed.account);
+    await expect(api.adminCall(session, api.scenario.cores[0], "admin/cores")).rejects.toMatchObject({ status: 404 });
+  });
+
   it("[OVSD4] fingerprints of another shape are ignored; all equal is 'same'", () => {
     const rows = secretDrift([
       { id: "a", secretFingerprints: { "auth.adminAccessKey": "1a2b3c4d", "x.other": "abcdef01", bad: "NOT-HEX" } },
@@ -78,5 +94,176 @@ describe("[OVSD] cores: release and shared secrets", () => {
     expect(rows.find((r) => r.key === "auth.adminAccessKey")).toEqual({ key: "auth.adminAccessKey", state: "same", groups: [{ fingerprint: "1a2b3c4d", cores: ["a", "b"] }], unpublished: [] });
     expect(rows.map((r) => r.key)).toContain("x.other");
     expect(rows.map((r) => r.key)).not.toContain("bad");
+  });
+});
+
+const CORES = [
+  { id: "core-a", url: "https://core-a.mock.test/", hosting: "eu-1", available: true },
+  { id: "core-b", url: "https://core-b.mock.test/", hosting: "eu-2", available: true },
+];
+
+function overviewState(edit?: (s: OverviewMockState) => void): Record<string, unknown> {
+  const s = overviewMock.seed?.() as unknown as OverviewMockState;
+  edit?.(s);
+  return s as unknown as Record<string, unknown>;
+}
+
+const statusOf = (id: string) => screen.getByTestId(`availability-${id}`).closest("td") as HTMLElement;
+
+describe("[OVAV] cores: place in the hierarchy, open or closed to new accounts", () => {
+  it("[OVAV1] each state has its words; the switch is offered only where the core would accept it", async () => {
+    const mock = coresMock([
+      core("c-open", { closed: false, closedInFiles: false, joined: true, place: { region: "europe", zone: "eu-west" }, hierarchy: true }),
+      core("c-closed", { available: false, closed: true, closedAt: 1_700_000_000_000, closedBy: "id-owner", closedInFiles: false, joined: true, place: null, hierarchy: true, hosting: "eu-9" }),
+      core("c-files", { available: false, closed: false, closedInFiles: true, joined: true, hierarchy: true }),
+      core("c-join", { available: false, closed: false, closedInFiles: false, joined: false, hierarchy: true }),
+      core("c-old", { available: false, closed: false, closedInFiles: false, joined: true, hierarchy: true }),
+      core("c-legacy", { hosting: null }),
+    ]);
+    renderModulePage(<Overview />, { mock, permissions: ["cores:read", "cores:write", "config:read"] });
+    await screen.findByTestId("availability-c-open");
+    expect(screen.getByTestId("availability-c-open").textContent).toBe("open");
+    expect(within(statusOf("c-open")).getByRole("button", { name: "Close c-open to new accounts" })).toBeTruthy();
+    expect(screen.getByTestId("availability-c-closed").textContent).toBe("closed by an administrator");
+    expect(within(statusOf("c-closed")).getByText(/^by id-owner, /)).toBeTruthy();
+    expect(within(statusOf("c-closed")).getByRole("button", { name: "Reopen c-closed to new accounts" })).toBeTruthy();
+    expect(screen.getByTestId("availability-c-files").textContent).toBe("closed in this core's files");
+    expect(within(statusOf("c-files")).queryByRole("button")).toBeNull();
+    expect(screen.getByTestId("availability-c-join").textContent).toBe("joining the platform");
+    expect(within(statusOf("c-join")).queryByRole("button")).toBeNull();
+    expect(within(statusOf("c-old")).queryByRole("button")).toBeNull();
+    expect(screen.getByTestId("availability-c-legacy").textContent).toBe("available");
+    expect(within(statusOf("c-legacy")).queryByRole("button")).toBeNull();
+    // The hosting and its place; one the hierarchy does not list is said so.
+    const open = screen.getByText("c-open").closest("tr") as HTMLElement;
+    expect(within(open).getByText("europe / eu-west")).toBeTruthy();
+    expect(screen.getByTestId("unplaced-c-closed").textContent).toMatch(/^not in the hierarchy/);
+    expect(screen.queryByTestId("unplaced-c-legacy")).toBeNull();
+    expect(within(screen.getByText("c-legacy").closest("tr") as HTMLElement).getByText("default (none set)")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Edit the hierarchy" }).getAttribute("href")).toBe("/config?section=hostings");
+  });
+
+  it("[OVAV2] without cores:write, or with the cores locked read-only, no switch", async () => {
+    const rows = [core("c-open", { closed: false, closedInFiles: false, joined: true, hierarchy: false })];
+    renderModulePage(<Overview />, { mock: coresMock(rows), permissions: ["cores:read"] });
+    await screen.findByTestId("availability-c-open");
+    expect(screen.queryByRole("button", { name: /to new accounts/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Edit the hierarchy" })).toBeNull();
+  });
+
+  it("[OVAV2b] the operator's lockdown of the cores: no switch", async () => {
+    const rows = [core("c-open", { closed: false, closedInFiles: false, joined: true, hierarchy: false })];
+    renderModulePage(<Overview />, { mock: coresMock(rows), permissions: ["cores:read", "cores:write"], context: { lockdown: { cores: "readonly" } } });
+    await screen.findByTestId("availability-c-open");
+    expect(screen.queryByRole("button", { name: /to new accounts/ })).toBeNull();
+  });
+
+  it("[OVAV3] a core is closed, then reopened, each confirmed; who closed it and when is shown", async () => {
+    const h = renderModulePage(<Overview />, { mock: overviewMock, permissions: ["cores:read", "cores:write"], cores: CORES, state: overviewState() });
+    fireEvent.click(await screen.findByRole("button", { name: "Close core-b to new accounts" }));
+    const dialog = await screen.findByRole("dialog", { name: "Close core-b to new accounts?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close to new accounts" }));
+    expect(await screen.findByText("core-b is closed to new accounts.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("availability-core-b").textContent).toBe("closed by an administrator"));
+    expect(within(statusOf("core-b")).getByText(/^by id-owner, /)).toBeTruthy();
+    expect((h.state as unknown as OverviewMockState).closed["core-b"].by).toBe("id-owner");
+    expect(h.calls).toContain("admin PUT admin/cores/core-b/availability");
+    fireEvent.click(within(statusOf("core-b")).getByRole("button", { name: "Reopen core-b to new accounts" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Reopen core-b to new accounts?" })).getByRole("button", { name: "Reopen" }));
+    expect(await screen.findByText("core-b takes new accounts again.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("availability-core-b").textContent).toBe("open"));
+    expect((h.state as unknown as OverviewMockState).closed["core-b"]).toBeUndefined();
+  });
+
+  it("[OVAV4] the core's refusals are said in words (closed in its files, not joined)", async () => {
+    const rows = [core("c-x", { available: false, closed: true, closedInFiles: false, joined: true, hierarchy: false })];
+    let refusal = new ApiError(409, "core-closed-in-files", "files");
+    const mock = defineMock({
+      admin: [
+        { method: "GET", path: "admin/cores", permission: "cores:read", handle: () => ({ cores: rows }) },
+        {
+          method: "PUT",
+          path: "admin/cores/:coreId/availability",
+          permission: "cores:write",
+          stepUp: true,
+          handle: () => {
+            throw refusal;
+          },
+        },
+      ],
+    });
+    renderModulePage(<Overview />, { mock, permissions: ["cores:read", "cores:write"] });
+    const reopen = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Reopen c-x to new accounts" }));
+      fireEvent.click(within(await screen.findByRole("dialog", { name: "Reopen c-x to new accounts?" })).getByRole("button", { name: "Reopen" }));
+    };
+    await reopen();
+    expect(await screen.findByText(/Refused: this core is closed in its own files \(core\.available: false\)/)).toBeTruthy();
+    refusal = new ApiError(409, "core-not-joined", "join");
+    await reopen();
+    expect(await screen.findByText("Refused: this core did not join yet; its join acknowledgement opens it.")).toBeTruthy();
+  });
+
+  it("[OVAV5] the mock refuses as the core: opening a core closed in its files or not joined (before the second factor); a recent second factor to act", async () => {
+    const h = renderModulePage(<Overview />, {
+      mock: overviewMock,
+      permissions: ["cores:read", "cores:write"],
+      cores: CORES,
+      stepUpFresh: () => false,
+      state: overviewState((s) => {
+        s.closedInFiles = ["core-a"];
+        s.notJoined = ["core-b"];
+      }),
+    });
+    await screen.findByTestId("availability-core-a");
+    const put = (id: string, available: boolean) => h.call("admin", `admin/cores/${id}/availability`, { method: "PUT", body: JSON.stringify({ available }) });
+    await expect(put("core-a", true)).rejects.toMatchObject({ status: 409, id: "core-closed-in-files" });
+    await expect(put("core-b", true)).rejects.toMatchObject({ status: 409, id: "core-not-joined" });
+    await expect(put("core-a", false)).rejects.toMatchObject({ status: 403, data: { stepUp: true } });
+    await expect(put("core-x", false)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("[OVAV6] in the shell: closing a core asks the administrator to confirm the sign-in, then goes through", async () => {
+    const api = new MockPortalApi({ mfa: [] });
+    render(
+      <MemoryRouter initialEntries={["/overview"]}>
+        <ShellProvider api={api} apiRoot="https://reg.mock.test/" local={DEFAULT_LOCAL_SETTINGS} modules={MODULES}>
+          <App modules={MODULES} />
+        </ShellProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "owner" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect((await screen.findByTestId("availability-core-b")).textContent).toBe("open");
+    expect(within(screen.getByText("core-b").closest("tr") as HTMLElement).getByText("europe / eu-west")).toBeTruthy();
+    api.expireStepUp();
+    fireEvent.click(screen.getByRole("button", { name: "Close core-b to new accounts" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Close core-b to new accounts?" })).getByRole("button", { name: "Close to new accounts" }));
+    const stepUp = await screen.findByRole("dialog", { name: "Confirm your sign-in" });
+    fireEvent.change(within(stepUp).getByLabelText(/Password/), { target: { value: "any-password" } });
+    fireEvent.click(within(stepUp).getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText("core-b is closed to new accounts.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("availability-core-b").textContent).toBe("closed by an administrator"));
+  });
+
+  it("[OVAV7] the states and acts, and the answer read back", () => {
+    expect(availabilityState({ available: true })).toBe("legacy-open");
+    expect(availabilityState({ available: false })).toBe("legacy-closed");
+    expect(availabilityState({ available: true, closed: false, joined: true, closedInFiles: false })).toBe("open");
+    expect(availabilityState({ available: false, closed: true, joined: true, closedInFiles: true })).toBe("closedInFiles");
+    expect(availabilityState({ available: false, closed: true, joined: false })).toBe("joining");
+    expect(availabilityAct("open")).toBe("close");
+    expect(availabilityAct("closed")).toBe("open");
+    expect(availabilityAct("closedInFiles")).toBeNull();
+    expect(availabilityAnswer({ core: { id: "a", available: false, closed: true, closedAt: 5, closedBy: "u", closedInFiles: false, joined: true } })).toEqual({
+      available: false,
+      closed: true,
+      closedAt: 5,
+      closedBy: "u",
+      closedInFiles: false,
+      joined: true,
+    });
+    expect(availabilityAnswer({ core: { available: "no" } })).toBeNull();
   });
 });

@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased
+
+The hostings hierarchy in the platform store and the cores' availability, for the core release that adds them (its
+development line: open-pryv.io `038bfba8`). Key descriptions and server snapshot from that commit. Every new field is
+optional and the contract stays 1: against an earlier core the `hostings` key is not listed (the hierarchy stays
+shown with the registration policy) and the overview shows each core's `available` only, without a switch.
+
+### Added
+
+- Platform configuration, section "Hostings (regions and zones)": the regions > zones > hostings hierarchy edited as a
+  tree (keys, names, addresses, descriptions; a region, a zone or a hosting added or removed in place), owner only
+  with a recent second factor. Beside each hosting, the cores whose files name it; the cores whose hosting the edited
+  hierarchy leaves out are named before the save. The form checks the core's rules (keys, a zone or hosting key once
+  in the whole hierarchy, 32 entries at most per node, labels, addresses); translations and the ignored
+  `available` / `availableCore` fields already in the value are kept. "Take over from the files" copies a core's
+  hierarchy as for the other sections.
+- A hierarchy the core refuses because it would leave out what is in use (409 `platform-config-in-use`, on the check
+  before the confirmation, the write, a removal or a revert) is shown as the list of the cores (with their hosting)
+  and of the administrator grants (role, scope, account) it would orphan, with the totals the core gives and a link to
+  the administrators page. The warnings of a write (OAuth clients or publishers restricted to a region the hierarchy
+  drops) are shown before the confirmation and after the write.
+- Overview: each core's place in the hierarchy (`region / zone`), or "not in the hierarchy" in red; whether it takes
+  new accounts: open, closed by an administrator (with who and when, after a close from this page), closed in its own
+  files (no switch: changed in its files), joining the platform (no switch). A holder of `cores:write` closes a core
+  to new accounts or reopens it (confirmed, with a recent second factor, from any core); the core's refusals
+  (`core-closed-in-files`, `core-not-joined`) are said in words. No switch under the operator's lockdown of the cores.
+  A link "Edit the hierarchy" opens the hostings section.
+
+### Changed
+
+- The status column of the overview is now "New accounts".
+- "Registration policy" no longer lists the hierarchy's lines from a core that holds `hostings` in the platform store.
+- The mock answers `GET /system/admin/cores` from the overview module's mock (closures, places), and the platform
+  configuration mock holds `hostings` with the core's in-use guard and warning.
+
 ## 0.10.0 - 2026-12-10
 
 The sign-in policy keys of the platform store, for the core release that adds them (2.0.0-rc.104). Key descriptions

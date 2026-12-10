@@ -55,6 +55,7 @@ import ShownSection from "./ShownSection";
 import RestartBanner from "./RestartBanner";
 import HistoryPanel from "./HistoryPanel";
 import TakeOver, { type CoreTarget } from "./TakeOver";
+import HostingsField, { type HostingCore } from "./HostingsField";
 
 /** The text of `config:appliesAt.*` for a key. */
 const appliesKey = (e: Pick<ConfigEntry, "appliesAt">) =>
@@ -164,6 +165,8 @@ export default function ConfigPage() {
 
   // A change refused because it would lock this portal out: the cores that refuse it, and why.
   const [lockout, setLockout] = useState<{ kind: "origin" | "trustedApps" | "secondFactor"; origin: string; appId?: string; cores: string[]; message: string } | null>(null);
+  // A hostings hierarchy refused because it would leave out cores or administrator grants in use.
+  const [inUse, setInUse] = useState<Extract<WriteFailure, { kind: "in-use" }> | null>(null);
   const [takeOver, setTakeOver] = useState<{ section: string; keys: ConfigEntry[] } | null>(null);
   const tr: Translate = (k, o) => t(k, o ?? {});
   const show = (e: Pick<ConfigEntry, "key" | "sensitive">, v: unknown) => shownValue(e, v, (x) => keyValueText(e.key, x, tr), t("state.hidden"));
@@ -192,6 +195,7 @@ export default function ConfigPage() {
       return t("lockout.one", { origin: f.origin, message: f.message });
     }
     if (f.kind === "lengthen-only") return t("error.lengthen-only", { current: keyValueText(f.key, f.current, tr) });
+    if (f.kind === "in-use") return t("error.in-use", { message: f.message });
     return t(`error.${f.kind}`);
   }
 
@@ -210,6 +214,10 @@ export default function ConfigPage() {
     }
     if (f.kind === "would-lock-out") {
       setLockout(lockoutOf(f, [coreId ?? ""]));
+      return;
+    }
+    if (f.kind === "in-use") {
+      setInUse(f);
       return;
     }
     setMessage({ tone: "danger", text: failureText(f) });
@@ -235,6 +243,7 @@ export default function ConfigPage() {
     if (list == null) return null;
     setBusy(true);
     setLockout(null);
+    setInUse(null);
     // A portal key may lock this portal out of another core; a sign-in policy value may not apply on another core.
     const everyCore = PORTAL_ORIGIN_KEYS.includes(entry.key) || floorOf(entry) != null || entry.key === TRUSTED_APPS_KEY;
     let answers: Array<CoreAnswer<DryRun>>;
@@ -254,6 +263,10 @@ export default function ConfigPage() {
       return null;
     }
     const mine = answers[0];
+    if ("failure" in mine && mine.failure.kind === "in-use") {
+      setInUse(mine.failure);
+      return null;
+    }
     if ("failure" in mine) {
       const text = failureText(mine.failure as Exclude<WriteFailure, { kind: "stale" }>);
       if (inForm && editing != null) setEditing({ ...editing, error: text });
@@ -345,6 +358,7 @@ export default function ConfigPage() {
     setBusy(true);
     setMessage(null);
     setLockout(null);
+    setInUse(null);
     try {
       // Always with the revision read: a write never replaces a change made since (409 instead).
       const answer =
@@ -389,6 +403,7 @@ export default function ConfigPage() {
 
   async function unset(entry: ConfigEntry) {
     setLockout(null);
+    setInUse(null);
     const byCore = await removalByCore(entry);
     const ok = await confirm({
       title: t("confirm.unsetTitle", { key: entry.key }),
@@ -410,6 +425,7 @@ export default function ConfigPage() {
     if (entry == null || (change.before != null && !("value" in change.before))) return;
     const before = change.before;
     setLockout(null);
+    setInUse(null);
     const checked = before != null ? await checkFirst(entry, before.value, false) : NOTHING_CHECKED;
     if (checked == null) return;
     const byCore = before == null ? await removalByCore(entry) : null;
@@ -542,6 +558,8 @@ export default function ConfigPage() {
   ];
 
   const editedEntry = editing == null ? null : (entries.find((e) => e.key === editing.key) ?? null);
+  /** The cores this portal lists, with the hosting their files name (the hostings editor shows them beside each hosting). */
+  const hostingCores: HostingCore[] = (cores ?? []).map((c) => ({ id: c.id, hosting: c.hosting }));
 
   /** The keys of a section "Take over from the files" may copy: no store value, a local value, writable by this administrator. */
   const takeOverKeys = (rows: ConfigEntry[]) =>
@@ -584,6 +602,7 @@ export default function ConfigPage() {
         </div>
       </Notice>
     );
+  const inUseNotice = inUse == null ? null : <InUseNotice failure={inUse} rolesLink={permissions.includes("roles:read")} />;
 
   return (
     <section>
@@ -611,6 +630,7 @@ export default function ConfigPage() {
       )}
       {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
       {editing == null && !historyOpen && lockoutNotice}
+      {editing == null && !historyOpen && inUseNotice}
       {current?.error != null && <Notice tone="danger">{t("error.load", { message: current.error })}</Notice>}
       {current == null && <p role="status">{t("loading")}</p>}
       {lastList?.restartPending != null && (
@@ -689,6 +709,7 @@ export default function ConfigPage() {
             draft={editing.draft}
             error={editing.error}
             portalOrigin={portalOrigin}
+            cores={hostingCores}
             onChange={(draft) => setEditing({ ...editing, draft, error: null })}
           />
           {editedEntry.key === TRUSTED_APPS_KEY && (
@@ -701,6 +722,7 @@ export default function ConfigPage() {
           )}
           {editedEntry.stepUp === true && <p className="mb-2 text-sm text-muted">{t("state.stepUp")}</p>}
           {lockoutNotice}
+          {inUseNotice}
           <div className="flex gap-2">
             <Button type="submit" disabled={busy || stale}>
               {t("action.save")}
@@ -722,6 +744,7 @@ export default function ConfigPage() {
         )}
         {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
         {editing == null && lockoutNotice}
+        {editing == null && inUseNotice}
         {historyOpen && <HistoryPanel round={round} entries={entries} blocked={blocked} busy={busy || stale || list == null} onRevert={(c, rev) => void revert(c, rev)} />}
         <div className="mt-2 flex justify-end">
           <Button variant="secondary" onClick={() => setHistoryOpen(false)}>
@@ -747,6 +770,53 @@ export default function ConfigPage() {
       {/* After the editor and the history, so its confirmation shows over them. */}
       {dialog}
     </section>
+  );
+}
+
+/**
+ * A hostings hierarchy the core refused (409 `platform-config-in-use`): the
+ * cores whose hosting it would no longer list and the administrator grants
+ * whose scope it would no longer know, as the core counts them.
+ */
+function InUseNotice(props: { failure: Extract<WriteFailure, { kind: "in-use" }>; rolesLink: boolean }) {
+  const { t } = useTranslation("config");
+  const f = props.failure;
+  return (
+    <Notice tone="danger">
+      <div data-testid="in-use">
+        <p className="mb-1 font-medium">{t("inUse.title")}</p>
+        {f.coresTotal > 0 && (
+          <>
+            <p>{t("inUse.cores", { count: f.coresTotal })}</p>
+            <ul className="mb-1 list-disc pl-6" aria-label={t("inUse.coresList")}>
+              {f.cores.map((c) => (
+                <li key={c.id}>{t("inUse.core", { core: c.id, hosting: c.hosting })}</li>
+              ))}
+              {f.coresTotal > f.cores.length && <li>{t("inUse.more", { count: f.coresTotal - f.cores.length })}</li>}
+            </ul>
+          </>
+        )}
+        {f.grantsTotal > 0 && (
+          <>
+            <p>{t("inUse.grants", { count: f.grantsTotal })}</p>
+            <ul className="mb-1 list-disc pl-6" aria-label={t("inUse.grantsList")}>
+              {f.grants.map((g, i) => (
+                <li key={`${g.userId}-${g.role}-${g.scope}-${i}`}>{t("inUse.grant", { role: g.role, scope: g.scope, userId: g.userId })}</li>
+              ))}
+              {f.grantsTotal > f.grants.length && <li>{t("inUse.more", { count: f.grantsTotal - f.grants.length })}</li>}
+            </ul>
+            {props.rolesLink && (
+              <p className="mb-1">
+                <Link to="/roles" className="text-primary underline">
+                  {t("inUse.openRoles")}
+                </Link>
+              </p>
+            )}
+          </>
+        )}
+        <p className="text-sm">{t("inUse.hint")}</p>
+      </div>
+    </Notice>
   );
 }
 
@@ -897,11 +967,16 @@ function ValueField(props: {
   error: string | null;
   /** The origin this portal is opened from (the trusted applications mark its own entry). */
   portalOrigin?: string;
+  /** The cores and the hosting each one names (the hostings editor). */
+  cores?: readonly HostingCore[];
   onChange: (draft: string | string[]) => void;
 }) {
   const { t } = useTranslation("config");
   const tr: Translate = (k, o) => t(k, o ?? {});
   const { editor, draft, onChange } = props;
+  if (editor.kind === "hostings") {
+    return <HostingsField label={props.label} hint={t(hintKey(editor))} error={props.error} draft={Array.isArray(draft) ? draft.join("") : draft} cores={props.cores ?? []} onChange={onChange} />;
+  }
   const base = t(hintKey(editor), hintParams(editor, tr));
   // A key that only lengthens: the value in force is the floor of a write (the core refuses below it, no pre-check here).
   // A limiter: its lax bound is the release's default.

@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "pryv/open-pryv.io",
-    "commit": "5c2a076b2c0767e58a9e7429f2cb58a5cc36660b"
+    "commit": "038bfba85b4b9703a4aa2094e296dd5fe7d27751"
   },
   "routes": [
     {
@@ -591,6 +591,15 @@
       "method": "POST",
       "path": "/system/admin/core/restart-workers",
       "methodId": "system.coreWorkers.restart",
+      "auth": "admin",
+      "permission": "cores:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "PUT",
+      "path": "/system/admin/cores/:coreId/availability",
+      "methodId": "system.cores.setAvailability",
       "auth": "admin",
       "permission": "cores:write",
       "breakGlass": false,
@@ -1226,6 +1235,7 @@
     "system.adminSession.updateExpiry",
     "system.adminSession.verifyStepUp",
     "system.coreWorkers.restart",
+    "system.cores.setAvailability",
     "system.dnsRecords.delete",
     "system.dnsRecords.set",
     "system.observability.set",
