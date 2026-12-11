@@ -8,7 +8,8 @@ import { defineMock, type MockCall } from "../../contract/mock";
  * accounts and why not (`closed` by an administrator, `closedInFiles`,
  * `joined`), and its place in the hostings hierarchy (`place`, `hierarchy`).
  * `PUT admin/cores/:coreId/availability` `{ available }` closes or reopens a
- * core (`cores:write`, a recent second factor; 409 `core-closed-in-files` and
+ * core (`cores:write` at the gate, `cores:availability` in the method: 403
+ * `{ permission }` without it; a recent second factor; 409 `core-closed-in-files` and
  * `core-not-joined` before the second factor is asked) and answers
  * `{ core: { id, available, closed, closedAt?, closedBy?, closedInFiles, joined } }`.
  *
@@ -100,11 +101,17 @@ export default defineMock({
       // As the core: the shape, the unknown core and the refusals of an opening come before the second factor.
       check(call) {
         const s = stateOf(call);
-        const core = coreOf(call);
         const body = (call.body ?? {}) as Record<string, unknown>;
         if (typeof body.available !== "boolean" || Object.keys(body).some((k) => k !== "available")) {
-          throw new ApiError(400, "invalid-parameters-format", 'The body must be `{ "available": true | false }`.', { coreId: core.id });
+          throw new ApiError(400, "invalid-parameters-format", 'The body must be `{ "available": true | false }`.', { coreId: call.params.coreId });
         }
+        // Besides `cores:write` (the gate): the lockable `cores:availability`.
+        if (!call.permissions.includes("cores:availability")) {
+          throw new ApiError(403, "forbidden", 'Opening or closing a core to new accounts also needs the permission "cores:availability" from a role granted at scope platform.', {
+            permission: "cores:availability",
+          });
+        }
+        const core = coreOf(call);
         if (body.available !== true) return;
         if (s.notJoined.includes(core.id)) throw new ApiError(409, "core-not-joined", `Core "${core.id}" did not join yet: its join acknowledgement opens it.`, { coreId: core.id });
         if (s.closedInFiles.includes(core.id) || !core.available) {

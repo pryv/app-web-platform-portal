@@ -8,7 +8,7 @@ import { ApiError, type CoreRef } from "../../contract";
  * platform configuration list is read again until the core leaves
  * `restartPending`. The first core whose restart fails stops the run: the cores
  * after it are not touched. A core that cannot be reached (not in the core
- * list, marked unavailable, or not answering before it is asked anything: a
+ * list, not joined to the platform, or not answering before it is asked anything: a
  * core removed from the platform stays in `restartPending`) is left out, and
  * the others go on.
  */
@@ -36,8 +36,8 @@ export type StepStatus = "waiting" | "restarting" | "confirming" | "done" | "fai
 export type FailReason =
   /** The core is not in the portal's core list (the roles do not reach it). */
   | "unlisted"
-  /** The core list marks it unavailable. */
-  | "unavailable"
+  /** The core has not joined the platform (`joined: false`): nothing answers there. A core closed to new accounts is restarted. */
+  | "not-joined"
   /** The core does not answer (asked its state before anything else). */
   | "unreachable"
   /** The core answers 404: the roles do not let this administrator restart it. */
@@ -216,8 +216,8 @@ export async function applyOnAllCores(coreIds: readonly string[], cores: readonl
   for (let i = 0; i < coreIds.length; i++) {
     const core = cores.find((c) => c.id === coreIds[i]);
     let result: "done" | "failed" | "unreachable";
-    if (core == null || !core.available) {
-      deps.onStep({ coreId: coreIds[i], status: "failed", reason: core == null ? "unlisted" : "unavailable" });
+    if (core == null || core.joined === false) {
+      deps.onStep({ coreId: coreIds[i], status: "failed", reason: core == null ? "unlisted" : "not-joined" });
       result = "unreachable";
     } else {
       result = await restartCore(core, deps);

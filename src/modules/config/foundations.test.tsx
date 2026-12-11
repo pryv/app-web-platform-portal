@@ -173,7 +173,7 @@ describe("[PBRS] restart needed: apply on all cores", () => {
     expect(r.last).toEqual({ coreId: "core-a", status: "failed", reason: "still-pending" });
   });
 
-  it("[PBRS8] the run: a core not listed, unavailable or not answering is left out, the others go on; no end seen in time is a timeout", async () => {
+  it("[PBRS8] the run: a core not listed, not joined or not answering is left out, a core closed to new accounts is restarted, the others go on; no end seen in time is a timeout", async () => {
     const calls: string[] = [];
     const deps = (onStep: (s: RestartStep) => void): RestartDeps => ({
       start: async (c) => {
@@ -189,17 +189,23 @@ describe("[PBRS] restart needed: apply on all cores", () => {
       sleep: async () => undefined,
       onStep,
     });
-    const cores: CoreRef[] = [...CORES, { ...CORES[0], id: "core-y", available: false }, { ...CORES[0], id: "core-z" }];
+    const cores: CoreRef[] = [
+      ...CORES,
+      { ...CORES[0], id: "core-y", available: false, joined: false },
+      { ...CORES[0], id: "core-z" },
+      // Closed to new accounts: it still runs, its workers are restarted.
+      { ...CORES[0], id: "core-w", available: false, joined: true },
+    ];
     const steps: RestartStep[] = [];
-    expect(await applyOnAllCores(["core-x", "core-y", "core-z", "core-a"], cores, deps((s) => steps.push(s)))).toBe("partial");
+    expect(await applyOnAllCores(["core-x", "core-y", "core-z", "core-w", "core-a"], cores, deps((s) => steps.push(s)))).toBe("partial");
     expect(steps.filter((s) => s.status === "failed").map((s) => [s.coreId, s.reason])).toEqual([
       ["core-x", "unlisted"],
-      ["core-y", "unavailable"],
+      ["core-y", "not-joined"],
       ["core-z", "unreachable"],
     ]);
-    expect(steps.at(-1)).toMatchObject({ coreId: "core-a", status: "done" });
+    expect(steps.filter((s) => s.status === "done").map((s) => s.coreId)).toEqual(["core-w", "core-a"]);
     // Nothing is asked of a core left out, but the one state read of a core that does not answer.
-    expect(calls).toEqual(["status core-z", "status core-a", "start core-a", "status core-a"]);
+    expect(calls).toEqual(["status core-z", "status core-w", "start core-w", "status core-w", "status core-a", "start core-a", "status core-a"]);
     RESTART_TIMING.maxPolls = 3;
     const r = await runOn({ status: [IDLE, RUN] });
     expect(r.outcome).toBe("failed");

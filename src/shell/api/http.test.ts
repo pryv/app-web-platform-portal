@@ -1,6 +1,29 @@
 import { describe, expect, it } from "vitest";
 import { HttpPortalApi, PORTAL_APP_ID } from "./http";
 import { ApiError, type AdminSession } from "./types";
+import { parseCores } from "./wire";
+
+describe("[HCJN] the core list: which cores joined the platform", () => {
+  it("[HCJN1] `joined` when given; else a `release` of null is a core that never started; a list without either says joined", () => {
+    const base = { url: "https://c.pryv.example.com/", hosting: null };
+    const cores = parseCores({
+      cores: [
+        { ...base, id: "closed", available: false, joined: true, closed: true },
+        { ...base, id: "pre", available: false, joined: false },
+        { ...base, id: "old-pre", available: false, release: null },
+        { ...base, id: "old-closed", available: false, release: "2.0.0-rc.90" },
+        { ...base, id: "older", available: false },
+      ],
+    });
+    expect(cores.map((c) => [c.id, c.available, c.joined])).toEqual([
+      ["closed", false, true],
+      ["pre", false, false],
+      ["old-pre", false, false],
+      ["old-closed", false, true],
+      ["older", false, true],
+    ]);
+  });
+});
 
 interface Call {
   url: string;
@@ -150,8 +173,8 @@ describe("[HTTP] portal API over HTTP", () => {
     expect(calls[1].body).toEqual({ username: "alice" });
     const cores = await api.listCores(ACCOUNT, opened);
     expect(cores).toEqual([
-      { id: "core-a", url: "https://core-a.pryv.example.com/", hosting: "eu", available: true },
-      { id: "core-b", url: "https://core-b.pryv.example.com/", hosting: null, available: false },
+      { id: "core-a", url: "https://core-a.pryv.example.com/", hosting: "eu", available: true, joined: true },
+      { id: "core-b", url: "https://core-b.pryv.example.com/", hosting: null, available: false, joined: true },
     ]);
     expect(await api.portalContext(opened, cores[0])).toEqual({
       coreId: "core-a",

@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "pryv/open-pryv.io",
-    "commit": "038bfba85b4b9703a4aa2094e296dd5fe7d27751"
+    "commit": "2009d13fe35a5b15f5956f539c8f17117f0283c1"
   },
   "routes": [
     {
@@ -927,6 +927,7 @@
     "invitations:write",
     "cores:read",
     "cores:write",
+    "cores:availability",
     "config:read",
     "config:write",
     "config:security",
@@ -979,6 +980,7 @@
     "invitations:write",
     "extId:write",
     "cores:write",
+    "cores:availability",
     "bootstrap:issue",
     "delegation:write"
   ],
@@ -1122,6 +1124,7 @@
       "invitations:write",
       "cores:read",
       "cores:write",
+      "cores:availability",
       "config:read",
       "config:write",
       "config:security",
@@ -1161,6 +1164,7 @@
       "invitations:read",
       "cores:read",
       "cores:write",
+      "cores:availability",
       "config:read",
       "config:write",
       "configEffective:read",

@@ -993,13 +993,16 @@ function hostingsGuard(call: MockCall, s: ConfigMockState, after: unknown): stri
   const next = after === undefined ? localOf(s, "hostings", s.keys.hostings, coreId) : after;
   const coreHostings: Record<string, string> = Object.fromEntries(call.cores.map((c) => [c.id, c.hosting ?? DEFAULT_HOSTING]));
   Object.assign(coreHostings, s.coreHostings);
+  // As the core: the first row (a write or a seed where none is yet) becomes every core's: judged as if there were no hierarchy before.
+  const firstRow = after !== undefined && s.rows.hostings == null;
+  const coresBefore = firstRow ? null : before;
   const cores =
     next == null
       ? []
       : Object.entries(coreHostings)
-          .filter(([, h]) => (before == null || placeOf(before, h) != null) && placeOf(next, h) == null)
+          .filter(([, h]) => (coresBefore == null || placeOf(coresBefore, h) != null) && placeOf(next, h) == null)
           .map(([id, hosting]) => ({ id, hosting }));
-  const grants = s.grants.filter((g) => scopeKnown(g.scope, before) && !scopeKnown(g.scope, next));
+  const grants = s.grants.filter((g) => (scopeKnown(g.scope, before) || (firstRow && scopeKnown(g.scope, null))) && !scopeKnown(g.scope, next));
   if (cores.length > 0 || grants.length > 0) {
     throw new ApiError(
       409,

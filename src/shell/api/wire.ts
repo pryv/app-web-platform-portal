@@ -67,7 +67,18 @@ export function parseRenewal(body: unknown): { expiresAt: number; mfaAt: number 
   return { expiresAt, mfaAt: num(s.mfaAt) };
 }
 
-/** `GET /system/admin/cores`: `{ cores: [{ id, url, hosting, available, userCount }] }`; URLs get a trailing slash. */
+/**
+ * Whether a listed core joined the platform: its `joined`, else (a core list
+ * of an earlier release) a `release` of null means a pre-registered core that
+ * never started; a list without either says nothing: joined.
+ */
+function joinedOf(c: Json): boolean {
+  if (typeof c.joined === "boolean") return c.joined;
+  if ("release" in c) return typeof c.release === "string" && c.release !== "";
+  return true;
+}
+
+/** `GET /system/admin/cores`: `{ cores: [{ id, url, hosting, available, joined?, release?, userCount }] }`; URLs get a trailing slash. */
 export function parseCores(body: unknown): CoreRef[] {
   const list = object(body, "core list").cores;
   if (!Array.isArray(list)) throw new ApiError(0, "invalid-answer", "core list: no cores in the answer");
@@ -78,7 +89,7 @@ export function parseCores(body: unknown): CoreRef[] {
     const id = str(c.id);
     const url = str(c.url);
     if (id == null || url == null || url === "") continue;
-    out.push({ id, url: withSlash(url), hosting: str(c.hosting), available: c.available !== false });
+    out.push({ id, url: withSlash(url), hosting: str(c.hosting), available: c.available !== false, joined: joinedOf(c) });
   }
   return out;
 }

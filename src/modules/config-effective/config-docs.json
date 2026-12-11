@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "pryv/open-pryv.io",
-    "commit": "038bfba85b4b9703a4aa2094e296dd5fe7d27751",
+    "commit": "2009d13fe35a5b15f5956f539c8f17117f0283c1",
     "file": "config/default-config.yml"
   },
   "keys": {

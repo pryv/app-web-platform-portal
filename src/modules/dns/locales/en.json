@@ -53,7 +53,7 @@
     "hint": "Each core's digest of the records it serves, compared with core of this page. A core that missed the reload catches up within 30 seconds.",
     "digest": "Digest of the records this core loaded",
     "loading": "{{core}}: checking...",
-    "unavailable": "{{core}}: unavailable",
+    "unavailable": "{{core}}: not joined to the platform yet",
     "notHere": "{{core}}: your roles do not reach this core",
     "error": "{{core}}: no answer ({{message}})",
     "noDnsServer": "{{core}}: no DNS server on this core",

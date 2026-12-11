@@ -6,7 +6,8 @@ import { parseList, parseSeed, readOnCores, writeFailure, type ConfigEntry, type
 /** A core the page can call: the current one through `api.admin`, another through `api.adminOn`. */
 export interface CoreTarget {
   id: string;
-  available: boolean;
+  /** False: the core has not joined the platform (not asked). A core closed to new accounts is asked. */
+  joined: boolean;
   admin: (path: string, init?: RequestInit) => Promise<unknown>;
 }
 
@@ -115,7 +116,7 @@ export default function TakeOver(props: {
       {unread.length > 0 && (
         <Notice tone="warning">
           {unread.map((a) => (
-            <p key={a.coreId}>{"skipped" in a ? t("cores.unavailable", { core: a.coreId }) : t("takeOver.unread", { core: a.coreId })}</p>
+            <p key={a.coreId}>{"skipped" in a ? t("cores.notJoined", { core: a.coreId }) : t("takeOver.unread", { core: a.coreId })}</p>
           ))}
         </Notice>
       )}

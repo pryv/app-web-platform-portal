@@ -3,7 +3,7 @@
   "nav": "Administration trail",
   "intro": "The administration acts recorded by each core (each core keeps its own trail), most recent first.",
   "loading": "Loading...",
-  "unavailable": "This core is not available.",
+  "unavailable": "This core has not joined the platform yet: nothing answers there.",
   "notHere": "Your roles do not reach this core, or it needs a grant made on this core.",
   "empty": "No record matches.",
   "scanLimit": "The search stopped before the page was full: continue to search earlier records.",

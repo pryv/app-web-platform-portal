@@ -714,7 +714,7 @@
   },
   "cores": {
     "notesTitle": "Checked on the other cores:",
-    "unavailable": "{{core}}: not checked, marked unavailable in the core list",
+    "notJoined": "{{core}}: not checked, it has not joined the platform yet",
     "refused": "{{core}}: {{reason}}",
     "notChecked": "{{core}}: not checked (an earlier release that does not know this key, or your roles do not let you there)"
   },
@@ -771,7 +771,7 @@
     },
     "fail": {
       "unlisted": "{{core}}: not in the cores this portal reaches (your roles do not list it, or it left the platform)",
-      "unavailable": "{{core}}: marked unavailable in the core list",
+      "not-joined": "{{core}}: it has not joined the platform yet",
       "unreachable": "{{core}}: it does not answer, left out",
       "no-answer": "{{core}}: its main process does not answer its workers; look at the core's logs before asking again",
       "not-started": "{{core}}: no restart started, the request may not have reached its main process; ask again",

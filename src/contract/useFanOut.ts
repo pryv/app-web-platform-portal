@@ -8,8 +8,9 @@ import type { CoreRef } from "./types";
  * configuration) read the same route on every core of the platform and show
  * one section per core (`FanOut`). A core whose admin gate refuses the
  * administrator (404: the roles do not reach it, or its local policy wants a
- * grant made on that core) is `not-here`, not an error; a core the list marks
- * unavailable is not called.
+ * grant made on that core) is `not-here`, not an error; a core that has not
+ * joined the platform (`joined: false`) is not called (`unavailable`). A core
+ * closed to new accounts (`available: false`) still runs: it is called.
  */
 export type FanOutResult<T> =
   | { core: CoreRef; status: "loading" }
@@ -46,7 +47,7 @@ export function useFanOut<T>(
       setSettled((prev) => ({ request, byCore: { ...(prev.request === request ? prev.byCore : {}), [result.core.id]: result } }));
     };
     for (const core of cores) {
-      if (!core.available) continue;
+      if (core.joined === false) continue;
       loadRef.current(core).then(
         (data) => settle({ core, status: "ok", data }),
         (err: unknown) => {
@@ -62,7 +63,7 @@ export function useFanOut<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request]);
   const results = cores.map((core): FanOutResult<T> => {
-    if (!core.available) return { core, status: "unavailable" };
+    if (core.joined === false) return { core, status: "unavailable" };
     return (settled.request === request ? settled.byCore[core.id] : undefined) ?? { core, status: "loading" };
   });
   const reload = useCallback(() => setRound((r) => r + 1), []);

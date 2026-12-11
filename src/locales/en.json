@@ -159,12 +159,13 @@
     "confirm": "Confirm",
     "empty": "Nothing to show.",
     "typeToConfirm": "Type {{text}} to confirm",
-    "coreUnavailable": "unavailable",
+    "coreNotJoined": "not joined yet",
+    "coreClosed": "closed to new accounts",
     "placeholder": "This page is not available in this portal version yet."
   },
   "fanOut": {
     "notHere": "Your roles do not reach this core, or it needs a grant made on this core.",
-    "unavailable": "This core is not available.",
+    "unavailable": "This core has not joined the platform yet: nothing answers there.",
     "error": "This core could not be read: {{message}}"
   },
   "home": {

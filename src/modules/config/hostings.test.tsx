@@ -22,6 +22,13 @@ async function openEditor(): Promise<HTMLElement> {
   return screen.findByRole("form", { name: "Change hostings" });
 }
 
+/** The mock's files' hierarchy with eu-2 renamed. */
+const toModelValue = (name: string) => {
+  const m = toModel(MOCK_HOSTINGS);
+  m[0].zones[0].hostings[1].name = name;
+  return fromModel(m);
+};
+
 const type = (form: HTMLElement, label: string, value: string) => fireEvent.change(within(form).getByLabelText(label), { target: { value } });
 
 describe("[PBHO] hostings hierarchy", () => {
@@ -186,6 +193,21 @@ describe("[PBHO] hostings hierarchy", () => {
     expect(f).toEqual({ kind: "in-use", key: "hostings", cores: [{ id: "c1", hosting: "h1" }], coresTotal: 25, grants: [{ userId: "u", role: "support", scope: "zone:z" }], grantsTotal: 1, message: "m" });
     // Another 409 stays a stale revision.
     expect(writeFailure(new ApiError(409, "platform-config-rev-moved", "m"))).toEqual({ kind: "stale" });
+  });
+
+  it("[PBHO12] the first row is judged against every core (a core outside this core's files' hierarchy is refused); a later one is not", async () => {
+    const state = seeded((s) => {
+      s.coreHostings = { "core-c": "eu-9" };
+    });
+    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, path: PAGE, state });
+    const form = await openEditor();
+    type(form, "Name of eu-2", "Europe two");
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(within(await within(form).findByTestId("in-use")).getByText("core-c (hosting eu-9)")).toBeTruthy();
+    // Once a row exists, a core already outside it does not block another change.
+    const s = h.state as unknown as ConfigMockState;
+    s.rows.hostings = { value: MOCK_HOSTINGS, updatedAt: 1, updatedBy: by };
+    await expect(h.call("admin", "admin/platform-config/hostings", { method: "PUT", body: JSON.stringify({ value: toModelValue("Europe two") }) })).resolves.toBeTruthy();
   });
 
   it("[PBHO11] the in-use notice says how many more the core did not list", async () => {

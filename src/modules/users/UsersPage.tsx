@@ -242,7 +242,7 @@ function ExtIdRelease() {
     });
     if (!ok) return;
     setBusy(true);
-    const order: CoreRef[] = [...(core != null ? [core] : []), ...cores.filter((c) => c.id !== core?.id && c.available)];
+    const order: CoreRef[] = [...(core != null ? [core] : []), ...cores.filter((c) => c.id !== core?.id && c.joined !== false)];
     const body = JSON.stringify({ namespace: namespace.trim(), blindedValue: blindedValue.trim(), reason: reason.trim() });
     // Cores whose admin gate refused this administrator (a grant made on that core is needed there).
     const gated: string[] = [];

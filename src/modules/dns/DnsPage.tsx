@@ -108,7 +108,7 @@ export default function DnsPage() {
 
   /** Every core reloads the store rows now (each answers its zone), then the page reads again. */
   async function refreshAll() {
-    await Promise.allSettled(cores.filter((c) => c.available).map((c) => refreshZone(api, c)));
+    await Promise.allSettled(cores.filter((c) => c.joined !== false).map((c) => refreshZone(api, c)));
     setRound((r) => r + 1);
   }
 

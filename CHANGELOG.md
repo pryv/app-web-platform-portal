@@ -3,7 +3,7 @@
 ## Unreleased
 
 The hostings hierarchy in the platform store and the cores' availability, for the core release that adds them (its
-development line: open-pryv.io `038bfba8`). Key descriptions and server snapshot from that commit. Every new field is
+development line: open-pryv.io `2009d13f`). Key descriptions and server snapshot from that commit. Every new field is
 optional and the contract stays 1: against an earlier core the `hostings` key is not listed (the hierarchy stays
 shown with the registration policy) and the overview shows each core's `available` only, without a switch.
 
@@ -22,18 +22,29 @@ shown with the registration policy) and the overview shows each core's `availabl
   the administrators page. The warnings of a write (OAuth clients or publishers restricted to a region the hierarchy
   drops) are shown before the confirmation and after the write.
 - Overview: each core's place in the hierarchy (`region / zone`), or "not in the hierarchy" in red; whether it takes
-  new accounts: open, closed by an administrator (with who and when, after a close from this page), closed in its own
-  files (no switch: changed in its files), joining the platform (no switch). A holder of `cores:write` closes a core
-  to new accounts or reopens it (confirmed, with a recent second factor, from any core); the core's refusals
-  (`core-closed-in-files`, `core-not-joined`) are said in words. No switch under the operator's lockdown of the cores.
-  A link "Edit the hierarchy" opens the hostings section.
+  new accounts: open, closed by an administrator (with who and when, from the list's `closedAt` / `closedBy`), closed
+  in its own files (no switch: changed in its files), joining the platform (no switch). A holder of `cores:write` and
+  `cores:availability` closes a core to new accounts or reopens it (confirmed, with a recent second factor, from any
+  core); the core's refusals (`core-closed-in-files`, `core-not-joined`, the missing `cores:availability`) are said in
+  words and the answer's warnings shown. No switch when `cores:availability` is not held or the operator refuses it
+  (the `gitops` lockdown profile does; the restart of workers stays offered there), nor under the lockdown of the
+  cores. A link "Edit the hierarchy" opens the hostings section.
+- `CoreRef.joined` (module contract, optional): whether a core joined the platform, from the core list's `joined`
+  (or, from a core of an earlier release, a `release` of null for a pre-registered core). Core sections of fan-out
+  pages say "not joined yet" or "closed to new accounts".
 
 ### Changed
 
+- A core closed to new accounts (`available: false`) still runs and serves: the multi-core reads and checks no longer
+  skip it. Only a core that has not joined the platform is left out: the fan-out pages (`useFanOut`, the platform
+  trail, DNS), the platform configuration's checks on every core (lock-out and trusted apps, sign-in policy floors),
+  the removal preview, the take-over comparison, "Apply on all cores", the account search and the OAuth home-core
+  search (which asks such a core last). Before, any core listed unavailable was skipped.
 - The status column of the overview is now "New accounts".
 - "Registration policy" no longer lists the hierarchy's lines from a core that holds `hostings` in the platform store.
-- The mock answers `GET /system/admin/cores` from the overview module's mock (closures, places), and the platform
-  configuration mock holds `hostings` with the core's in-use guard and warning.
+- The mock answers `GET /system/admin/cores` from the overview module's mock (closures, places, `joined`, the
+  `cores:availability` check), and the platform configuration mock holds `hostings` with the core's in-use guard
+  (the first row judged against every core) and warning.
 
 ## 0.10.0 - 2026-12-10
 

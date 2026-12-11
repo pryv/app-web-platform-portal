@@ -198,32 +198,34 @@ export async function validateWrite(
 type Admin = (path: string, init?: RequestInit) => Promise<unknown>;
 
 /** What one core answered to a check or a read made on every core. */
-export type CoreAnswer<T> = { coreId: string } & ({ ok: T } | { failure: WriteFailure } | { skipped: "unavailable" });
+export type CoreAnswer<T> = { coreId: string } & ({ ok: T } | { failure: WriteFailure } | { skipped: "not-joined" });
+
+/**
+ * A core a check or a read is made on. `joined: false`: a pre-registered core
+ * that has not joined the platform (nothing answers there), not asked. A core
+ * closed to new accounts still runs and serves: it is asked.
+ */
+export type CoreCall = { id: string; joined?: boolean; admin: Admin };
 
 /**
  * The dry run of a write on each of `cores` (the current one included when
- * listed): what each would refuse it with, or null. A core marked unavailable
- * is not asked.
+ * listed): what each would refuse it with, or null. A core that has not
+ * joined is not asked.
  */
-export async function validateOnCores(
-  cores: Array<{ id: string; available: boolean; admin: Admin }>,
-  key: string,
-  value: unknown,
-  ifRev: number,
-): Promise<Array<CoreAnswer<DryRun>>> {
+export async function validateOnCores(cores: CoreCall[], key: string, value: unknown, ifRev: number): Promise<Array<CoreAnswer<DryRun>>> {
   return Promise.all(
     cores.map(async (c): Promise<CoreAnswer<DryRun>> => {
-      if (!c.available) return { coreId: c.id, skipped: "unavailable" };
+      if (c.joined === false) return { coreId: c.id, skipped: "not-joined" };
       return { coreId: c.id, ...(await validateWrite(c.admin, key, value, ifRev)) };
     }),
   );
 }
 
-/** A read on each of `cores` (`GET <path>`), parsed. */
-export async function readOnCores<T>(cores: Array<{ id: string; available: boolean; admin: Admin }>, path: string, parse: (body: unknown) => T): Promise<Array<CoreAnswer<T>>> {
+/** A read on each of `cores` (`GET <path>`), parsed; a core that has not joined is not asked. */
+export async function readOnCores<T>(cores: CoreCall[], path: string, parse: (body: unknown) => T): Promise<Array<CoreAnswer<T>>> {
   return Promise.all(
     cores.map(async (c): Promise<CoreAnswer<T>> => {
-      if (!c.available) return { coreId: c.id, skipped: "unavailable" };
+      if (c.joined === false) return { coreId: c.id, skipped: "not-joined" };
       try {
         return { coreId: c.id, ok: parse(await c.admin(path)) };
       } catch (err) {

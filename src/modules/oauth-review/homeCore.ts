@@ -84,8 +84,8 @@ export function publisherKey(userId: string): string {
 
 /**
  * Run `run` on the home core of the account behind `key`: the core
- * remembered for it first, then the current core, then the other available
- * cores, the cores listed as unavailable last, leaving out the cores that
+ * remembered for it first, then the current core, then the other joined
+ * cores, the cores listed as not joined last, leaving out the cores that
  * answered 421 for it before. A 421 moves on; a core that cannot be reached
  * (status 0 or 5xx) moves on too, and so does a 404 from a core other than
  * the current one (the administrator's roles do not reach it): both are named
@@ -103,7 +103,9 @@ export async function onHomeCore<T>(
   const all = [...(current != null ? [current] : []), ...cores.filter((c) => c.id !== current?.id)].filter((c) => !skipped.has(c.id));
   const remembered = all.find((c) => c.id === homeCores.get(key));
   const rest = all.filter((c) => c !== remembered);
-  const order = [...(remembered != null ? [remembered] : []), ...rest.filter((c) => c.available || c === current), ...rest.filter((c) => !c.available && c !== current)];
+  // A core closed to new accounts still holds accounts: only a core that has not joined comes last.
+  const joined = (c: CoreRef) => c.joined !== false;
+  const order = [...(remembered != null ? [remembered] : []), ...rest.filter((c) => joined(c) || c === current), ...rest.filter((c) => !joined(c) && c !== current)];
   const unreached: string[] = [];
   const refused: string[] = [];
   for (const core of order) {

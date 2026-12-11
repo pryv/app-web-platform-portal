@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { ApiError, Button, Notice, Table, useConfirm, usePortal } from "../../contract";
-import { availabilityAct, availabilityAnswer, availabilityState, type CoreAvailability } from "./availability";
+import { AVAILABILITY_PERMISSIONS, availabilityAct, availabilityAnswer, availabilityState, warningsOf, type CoreAvailability } from "./availability";
 import { anyPublished, secretDrift, type DriftRow } from "./drift";
 
 interface CoreRow extends CoreAvailability {
@@ -41,9 +41,7 @@ export default function Overview() {
   const [result, setResult] = useState<{ core: string | undefined; rows?: CoreRow[]; error?: string } | null>(null);
   const [round, setRound] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
-  // Who closed a core and when, from the answer of a close (the list says only that it is closed).
-  const [closures, setClosures] = useState<Record<string, { at: number; by: string }>>({});
+  const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string; warnings?: string[] } | null>(null);
   const [dialog, confirm] = useConfirm();
   const coreId = core?.id;
 
@@ -62,9 +60,13 @@ export default function Overview() {
   const error = current?.error ?? null;
   const permissions = context?.permissions ?? [];
   const owner = permissions.includes("config:security");
-  // Opening or closing a core is an act of the `cores` capability, under `cores:write` (platform scope).
+  // Opening or closing a core is an act of the `cores` capability, under `cores:write` and `cores:availability`
+  // (platform scope); the operator may refuse `cores:availability` alone (the `gitops` lockdown does).
+  const refused = context?.refusedPermissions ?? [];
   const mayWrite =
-    !readOnly && context?.lockdown.cores !== "readonly" && !(context?.refusedPermissions ?? []).includes("cores:write") && permissions.includes("cores:write");
+    !readOnly &&
+    context?.lockdown.cores !== "readonly" &&
+    AVAILABILITY_PERMISSIONS.every((p) => permissions.includes(p) && !refused.includes(p));
 
   function failureText(err: unknown): string {
     if (err instanceof ApiError) {
@@ -72,6 +74,7 @@ export default function Overview() {
       if (err.id === "core-not-joined") return t("availability.error.notJoined");
       if (err.id === "step-up-cancelled" || err.stepUpRequired) return t("availability.error.stepUp");
       if (err.status === 403 && err.id != null && err.id.startsWith("admin-lockdown")) return t("availability.error.locked");
+      if (err.status === 403 && (err.data as { permission?: unknown } | null)?.permission === "cores:availability") return t("availability.error.permission");
       if (err.status === 404) return t("availability.error.notHere");
     }
     return t("availability.error.other", { message: err instanceof Error ? err.message : String(err) });
@@ -93,10 +96,9 @@ export default function Overview() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ available }),
       });
-      const answer = availabilityAnswer(body);
-      if (answer?.closedAt != null && answer.closedBy != null) setClosures((prev) => ({ ...prev, [r.id]: { at: answer.closedAt as number, by: answer.closedBy as string } }));
-      const nowOpen = answer?.available ?? available;
-      setMessage({ tone: "success", text: t(nowOpen ? "availability.opened" : "availability.closedDone", { core: r.id }) });
+      const nowOpen = availabilityAnswer(body)?.available ?? available;
+      const warnings = warningsOf(body);
+      setMessage({ tone: "success", text: t(nowOpen ? "availability.opened" : "availability.closedDone", { core: r.id }), warnings });
       setRound((x) => x + 1);
     } catch (err) {
       setMessage({ tone: "danger", text: failureText(err) });
@@ -108,7 +110,8 @@ export default function Overview() {
   function statusCell(r: CoreRow): ReactNode {
     const state = availabilityState(r);
     const act = mayWrite ? availabilityAct(state) : null;
-    const closure = r.closedAt != null && r.closedBy != null ? { at: r.closedAt, by: r.closedBy } : closures[r.id];
+    // Who closed it and when, as the list says (`closedAt`, `closedBy`).
+    const closure = typeof r.closedAt === "number" && typeof r.closedBy === "string" ? { at: r.closedAt, by: r.closedBy } : null;
     return (
       <>
         <span className={state === "open" || state === "legacy-open" ? undefined : "text-danger"} data-testid={`availability-${r.id}`}>
@@ -158,7 +161,16 @@ export default function Overview() {
           {error}
         </p>
       )}
-      {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
+      {message != null && (
+        <Notice tone={message.tone}>
+          <p>{message.text}</p>
+          {(message.warnings ?? []).map((w, i) => (
+            <p key={i} className="mt-1 text-sm" data-testid="availability-warning">
+              {t("availability.warning", { warning: w })}
+            </p>
+          ))}
+        </Notice>
+      )}
       {rows == null && error == null && <p role="status">{t("loading")}</p>}
       {rows && (
         <table className="w-full border-collapse text-left">

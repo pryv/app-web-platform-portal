@@ -275,7 +275,11 @@ export function CoreSection(props: { core: CoreRef; children: ReactNode }) {
       <h2 className="mb-2 text-lg font-medium">
         {core.id}
         {core.hosting != null && <span className="ml-2 text-sm font-normal text-muted">{core.hosting}</span>}
-        {!core.available && <span className="ml-2 text-sm font-normal text-danger">{t("kit.coreUnavailable")}</span>}
+        {core.joined === false ? (
+          <span className="ml-2 text-sm font-normal text-danger">{t("kit.coreNotJoined")}</span>
+        ) : (
+          !core.available && <span className="ml-2 text-sm font-normal text-muted">{t("kit.coreClosed")}</span>
+        )}
       </h2>
       {props.children}
     </section>

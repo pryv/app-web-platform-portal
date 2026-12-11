@@ -99,7 +99,15 @@ export interface CoreRef {
   /** Base URL of the core, with a trailing slash. */
   url: string;
   hosting: string | null;
+  /** The core takes new accounts (false: closed by an administrator or by its files, or not joined yet). Not whether it answers. */
   available: boolean;
+  /**
+   * The core joined the platform: false for a pre-registered core that never
+   * started (nothing answers there). Multi-core reads and checks skip only
+   * such a core: a core closed to new accounts still runs and serves.
+   * Absent: joined (a core list of an earlier release that does not tell).
+   */
+  joined?: boolean;
 }
 
 /** A permission of the caller's roles that this core does not give, and why. */

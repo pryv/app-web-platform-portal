@@ -73,7 +73,7 @@ export default function AuditPage() {
       </form>
       {cores.map((core) => (
         <CoreSection key={core.id} core={core}>
-          {core.available ? <CoreTrail core={core} filters={filters} key={JSON.stringify(filters)} /> : <p className="text-muted">{t("unavailable")}</p>}
+          {core.joined !== false ? <CoreTrail core={core} filters={filters} key={JSON.stringify(filters)} /> : <p className="text-muted">{t("unavailable")}</p>}
         </CoreSection>
       ))}
     </section>

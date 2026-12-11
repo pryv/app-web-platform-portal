@@ -5,6 +5,14 @@
  * (`PUT /system/admin/cores/:coreId/availability`, body `{ available }`).
  */
 
+/**
+ * What closing or reopening a core needs: `cores:write` and the lockable
+ * `cores:availability` (both at scope platform). The operator may refuse
+ * `cores:availability` alone (`admin.lockdown.permissions.refused`, as the
+ * `gitops` profile does), leaving the restart of workers available.
+ */
+export const AVAILABILITY_PERMISSIONS: readonly string[] = ["cores:write", "cores:availability"];
+
 /** What the cores list says of a core's availability and place. */
 export interface CoreAvailability {
   available: boolean;
@@ -44,6 +52,12 @@ export function availabilityAct(state: AvailabilityState): "close" | "open" | nu
   if (state === "open") return "close";
   if (state === "closed") return "open";
   return null;
+}
+
+/** `warnings` of the availability answer (the core says when a closure does not keep new accounts out), its strings only. */
+export function warningsOf(body: unknown): string[] {
+  const w = (body as { warnings?: unknown } | null)?.warnings;
+  return Array.isArray(w) ? w.filter((x): x is string => typeof x === "string") : [];
 }
 
 /** The fields of the availability answer (`{ core: { ... } }`) that update a row, fields of another type left out. */

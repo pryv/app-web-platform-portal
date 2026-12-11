@@ -131,14 +131,24 @@ describe("[PBUR] sign-in pages and portal keys", () => {
     expect(stateOf(h).rows["portal.url"].value).toBe(`${ORIGIN}/`);
   });
 
-  it("[PBUR10] a core marked unavailable is not asked: the confirmation says it was not checked", async () => {
+  it("[PBUR10] a core that has not joined the platform is not asked: the confirmation says it was not checked", async () => {
     const s = portalState();
     s.rows["portal.cors.allowedOrigins"] = { value: [ORIGIN], updatedAt: 1, updatedBy: BY };
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, cores: [CORES[0], { ...CORES[1], available: false }], state: asState(s) });
+    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, cores: [CORES[0], { ...CORES[1], available: false, joined: false }], state: asState(s) });
     await change("portal.url", "https://new.example.com/");
     const notes = await screen.findByTestId("other-cores");
-    expect(within(notes).getByText("core-b: not checked, marked unavailable in the core list")).toBeTruthy();
+    expect(within(notes).getByText("core-b: not checked, it has not joined the platform yet")).toBeTruthy();
     expect(h.calls.filter((c) => c.endsWith("@core-b"))).toEqual([]);
+  });
+
+  it("[PBUR10b] a core closed to new accounts still runs: it is checked like any other (a lock-out there is refused)", async () => {
+    const s = portalState();
+    s.rows["portal.cors.allowedOrigins"] = { value: [ORIGIN], updatedAt: 1, updatedBy: BY };
+    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, cores: [CORES[0], { ...CORES[1], available: false, joined: true }], state: asState(s) });
+    await change("portal.url", "https://new.example.com/");
+    await screen.findByRole("button", { name: "Change it" });
+    expect(screen.queryByText(/core-b: not checked/)).toBeNull();
+    expect(h.calls).toContain("admin PUT admin/platform-config/portal.url @core-b");
   });
 
   it("[PBUR7] a removal is refused by the core when it would lock this portal out; the confirmation shows what each core reads after it", async () => {

@@ -42,12 +42,14 @@
     "openBody": "New accounts may be created on {{core}} again. A recent second factor is asked.",
     "opened": "{{core}} takes new accounts again.",
     "closedDone": "{{core}} is closed to new accounts.",
+    "warning": "Note: {{warning}}",
     "error": {
       "closedInFiles": "Refused: this core is closed in its own files (core.available: false). Change them on that core and restart it to open it.",
       "notJoined": "Refused: this core did not join yet; its join acknowledgement opens it.",
       "stepUp": "This act needs a recent second factor: confirm your sign-in, then try again.",
-      "locked": "The operator locked the cores on this core: change it through another core.",
-      "notHere": "Your roles do not let you change this core's availability (cores:write at scope platform), or the core is not known here.",
+      "locked": "The operator refuses this act on this core (its lockdown): change it through another core.",
+      "permission": "Refused: opening or closing a core also needs the permission cores:availability from a role granted at scope platform.",
+      "notHere": "Your roles do not let you change this core's availability (cores:write and cores:availability at scope platform), or the core is not known here.",
       "other": "The change failed: {{message}}"
     }
   },

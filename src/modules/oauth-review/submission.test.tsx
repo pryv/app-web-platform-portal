@@ -200,9 +200,10 @@ describe("[OARB] oauth-review submissions", () => {
     await expect(onHomeCore("c4", CORE_A, [CORE_A, CORE_B], () => Promise.reject(new ApiError(0, "signed-out", "x")))).rejects.toMatchObject({ id: "signed-out" });
   });
 
-  it("[OARB11] a core that cannot be reached (network, 5xx) does not end the search; listed-unavailable cores are asked last; the unreached are named", async () => {
-    const CORE_C = { id: "core-c", url: "https://core-c.mock.test/", hosting: "eu-3", available: true };
-    const CORE_D = { id: "core-d", url: "https://core-d.mock.test/", hosting: "eu-4", available: false };
+  it("[OARB11] a core that cannot be reached (network, 5xx) does not end the search; cores not joined are asked last; the unreached are named", async () => {
+    // core-c is closed to new accounts: it still holds accounts, asked in its turn.
+    const CORE_C = { id: "core-c", url: "https://core-c.mock.test/", hosting: "eu-3", available: false, joined: true };
+    const CORE_D = { id: "core-d", url: "https://core-d.mock.test/", hosting: "eu-4", available: false, joined: false };
     const asked: string[] = [];
     const answers: Record<string, () => Promise<string>> = {
       "core-a": () => Promise.reject(new ApiError(421, "not-home-core", "x")),

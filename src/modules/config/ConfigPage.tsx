@@ -120,10 +120,11 @@ export default function ConfigPage() {
     () =>
       (cores ?? [])
         .filter((c) => c.id !== coreId)
-        .map((c) => ({ id: c.id, available: c.available, admin: (path: string, init?: RequestInit) => api.adminOn(c, path, init) })),
+        // A core closed to new accounts still runs and serves: only a core that has not joined is left out.
+        .map((c) => ({ id: c.id, joined: c.joined !== false, admin: (path: string, init?: RequestInit) => api.adminOn(c, path, init) })),
     [api, cores, coreId],
   );
-  const here = useMemo<CoreTarget>(() => ({ id: coreId ?? "", available: true, admin: (path, init) => api.admin(path, init) }), [api, coreId]);
+  const here = useMemo<CoreTarget>(() => ({ id: coreId ?? "", joined: true, admin: (path, init) => api.admin(path, init) }), [api, coreId]);
   const [elsewhere, setElsewhere] = useState<{ round: number; core: string | undefined; answers: Array<CoreAnswer<ConfigList>> } | null>(null);
   useEffect(() => {
     if (others.length === 0) return;
@@ -287,7 +288,7 @@ export default function ConfigPage() {
     const asked = answers.filter((a) => "ok" in a).length;
     for (const a of answers) {
       if ("skipped" in a) {
-        checked.notes.push(t("cores.unavailable", { core: a.coreId }));
+        checked.notes.push(t("cores.notJoined", { core: a.coreId }));
         continue;
       }
       if ("failure" in a) {
@@ -325,7 +326,7 @@ export default function ConfigPage() {
         <ul className="list-disc pl-6">
           {answers.map((a) => {
             if (!("ok" in a) || a.ok == null) {
-              return <li key={a.coreId}>{"skipped" in a ? t("cores.unavailable", { core: a.coreId }) : t("removal.unread", { core: a.coreId })}</li>;
+              return <li key={a.coreId}>{"skipped" in a ? t("cores.notJoined", { core: a.coreId }) : t("removal.unread", { core: a.coreId })}</li>;
             }
             const after = valueAfterRemoval(a.ok);
             if (after === "same") return <li key={a.coreId}>{t("removal.same", { core: a.coreId })}</li>;
