@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 - 2026-12-11
 
-The hostings hierarchy in the platform store and the cores' availability, for the core release that adds them (its
-development line: open-pryv.io `2009d13f`). Key descriptions and server snapshot from that commit. Every new field is
-optional and the contract stays 1: against an earlier core the `hostings` key is not listed (the hierarchy stays
-shown with the registration policy) and the overview shows each core's `available` only, without a switch.
+The hostings hierarchy in the platform store and the cores' availability, for open-pryv.io 2.0.0-rc.106. Server
+snapshot from open-pryv.io `2009d13f` (unchanged on the 2.0.0-rc.106 release line), key descriptions from that line
+(`0adedd25`). Every new field is optional and the contract stays 1: against an earlier core the `hostings` key is not
+listed (the hierarchy stays shown with the registration policy) and the overview shows each core's `available` only,
+without a switch.
 
 ### Added
 
