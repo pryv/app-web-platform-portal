@@ -1,7 +1,7 @@
 import { ApiError } from "../../contract";
-import { defineMock, type MockCall } from "../../contract/mock";
+import { defineMock, type MockCall, type MockRoute } from "../../contract/mock";
 import type { FloorOrder } from "./api";
-import { DEFAULT_HOSTING, modelProblem, placeOf, toModel } from "./hostings";
+import { DEFAULT_HOSTING, hostingKeys, modelProblem, placeOf, toModel } from "./hostings";
 import { ABUSE_MIN, MAIL_KINDS, MAIL_TEMPLATE_KEYS, PORTAL_APP_ID, TRUSTED_APPS_KEY, entryTrusts, parseOriginPattern, trustedAppEntries, trustedEntryProblem } from "./keys";
 
 /**
@@ -124,6 +124,12 @@ export interface MockKeyDef {
   floor?: FloorOrder;
   /** A store value makes administrators need a second factor (the lockout guard of a session without one). */
   adminMfa?: true;
+  /** A platform key that also takes a row of one core (the mail sender). */
+  perCore?: true;
+  /** A key of a core whose write needs `config:security` held at scope platform (`core.hosting`), and a recent second factor. */
+  platformScope?: true;
+  /** A row of a core refused when its `localCheck` refuses it (409 `platform-config-lengthen-only` `{ key, local }`). */
+  lengthenOnlyLocal?: true;
 }
 
 /** The keys that decide the origins a core accepts portal calls from (`portalOrigin`). */
@@ -210,6 +216,18 @@ export interface ConfigMockState {
   grants: Array<{ userId: string; role: string; scope: string }>;
   /** The regions each OAuth client or publisher is restricted to (a hierarchy that drops one warns). */
   clientRegions: string[][];
+  /** The keys of the cores only (`family: core`); the platform keys marked `perCore` take a row of a core too. */
+  coreKeys: Record<string, MockKeyDef>;
+  /** The rows of each core (`core-config/<coreId>/<key>`). */
+  coreRows: Record<string, Record<string, MockRow>>;
+  /** The last revisions that changed a value read at start by each core's workers (`rev`) or main process (`hostRev`), by a row of that core. */
+  coreRestartRevs: Record<string, { rev: number; hostRev: number }>;
+  /** What `GET admin/session` answers as the permissions on a core, when not those of the call (the test harness gives every core the same). */
+  permissionsByCore: Record<string, string[]>;
+  /** Cores of an earlier release: the per-core routes answer 404 there. */
+  earlierRelease: string[];
+  /** Cores whose operator locks the capability `coreConfig` (lockdown): their rows are locked. */
+  coreConfigLocked: string[];
 }
 
 const URL_RE = /^https?:\/\/[^\s"'<>\\@/]+(\/[^\s"'<>\\]*)?$/;
@@ -501,8 +519,15 @@ function servicesKeys(): Record<string, MockKeyDef> {
   const keys: Record<string, MockKeyDef> = {
     "services.email.maxPerHour": { ...MAIL, stepUp: true, local: 500, check: intIn(1, 100000) },
     "services.email.templateLinkHosts": { ...MAIL, ...GUARDED, local: [], localIsDefault: true, check: listWith(linkHost, 100), crossCheck: addedProblems("services.email.templateLinkHosts", linkHostsProblems) },
-    "services.email.from.name": { ...MAIL, ...GUARDED, appliesAt: "restart", local: "", check: (v) => (typeof v === "string" && v.length <= 200 && !/[<>"]/.test(v) && !hasControl(v) ? null : 'must match pattern "^[^<>"]*$"') },
-    "services.email.from.address": { ...MAIL, ...GUARDED, appliesAt: "restart", local: "", check: matching(EMAIL_RE, 254) },
+    "services.email.from.name": {
+      ...MAIL,
+      ...GUARDED,
+      appliesAt: "restart",
+      perCore: true,
+      local: "",
+      check: (v) => (typeof v === "string" && v.length <= 200 && !/[<>"]/.test(v) && !hasControl(v) ? null : 'must match pattern "^[^<>"]*$"'),
+    },
+    "services.email.from.address": { ...MAIL, ...GUARDED, appliesAt: "restart", perCore: true, local: "", check: matching(EMAIL_RE, 254) },
     "letsEncrypt.enabled": { ...DATA, ...GUARDED, local: false, localIsDefault: true, check: bool, localCheck: letsEncryptEnabled },
     "letsEncrypt.email": { ...DATA, stepUp: true, local: null, check: matching(EMAIL_RE, 254) },
     "letsEncrypt.renewBeforeDays": { ...DATA, stepUp: true, local: 30, localIsDefault: true, check: intIn(7, 60) },
@@ -880,6 +905,12 @@ export function seedConfig(): ConfigMockState {
     coreHostings: {},
     grants: [{ userId: "id-support", role: "support", scope: "hosting:eu-1" }],
     clientRegions: [],
+    coreKeys: coreKeysSeed(),
+    coreRows: {},
+    coreRestartRevs: {},
+    permissionsByCore: {},
+    earlierRelease: [],
+    coreConfigLocked: [],
     history: [
       {
         rev: 3,
@@ -891,11 +922,17 @@ export function seedConfig(): ConfigMockState {
   };
 }
 
-/** The cores to restart: their workers (or main process) started before the last change of a value read at start. */
+/**
+ * The cores to restart: their workers (or main process) started before the
+ * last change of a value read at start, by a platform row or by a row of
+ * that core (as the core: the later of the two).
+ */
 function restartPending(s: ConfigMockState, cores: string[]): { workers: string[]; host: string[] } {
+  const workersRev = (id: string) => Math.max(s.restartRev, s.coreRestartRevs[id]?.rev ?? 0);
+  const hostRev = (id: string) => Math.max(s.hostRestartRev, s.coreRestartRevs[id]?.hostRev ?? 0);
   return {
-    workers: s.restartRev > 0 ? cores.filter((id) => (s.bootRevs[id] ?? 0) < s.restartRev) : [],
-    host: s.hostRestartRev > 0 ? cores.filter((id) => (s.hostBootRevs[id] ?? 0) < s.hostRestartRev) : [],
+    workers: cores.filter((id) => workersRev(id) > 0 && (s.bootRevs[id] ?? 0) < workersRev(id)),
+    host: cores.filter((id) => hostRev(id) > 0 && (s.hostBootRevs[id] ?? 0) < hostRev(id)),
   };
 }
 
@@ -946,6 +983,12 @@ function stateOf(call: MockCall): ConfigMockState {
   s.coreHostings ??= {};
   s.grants ??= [];
   s.clientRegions ??= [];
+  s.coreKeys ??= coreKeysSeed();
+  s.coreRows ??= {};
+  s.coreRestartRevs ??= {};
+  s.permissionsByCore ??= {};
+  s.earlierRelease ??= [];
+  s.coreConfigLocked ??= [];
   return s as ConfigMockState;
 }
 
@@ -1166,6 +1209,376 @@ function written(call: MockCall, s: ConfigMockState, key: string, def: MockKeyDe
 
 const updatedByOf = (call: MockCall): MockRow["updatedBy"] => ({ kind: "session", userId: `id-${call.username}`, coreId: call.core?.id ?? "core-a" });
 
+// --- the rows of one core (`core-config/<coreId>/<key>`) --- //
+
+/**
+ * The keys of the cores only, as the core's `CORE_SCHEMA` (bounds, flags,
+ * when they apply). Their files' values are the release's defaults, but the
+ * API workers (2 in the mock cores' files: a take-over copies it) and the
+ * hosting (the core's own, from the core list).
+ */
+function coreKeysSeed(): Record<string, MockKeyDef> {
+  const LIVE = { appliesAt: "live", capability: "coreConfig", localIsDefault: true } as const;
+  const RESTART = { ...LIVE, appliesAt: "restart" } as const;
+  const HOST = { ...LIVE, appliesAt: "host-restart" } as const;
+  const STEP = { stepUp: true } as const;
+  const strictTrue = (v: unknown) => (v === true ? null : "must be equal to one of the allowed values");
+  return {
+    "core.hosting": { ...LIVE, ...STEP, platformScope: true, localIsDefault: false, local: null, check: matching(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, 64) },
+    "caching.isActive": { ...RESTART, local: true, check: bool },
+    "caching.accessMaxAgeSeconds": { ...RESTART, local: 300, check: intIn(1, 300) },
+    "limits.batch.maxTotalItems": { ...LIVE, local: 10000, check: intIn(1, 1000000) },
+    "limits.requests.maxInflightPerUser": { ...LIVE, local: 100, check: intIn(1, 10000) },
+    "limits.requests.maxInflightPerAccess": { ...LIVE, local: 50, check: intIn(1, 10000) },
+    "limits.json.maxDepth": { ...LIVE, local: 64, check: intIn(8, 1000) },
+    "limits.json.maxObjectKeys": { ...LIVE, local: 100000, check: intIn(100, 1000000) },
+    "limits.streams.maxDepth": { ...LIVE, local: 100, check: intIn(1, 1000) },
+    "limits.streams.maxPerAccount": { ...LIVE, local: 10000, check: intIn(1, 1000000) },
+    "limits.audit.maxConcurrentReadsPerAccess": { ...LIVE, local: 2, check: intIn(1, 100) },
+    "limits.audit.maxReadWaitMs": { ...LIVE, local: 30000, check: intIn(1000, 600000) },
+    "limits.routing.unknownNamesPerClientPerMinute": { ...LIVE, local: 60, check: intIn(1, 100000) },
+    "socketIO.maxConnectionsPerAccess": { ...LIVE, local: 20, check: intIn(1, 100000) },
+    "socketIO.maxConnectionsPerUser": { ...LIVE, local: 100, check: intIn(1, 100000) },
+    "socketIO.maxInflightCallsPerConnection": { ...LIVE, local: 20, check: intIn(1, 100000) },
+    "socketIO.maxScopesPerConnection": { ...LIVE, local: 50, check: intIn(1, 100000) },
+    "socketIO.maxMessageBytes": { ...RESTART, local: 1000000, check: intIn(1024, 100000000) },
+    "access.maxLiveRequestsPerIp": { ...LIVE, local: 100, check: intIn(1, 100000) },
+    "access.unopenedRequestTtl": { ...LIVE, local: 600, check: intIn(30, 86400) },
+    "access.openedOnlyByAuthPage": { ...LIVE, ...STEP, local: false, check: strictTrue },
+    "access.requesterDisplay": { ...LIVE, ...STEP, local: "declared", check: (v) => (v === "off" ? null : "must be equal to one of the allowed values") },
+    "accesses.maxAliasesPerAccount": { ...LIVE, local: 1000, check: intIn(1, 100000) },
+    "accesses.deletionRecords.retentionDays": {
+      ...HOST,
+      ...STEP,
+      ownerOnly: true,
+      local: 0,
+      check: intIn(0, 36500),
+      localCheck: deletionRecordsRetention,
+      lengthenOnlyLocal: true,
+    },
+    "dns.defaultTTL": { ...HOST, local: 3600, check: intIn(30, 86400) },
+    "dns.responseRateLimit.perSecond": { ...HOST, ...STEP, local: 20, check: intIn(1, 100000) },
+    "dns.responseRateLimit.slip": { ...HOST, ...STEP, local: 2, check: intIn(0, 10) },
+    "dns.responseRateLimit.missesPerSecond": { ...HOST, ...STEP, local: 100, check: intIn(1, 1000000) },
+    "cluster.apiWorkers": { ...HOST, ...STEP, local: 2, localIsDefault: false, check: intIn(1, 64) },
+    "cluster.hfsWorkers": { ...HOST, ...STEP, local: 1, check: intIn(0, 16) },
+    "cluster.previewsWorker": { ...HOST, ...STEP, local: true, check: bool },
+    "cluster.userCoreCache.positiveTtlMs": { ...LIVE, local: 60000, check: intIn(0, 600000) },
+    "cluster.userCoreCache.negativeTtlMs": { ...LIVE, local: 5000, check: intIn(0, 600000) },
+    "http.trustedProxies": {
+      ...RESTART,
+      ...STEP,
+      ownerOnly: true,
+      local: [],
+      check: (v) => listWith((x) => (typeof x === "string" && x.length > 0 && x.length <= 100 ? null : "must be a proxy address"), 50)(v) ?? (Array.isArray(v) && v.includes("0.0.0.0/0") ? "an entry trusting every client is refused" : null),
+    },
+    "http.responseIdleTimeoutMs": { ...RESTART, local: 120000, check: intIn(1000, 3600000) },
+    "storages.platform.integrityCheckIntervalMs": {
+      ...HOST,
+      local: 3600000,
+      check: (v) => intIn(0, 86400000)(v) ?? ((v as number) >= 1 && (v as number) <= 59999 ? "must NOT be valid" : null),
+    },
+    "auth.passwordCheckConcurrency": { ...RESTART, ...STEP, local: 4, check: intIn(1, 64) },
+    "auth.passwordCheckQueue": { ...RESTART, ...STEP, local: 100, check: intIn(0, 10000) },
+    "eventFiles.previewsMaxInputPixels": { ...HOST, local: 268402689, check: intIn(1000000, 1000000000) },
+    "eventFiles.previewsRenderConcurrency": { ...HOST, local: 2, check: intIn(1, 16) },
+    "oauth.audienceBoundSessions": { ...LIVE, ...STEP, ownerOnly: true, local: false, check: strictTrue },
+  };
+}
+
+/** As the core's check of the access deletion records' retention: a row keeps them at least as long as the core's own value (0: forever, the longest). */
+function deletionRecordsRetention(local: unknown, value: unknown): string | null {
+  const own = typeof local === "number" && Number.isInteger(local) && local >= 0 ? local : 0;
+  if (value === 0 || typeof value !== "number") return null;
+  if (own === 0) return "this core keeps the access deletion records forever (0): a row of it may only keep them forever too";
+  return value < own ? `this core keeps the access deletion records ${own} days: a row of it may not keep them less long` : null;
+}
+
+/** The key's definition for a row of a core (a key of the cores, or a platform key marked `perCore`), or null. */
+function coreDefOf(s: ConfigMockState, key: string): MockKeyDef | null {
+  return s.coreKeys[key] ?? (s.keys[key]?.perCore === true ? s.keys[key] : null);
+}
+
+/** A core's own files' value of a key of the cores (its hosting: the core list's, unless `localByCore` says otherwise). */
+function coreLocalOf(s: ConfigMockState, call: MockCall, key: string, def: MockKeyDef, coreId: string): unknown {
+  if (key === "core.hosting" && !Object.prototype.hasOwnProperty.call(s.localByCore[coreId] ?? {}, key)) {
+    return call.cores.find((c) => c.id === coreId)?.hosting ?? null;
+  }
+  return localOf(s, key, def, coreId);
+}
+
+const corePinned = (s: ConfigMockState, key: string, def: MockKeyDef, coreId: string) => def.pinnedLocal === true || (s.pinnedByCore[coreId] ?? []).includes(key);
+
+/** Why a row of a core is not applied there, or null. */
+function coreNotApplied(s: ConfigMockState, call: MockCall, key: string, def: MockKeyDef, coreId: string, value: unknown): string | null {
+  if (corePinned(s, key, def, coreId)) return "pinned to this core's files (platform.configStore.localOnly)";
+  return def.localCheck?.(coreLocalOf(s, call, key, def, coreId), value, (k) => s.localByCore[coreId]?.[k]) ?? null;
+}
+
+/** One key as a core lists it (`GET admin/core-config/<coreId>`), as the core's `entryView`. */
+function coreEntryView(s: ConfigMockState, call: MockCall, coreId: string, key: string, def: MockKeyDef): Record<string, unknown> {
+  const isCore = s.coreKeys[key] != null;
+  const row = s.coreRows[coreId]?.[key];
+  const notApplied = row != null ? coreNotApplied(s, call, key, def, coreId, row.value) : null;
+  const coreApplied = row != null && notApplied == null;
+  const platformRow = isCore ? undefined : s.rows[key];
+  const platformApplied = platformRow != null && notAppliedOn(s, key, def, coreId) == null && !corePinned(s, key, def, coreId);
+  const local = coreLocalOf(s, call, key, def, coreId);
+  const out: Record<string, unknown> = {
+    key,
+    family: isCore ? "core" : "platform",
+    effective: coreApplied ? row.value : platformApplied ? platformRow.value : local,
+    source: coreApplied ? "core-db" : platformApplied ? "platform-db" : "local",
+    appliesAt: def.appliesAt,
+    sensitive: def.sensitive === true,
+    stepUp: def.sensitive === true || def.stepUp === true || def.platformScope === true,
+    capability: def.capability,
+    ownerOnly: def.ownerOnly === true,
+    platformScope: def.platformScope === true,
+    locked: def.locked === true || s.coreConfigLocked.includes(coreId),
+    pinnedLocal: corePinned(s, key, def, coreId),
+  };
+  if (platformApplied) out.platformRow = { value: platformRow.value };
+  if (row != null) {
+    out.value = row.value;
+    out.updatedAt = row.updatedAt;
+    out.updatedBy = row.updatedBy;
+    if (notApplied != null) out.notApplied = notApplied;
+    else if (local != null && JSON.stringify(local) !== JSON.stringify(row.value)) out.localOverride = { value: local };
+  }
+  return out;
+}
+
+/** The keys a core lists: its keys, then the platform keys marked `perCore`. */
+const coreRowKeys = (s: ConfigMockState) => [...Object.keys(s.coreKeys), ...Object.keys(s.keys).filter((k) => s.keys[k].perCore === true)].sort();
+
+/** A `perCore` key of the platform list: marked so, with the core's own row that hides the platform row (`coreOverride`). */
+function withCoreOverride(s: ConfigMockState, coreId: string, key: string, view: Record<string, unknown>): Record<string, unknown> {
+  const def = s.keys[key];
+  if (def?.perCore !== true) return view;
+  const own = s.coreRows[coreId]?.[key];
+  const applied = own != null && !corePinned(s, key, def, coreId) && def.check?.(own.value) == null;
+  return { ...view, perCore: true, ...(applied ? { coreOverride: { value: own.value }, effective: own.value } : {}) };
+}
+
+/** As the core: the routes of a core's rows exist on a core of this release only, and answer for that core only. */
+function coreRoute(call: MockCall, s: ConfigMockState): string {
+  const own = coreIdOf(call);
+  if (s.earlierRelease.includes(own)) throw new ApiError(404, "unknown-resource", "Unknown resource");
+  if (call.params.coreId !== own) {
+    throw new ApiError(
+      409,
+      "core-config-wrong-core",
+      `This core is "${own}": the rows of a core are read and written through that core only. Send the request to the core "${call.params.coreId}".`,
+      { coreId: own },
+    );
+  }
+  return own;
+}
+
+function coreKeyOf(s: ConfigMockState, key: string): MockKeyDef {
+  const def = coreDefOf(s, key);
+  if (def == null) throw new ApiError(404, "unknown-resource", `Unknown per-core configuration key "${key}"`);
+  return def;
+}
+
+/** The refusals of a write of a core's row before its value is checked: the lockdown, the permissions, the pin (a removal skips it). */
+function coreAllowed(call: MockCall, s: ConfigMockState, coreId: string, key: string, def: MockKeyDef, pin: boolean): void {
+  if (def.locked === true || s.coreConfigLocked.includes(coreId)) {
+    throw new ApiError(403, "admin-lockdown-capability", `The rows of this core are managed outside the API on this core (lockdown).`);
+  }
+  if (def.platformScope === true && !call.permissions.includes("config:security")) {
+    throw new ApiError(403, "forbidden", `Writing "${key}" on a core needs the permission "config:security" from a role granted at scope platform.`, { permission: "config:security" });
+  }
+  if (def.ownerOnly === true && !call.permissions.includes("coreConfig:security")) {
+    throw new ApiError(403, "forbidden", `Writing "${key}" on this core also needs the permission "coreConfig:security" (owner).`, { permission: "coreConfig:security" });
+  }
+  if (def.capability !== "config" && def.capability !== "coreConfig" && !call.permissions.includes(`${def.capability}:write`)) {
+    throw new ApiError(403, "forbidden", `Writing "${key}" also needs the permission "${def.capability}:write".`, { permission: `${def.capability}:write` });
+  }
+  if (pin && corePinned(s, key, def, coreId)) {
+    throw new ApiError(403, "platform-config-pinned", `This core takes "${key}" from its own files (platform.configStore.localOnly): its row of this core is not written.`, { key });
+  }
+}
+
+/** As the core's guard of `core.hosting`: a hosting of the hierarchy this core reads. */
+function coreHostingCheck(s: ConfigMockState, coreId: string, key: string, value: unknown): void {
+  if (key !== "core.hosting" || value === undefined) return;
+  const hierarchy = effectiveOn(s, "hostings", coreId);
+  const known = hierarchy == null ? [] : hostingKeys(hierarchy).sort();
+  if (typeof value === "string" && known.includes(value)) return;
+  throw new ApiError(
+    409,
+    "core-hosting-unknown",
+    hierarchy == null
+      ? `This platform declares no hostings hierarchy: "${key}" cannot name a hosting (only the removal of its row is accepted).`
+      : `"${String(value)}" is not a hosting of the hierarchy (hostings): name one of ${known.join(", ")}.`,
+    { key, hostings: known },
+  );
+}
+
+/** A row of a core landed or left: a new revision, this core's revision and restart revisions. */
+function coreWritten(s: ConfigMockState, coreId: string, appliesAt: MockKeyDef["appliesAt"][]): void {
+  s.rev += 1;
+  if (s.coreRevs[coreId] != null) s.coreRevs[coreId] = s.rev;
+  const revs = (s.coreRestartRevs[coreId] ??= { rev: 0, hostRev: 0 });
+  if (appliesAt.includes("restart")) revs.rev = s.rev;
+  if (appliesAt.includes("host-restart")) revs.hostRev = s.rev;
+}
+
+const needsStepUp = (def: MockKeyDef) => def.sensitive === true || def.stepUp === true || def.platformScope === true;
+const STEP_UP_REFUSAL = () => new ApiError(403, "forbidden", "This act needs a recent second factor: renew it with POST /system/admin/session/step-up, then repeat the request.", { stepUp: true });
+
+/** Mock routes of the rows of one core (`admin/core-config/:coreId...`), with the core's checks in its order. */
+const CORE_ROUTES: MockRoute[] = [
+  {
+    method: "GET",
+    path: "admin/core-config/:coreId",
+    permission: "config:read",
+    handle(call) {
+      const s = stateOf(call);
+      const coreId = coreRoute(call, s);
+      const pending = restartPending(s, [coreId]);
+      return {
+        coreId,
+        rev: s.rev,
+        entries: coreRowKeys(s).map((k) => coreEntryView(s, call, coreId, k, coreDefOf(s, k) as MockKeyDef)),
+        restartPending: pending.workers.includes(coreId),
+        hostRestartPending: pending.host.includes(coreId),
+        configStore: { ignore: false, localOnly: s.pinnedByCore[coreId] ?? [] },
+      };
+    },
+  },
+  {
+    method: "GET",
+    path: "admin/core-config/:coreId/:key",
+    permission: "config:read",
+    handle(call) {
+      const s = stateOf(call);
+      const def = coreKeyOf(s, call.params.key);
+      const coreId = coreRoute(call, s);
+      return { entry: coreEntryView(s, call, coreId, call.params.key, def) };
+    },
+  },
+  {
+    method: "PUT",
+    path: "admin/core-config/:coreId/:key",
+    permission: "coreConfig:write",
+    handle(call) {
+      const s = stateOf(call);
+      const key = call.params.key;
+      const def = coreKeyOf(s, key);
+      const coreId = coreRoute(call, s);
+      const body = (call.body ?? {}) as Record<string, unknown>;
+      const extra = Object.keys(body).filter((k) => k !== "value" && k !== "ifRev" && k !== "validateOnly");
+      if (extra.length > 0) throw new ApiError(400, "invalid-parameters-format", `Unknown parameter(s): ${extra.join(", ")}.`, { parameters: extra });
+      if (!("value" in body)) throw new ApiError(400, "invalid-parameters-format", 'The body must be `{ "value": ... }`.', { key });
+      const validateOnly = body.validateOnly === true || call.query.get("validateOnly") === "true";
+      coreAllowed(call, s, coreId, key, def, true);
+      const problem = def.check?.(body.value) ?? null;
+      if (problem != null) throw new ApiError(400, "invalid-parameters-format", `The value of "${key}" does not match its schema.`, { key, errors: [{ message: problem }] });
+      coreHostingCheck(s, coreId, key, body.value);
+      if (def.lengthenOnlyLocal === true) {
+        const local = coreLocalOf(s, call, key, def, coreId);
+        const why = def.localCheck?.(local, body.value, (k) => s.localByCore[coreId]?.[k]) ?? null;
+        if (why != null) {
+          throw new ApiError(409, "platform-config-lengthen-only", `The value of "${key}" in a row of this core may only keep at least as long as this core's own value: ${why}.`, { key, local });
+        }
+      }
+      if (validateOnly) {
+        checkRev(s, body.ifRev);
+        const notHere = coreNotApplied(s, call, key, def, coreId, body.value);
+        return {
+          valid: true,
+          key,
+          coreId,
+          appliesAt: def.appliesAt,
+          stepUp: needsStepUp(def),
+          wouldApplyHere: notHere == null,
+          ...(notHere != null ? { notApplied: notHere } : {}),
+        };
+      }
+      if (needsStepUp(def) && !call.stepUpFresh) throw STEP_UP_REFUSAL();
+      checkRev(s, body.ifRev);
+      const rows = (s.coreRows[coreId] ??= {});
+      rows[key] = { value: body.value, updatedAt: Date.now(), updatedBy: updatedByOf(call) };
+      coreWritten(s, coreId, [def.appliesAt]);
+      return { entry: coreEntryView(s, call, coreId, key, def), appliesAt: def.appliesAt, rev: s.rev };
+    },
+  },
+  {
+    method: "DELETE",
+    path: "admin/core-config/:coreId/:key",
+    permission: "coreConfig:write",
+    handle(call) {
+      const s = stateOf(call);
+      const key = call.params.key;
+      const coreId = coreRoute(call, s);
+      const known = coreDefOf(s, key);
+      // A row of a key this release does not know: removable as a sensitive, owner-only one.
+      if (known == null && s.coreRows[coreId]?.[key] == null) throw new ApiError(404, "unknown-resource", `Unknown per-core configuration key "${key}"`);
+      const def = known ?? { ...UNKNOWN_KEY, capability: "coreConfig" };
+      coreAllowed(call, s, coreId, key, def, false);
+      if (needsStepUp(def) && !call.stepUpFresh) throw STEP_UP_REFUSAL();
+      const raw = call.query.get("ifRev");
+      checkRev(s, raw == null ? null : Number(raw));
+      const before = s.coreRows[coreId]?.[key];
+      if (before != null) {
+        delete s.coreRows[coreId][key];
+        coreWritten(s, coreId, [def.appliesAt]);
+      }
+      return { key, coreId, deleted: before != null, ...(known != null ? { entry: coreEntryView(s, call, coreId, key, known) } : {}), rev: s.rev };
+    },
+  },
+  {
+    // As the core: every key is refused or allowed as for a write before anything is copied; always a recent second factor.
+    method: "POST",
+    path: "admin/core-config/:coreId/seed",
+    permission: "coreConfig:write",
+    stepUp: true,
+    handle(call) {
+      const s = stateOf(call);
+      const coreId = coreRoute(call, s);
+      const body = (call.body ?? {}) as Record<string, unknown>;
+      const extra = Object.keys(body).filter((k) => k !== "keys");
+      if (extra.length > 0) throw new ApiError(400, "invalid-parameters-format", `Unknown parameter(s): ${extra.join(", ")}.`, { parameters: extra });
+      const keys = body.keys;
+      if (!Array.isArray(keys) || keys.length === 0 || new Set(keys).size !== keys.length || keys.some((k) => typeof k !== "string")) {
+        throw new ApiError(400, "invalid-parameters-format", 'The body must be `{ "keys": [...] }`: a list of distinct per-core configuration keys.');
+      }
+      for (const key of keys as string[]) coreAllowed(call, s, coreId, key, coreKeyOf(s, key), true);
+      if ((keys as string[]).includes("core.hosting")) {
+        const local = coreLocalOf(s, call, "core.hosting", s.coreKeys["core.hosting"], coreId);
+        if (local != null && local !== "") coreHostingCheck(s, coreId, "core.hosting", local);
+      }
+      if (!call.stepUpFresh) throw STEP_UP_REFUSAL();
+      const written: string[] = [];
+      const skipped: Array<{ key: string; reason: string }> = [];
+      const rows = (s.coreRows[coreId] ??= {});
+      for (const key of keys as string[]) {
+        const def = coreKeyOf(s, key);
+        const local = coreLocalOf(s, call, key, def, coreId);
+        if (local == null || local === "") skipped.push({ key, reason: "no local value" });
+        else if (def.localIsDefault === true && !Object.prototype.hasOwnProperty.call(s.localByCore[coreId] ?? {}, key)) skipped.push({ key, reason: "default value: nothing to take over" });
+        else if (def.check?.(local) != null) skipped.push({ key, reason: "the local value does not match the schema" });
+        else if (rows[key] != null) skipped.push({ key, reason: "already in the store" });
+        else {
+          rows[key] = { value: local, updatedAt: Date.now(), updatedBy: updatedByOf(call) };
+          written.push(key);
+        }
+      }
+      if (written.length > 0) coreWritten(s, coreId, written.map((k) => coreKeyOf(s, k).appliesAt));
+      return {
+        coreId,
+        written,
+        skipped,
+        entries: [...(keys as string[])].sort().map((k) => coreEntryView(s, call, coreId, k, coreKeyOf(s, k))),
+        rev: s.rev,
+      };
+    },
+  },
+];
+
 export default defineMock({
   admin: [
     {
@@ -1181,7 +1594,8 @@ export default defineMock({
             homeCore: s.homeCore,
             secondFactor: s.secondFactor,
             stepUpFresh: call.stepUpFresh,
-            permissions: call.permissions,
+            // As the core answering: the permissions held on it.
+            permissions: s.permissionsByCore[coreIdOf(call)] ?? call.permissions,
             expiresAt: Date.now() + 3600000,
           },
         };
@@ -1203,7 +1617,7 @@ export default defineMock({
           rev: s.rev,
           entries: Object.keys(s.keys)
             .sort()
-            .map((k) => entryView(s, coreIdOf(call), k, s.keys[k], s.rows[k])),
+            .map((k) => withCoreOverride(s, coreIdOf(call), k, entryView(s, coreIdOf(call), k, s.keys[k], s.rows[k]))),
           coresBehind,
           restartPending: pending.workers,
           hostRestartPending: pending.host,
@@ -1289,7 +1703,7 @@ export default defineMock({
       handle(call) {
         const s = stateOf(call);
         const [key, def] = keyOf(call, s);
-        return { entry: entryView(s, coreIdOf(call), key, def, s.rows[key]) };
+        return { entry: withCoreOverride(s, coreIdOf(call), key, entryView(s, coreIdOf(call), key, def, s.rows[key])) };
       },
     },
     {
@@ -1454,6 +1868,7 @@ export default defineMock({
         };
       },
     },
+    ...CORE_ROUTES,
   ],
   seed: () => seedConfig() as unknown as Record<string, unknown>,
 });

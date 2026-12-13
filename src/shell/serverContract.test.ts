@@ -90,11 +90,17 @@ const STEP_UP_ON_SOME_CALLS: Readonly<Record<string, string>> = {
   "system.platformConfig.set": "per key (sensitive or step-up keys): the configuration mock checks `stepUpFresh`",
   "system.platformConfig.delete": "per key, as set",
   "system.platformConfig.validate": "never: the dry run of set (it shares its code), on its route",
+  "system.coreConfig.set": "per key (sensitive, step-up or platform-scope keys of a core's rows): the configuration mock checks `stepUpFresh`",
+  "system.coreConfig.delete": "per key, as set",
+  "system.coreConfig.validate": "never: the dry run of set (it shares its code), on its route",
   "system.adminSession.verifyStepUp": "the step-up itself: a shell call, answered by the shell's mock",
   "system.adminSession.updateExpiry": "the session renewal: a shell call, answered by the shell's mock",
 };
 /** Methods the core serves on another method's route (the table names the other one). */
-const ON_ROUTE_OF: Readonly<Record<string, string>> = { "system.platformConfig.validate": "system.platformConfig.set" };
+const ON_ROUTE_OF: Readonly<Record<string, string>> = {
+  "system.platformConfig.validate": "system.platformConfig.set",
+  "system.coreConfig.validate": "system.coreConfig.set",
+};
 /** Served methods that ask for a recent second factor on every call (from the snapshot). */
 const ALWAYS_STEP_UP: readonly string[] = METHOD_STEP_UP.filter((id) => STEP_UP_ON_SOME_CALLS[id] == null);
 

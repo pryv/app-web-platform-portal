@@ -41,6 +41,10 @@ export interface ConfigEntry {
   localFloor?: { value: unknown };
   /** The store value is not applied here because this core's own value is stricter (`notApplied` says so too). */
   clampedBy?: { local: unknown };
+  /** The key may also have a row of one core (the per-core tab), which hides the platform row on that core. */
+  perCore?: boolean;
+  /** This core's own row of a `perCore` key, applied here over the platform row. */
+  coreOverride?: { value: unknown };
 }
 
 export type FloorOrder = { stricter: "higher" } | { stricter: "lower"; zeroIsOff?: true } | { stricter: true } | { stricter: false };
@@ -285,8 +289,16 @@ export type WriteFailure =
    * would need a second factor the sign-in behind this session did not pass.
    */
   | { kind: "would-lock-out"; lockout: "origin" | "trustedApps" | "secondFactor"; key: string; origin: string; appId?: string; message: string }
-  /** The key's store value may only be lengthened (`current`: the value in force); shortening it is done in each core's files. */
-  | { kind: "lengthen-only"; key: string; current: unknown; message: string }
+  /**
+   * The key's store value may only be lengthened (`current`: the value in
+   * force); shortening it is done in each core's files. A row of one core
+   * (`local`: that core's own value) may not keep less long than its files.
+   */
+  | { kind: "lengthen-only"; key: string; current: unknown; local?: unknown; message: string }
+  /** A row of one core was sent to another core (409 `core-config-wrong-core`): `answered` is the core that answered. */
+  | { kind: "wrong-core"; answered: string; message: string }
+  /** `core.hosting` names no hosting of the hierarchy (409 `core-hosting-unknown`): `hostings`, the ones it knows. */
+  | { kind: "hosting-unknown"; hostings: string[]; message: string }
   /**
    * The hostings hierarchy would leave out what is in use (409
    * `platform-config-in-use`): the cores whose hosting it would no longer
@@ -301,7 +313,8 @@ export type WriteFailure =
   | { kind: "pinned" }
   | { kind: "step-up" }
   | { kind: "not-here" }
-  | { kind: "permission"; message: string }
+  /** A 403 of a permission (`permission`, when the core names it). */
+  | { kind: "permission"; message: string; permission?: string }
   | { kind: "other"; message: string };
 
 export type InUseCore = { id: string; hosting: string };
@@ -341,17 +354,34 @@ export function writeFailure(err: unknown): WriteFailure {
     };
   }
   if (err.status === 409 && err.id === "platform-config-lengthen-only") {
-    const data = (err.data ?? {}) as { key?: unknown; current?: unknown };
-    return { kind: "lengthen-only", key: typeof data.key === "string" ? data.key : "", current: data.current, message: err.message };
+    const data = (err.data ?? {}) as { key?: unknown; current?: unknown; local?: unknown };
+    return {
+      kind: "lengthen-only",
+      key: typeof data.key === "string" ? data.key : "",
+      current: data.current,
+      ...("local" in data ? { local: data.local } : {}),
+      message: err.message,
+    };
   }
   if (err.status === 409 && err.id === "platform-config-in-use") return inUseFailure(err.data, err.message);
+  if (err.status === 409 && err.id === "core-config-wrong-core") {
+    const answered = (err.data as { coreId?: unknown } | null)?.coreId;
+    return { kind: "wrong-core", answered: typeof answered === "string" ? answered : "", message: err.message };
+  }
+  if (err.status === 409 && err.id === "core-hosting-unknown") {
+    const hostings = (err.data as { hostings?: unknown } | null)?.hostings;
+    return { kind: "hosting-unknown", hostings: Array.isArray(hostings) ? hostings.filter((h): h is string => typeof h === "string") : [], message: err.message };
+  }
   if (err.status === 409) return { kind: "stale" };
   if (err.status === 404) return { kind: "not-here" };
   if (err.stepUpRequired || err.id === "step-up-cancelled") return { kind: "step-up" };
   if (err.status === 403 && err.id != null && err.id.startsWith("admin-lockdown")) return { kind: "locked" };
   if (err.status === 403 && err.id === "platform-config-pinned") return { kind: "pinned" };
   if (err.status === 403 && (err.data as { permission?: unknown } | null)?.permission === "config:security") return { kind: "owner-only" };
-  if (err.status === 403) return { kind: "permission", message: err.message };
+  if (err.status === 403) {
+    const permission = (err.data as { permission?: unknown } | null)?.permission;
+    return typeof permission === "string" ? { kind: "permission", message: err.message, permission } : { kind: "permission", message: err.message };
+  }
   if (err.status === 400 && err.id === "platform-config-cross-check") {
     const problems = (err.data as { problems?: unknown } | null)?.problems;
     const messages = Array.isArray(problems) ? problems.map((p) => (typeof p === "string" ? p : JSON.stringify(p))) : [];

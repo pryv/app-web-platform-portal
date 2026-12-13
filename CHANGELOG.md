@@ -1,5 +1,48 @@
 # Changelog
 
+## Unreleased
+
+The values each core decides for itself (rows of one core in the platform store), for the open-pryv.io release after
+2.0.0-rc.106. Server snapshot and key descriptions from open-pryv.io `ae6f2345`. Every new field and route is
+optional and the contract stays 1: against a core that does not offer the capability `coreConfig` the tab is not
+shown, a core of an earlier release answers 404 in its column, and the overview keeps the hosting read-only.
+
+### Added
+
+- Platform configuration, tab "Per core" (`config?tab=per-core`): one row per key, grouped (placement, processes,
+  limits and access requests, network and DNS, mail sender, sessions and records), one column per core, each core
+  read at its own address (`GET /system/admin/core-config/<coreId>`). A cell gives the value that core reads, where it
+  comes from (its own row, the platform row, its files), what its files say under a row, a row the core does not
+  apply (and why, or the stricter value it keeps), and a lock where the administrator lacks the permission on that
+  core (`coreConfig:write`, `coreConfig:security`, `config:security` at scope platform for the hosting), where the
+  operator locks the rows there, or where the core pins the key to its files. A change goes through that core: its dry
+  run, a confirmation (before, after, when it applies, where it would not apply), then the write; "Remove the row"
+  says what the core reads back (the platform value or its files'). "Set on every core" checks the value on each core,
+  names the ones that refuse it and the ones left out, then writes core after core and shows each result (nothing is
+  undone). The core's refusals are said in words: another core answering at that address, a hosting the hierarchy
+  does not list (with the ones it does), the permission it names, the lockdown, the pin, a retention shorter than the
+  core's own, the second factor. `core.hosting` is chosen among the hierarchy's hostings.
+- Per core: "Take over from its files" copies a core's own values to its rows (`POST .../seed`, a recent second
+  factor); the core says which it skipped (its release's defaults). The restart banner names the cores whose rows
+  need a restart of their workers or of their service on the host, from each core's `restartPending` /
+  `hostRestartPending`, and offers "Apply on all cores" as for the platform values.
+- Platform-wide tab: a key that also takes a row of a core (the mail sender) says "Overridden on <core> (<value>)" from
+  each core's list (`perCore`, `coreOverride`), with a link to the per-core tab.
+- Overview: "Change hosting" moves a core to another hosting of the hierarchy (a row `core.hosting` of that core,
+  written through that core after its dry run; owner with `config:security` at scope platform and a recent second
+  factor), or gives the hosting of its files back. The core's 409 `core-hosting-unknown`, a scope refusal and a core of
+  an earlier release are said in words. The note under the table no longer says the hosting is in the files only.
+
+### Changed
+
+- The value form of the configuration (`ValueField`) moved to its own file, shared by both tabs; `draftErrorText` is
+  in `keys.ts`. No behaviour change.
+- `writeFailure` reads `core-config-wrong-core`, `core-hosting-unknown`, the `local` of a per-core
+  `platform-config-lengthen-only`, and the permission a 403 names.
+- Mock: the rows of each core with the core's checks in its order (wrong core, lockdown, permissions, pin, schema,
+  hosting, retention, dry run, second factor, revision), per-core restart revisions, cores of an earlier release, and
+  the permissions `GET admin/session` answers on each core.
+
 ## 0.11.0 - 2026-12-11
 
 The hostings hierarchy in the platform store and the cores' availability, for open-pryv.io 2.0.0-rc.106. Server

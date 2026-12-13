@@ -85,6 +85,47 @@
     "actions": "Actions"
   },
   "label": {
+    "core.hosting": "Hosting of the core",
+    "caching.isActive": "Access cache",
+    "caching.accessMaxAgeSeconds": "Access cache lifetime",
+    "limits.batch.maxTotalItems": "Items of a batch call",
+    "limits.requests.maxInflightPerUser": "Calls in flight per account",
+    "limits.requests.maxInflightPerAccess": "Calls in flight per access",
+    "limits.json.maxDepth": "Depth of a request body",
+    "limits.json.maxObjectKeys": "Keys of a request body",
+    "limits.streams.maxDepth": "Depth of the streams",
+    "limits.streams.maxPerAccount": "Streams per account",
+    "limits.audit.maxConcurrentReadsPerAccess": "Audit reads in flight per access",
+    "limits.audit.maxReadWaitMs": "Longest wait of an audit read",
+    "limits.routing.unknownNamesPerClientPerMinute": "Unknown account names per client and minute",
+    "socketIO.maxConnectionsPerAccess": "Socket connections per access",
+    "socketIO.maxConnectionsPerUser": "Socket connections per account",
+    "socketIO.maxInflightCallsPerConnection": "Calls in flight per socket connection",
+    "socketIO.maxScopesPerConnection": "Subscriptions per socket connection",
+    "socketIO.maxMessageBytes": "Largest socket message",
+    "access.maxLiveRequestsPerIp": "Open access requests per address",
+    "access.unopenedRequestTtl": "Lifetime of an unopened access request",
+    "access.openedOnlyByAuthPage": "Access requests opened by the sign-in page only",
+    "access.requesterDisplay": "Requester shown on the access page",
+    "accesses.maxAliasesPerAccount": "Address aliases per account",
+    "accesses.deletionRecords.retentionDays": "Retention of the access deletion records",
+    "dns.defaultTTL": "DNS answers' lifetime",
+    "dns.responseRateLimit.perSecond": "DNS answers per second and client",
+    "dns.responseRateLimit.slip": "DNS rate limit slip",
+    "dns.responseRateLimit.missesPerSecond": "DNS misses per second",
+    "cluster.apiWorkers": "API workers",
+    "cluster.hfsWorkers": "High-frequency workers",
+    "cluster.previewsWorker": "Previews worker",
+    "cluster.userCoreCache.positiveTtlMs": "Account location cache (found)",
+    "cluster.userCoreCache.negativeTtlMs": "Account location cache (not found)",
+    "http.trustedProxies": "Trusted proxies",
+    "http.responseIdleTimeoutMs": "Idle timeout of a response",
+    "storages.platform.integrityCheckIntervalMs": "Platform store integrity check interval (ms)",
+    "auth.passwordCheckConcurrency": "Password checks at once",
+    "auth.passwordCheckQueue": "Password checks waiting",
+    "eventFiles.previewsMaxInputPixels": "Largest image a preview reads (pixels)",
+    "eventFiles.previewsRenderConcurrency": "Previews rendered at once",
+    "oauth.audienceBoundSessions": "Sessions bound to their audience",
     "service.name": "Platform name",
     "service.home": "Home page",
     "service.support": "Support page",
@@ -811,5 +852,121 @@
     "confirmSet": "The value this change replaced is written back.",
     "confirmUnset": "There was no store value before this change: the store value is removed and each core reads its configuration files again.",
     "confirm": "Revert"
+  },
+  "tabs": {
+    "label": "Platform configuration views",
+    "platform": "Platform-wide",
+    "perCore": "Per core"
+  },
+  "perCore": {
+    "intro": "What each core decides for itself: its placement, its processes, its limits, its network, and the mail sender a core may send with. A core's own row in the platform store replaces its files' value (and the platform value, for the mail sender), on that core only. Each core is read and changed through its own address; a change is checked by that core first (a dry run), then written there.",
+    "group": {
+      "placement": "Placement",
+      "processes": "Processes",
+      "limits": "Limits and access requests",
+      "network": "Network and DNS",
+      "mail": "Mail sender",
+      "other": "Sessions and records"
+    },
+    "source": {
+      "core-db": "This core's row",
+      "platform-db": "Platform row",
+      "local": "Its files"
+    },
+    "applies": {
+      "live": "Applies at once",
+      "restart": "Applies after a restart of the core's workers",
+      "host-restart": "Applies after the service restarts on the core's host"
+    },
+    "appliesAt": {
+      "live": "It applies at once on {{core}}.",
+      "restart": "It applies on {{core}} after a restart of its workers.",
+      "host-restart": "It applies on {{core}} after its service restarts on its host."
+    },
+    "platformScope": "A change needs config:security from a role granted at scope platform (it decides which scoped grants cover the core)",
+    "ownerOnly": "A change needs the owner's permission coreConfig:security",
+    "filesSay": "Its files say {{value}} (replaced by its row)",
+    "notApplied": "Its row is not applied: {{reason}}",
+    "clamped": "It keeps its stricter value {{local}} (set in its files): its row {{value}} does not apply",
+    "notHere": "Not read: an earlier release (no per-core rows), or your roles do not reach this core",
+    "notJoined": "Not joined to the platform yet",
+    "notInRelease": "Not a key of this core's release",
+    "loadError": "Not read: {{message}}",
+    "noCore": "No core answered: the per-core rows need a core release that has them, and config:read on each core.",
+    "stale": "The platform configuration changed since these values were read: reload them before changing anything.",
+    "blocked": {
+      "readOnly": "Read-only",
+      "locked": "Locked on {{core}} by its operator",
+      "pinned": "Pinned to the files of {{core}}",
+      "permission": "Needs {{permission}} on {{core}}",
+      "platformScope": "Needs config:security at scope platform"
+    },
+    "action": {
+      "editOn": "Change {{key}} on {{core}}",
+      "unset": "Remove the row",
+      "unsetOn": "Remove the row of {{key}} on {{core}}",
+      "every": "Set on every core",
+      "everyKey": "Set {{key}} on every core"
+    },
+    "editTitle": "Change {{key}} on {{core}}",
+    "everyTitle": "Set {{key}} on every core",
+    "dryRunOne": "{{core}} checks the value first; the confirmation then says what it found.",
+    "dryRunEvery": "Each core checks the value first; the cores that refuse it are said in the confirmation and not written.",
+    "confirm": {
+      "setTitle": "Change {{key}} on {{core}}?",
+      "everyTitle_one": "Set {{key}} on {{count}} core?",
+      "everyTitle_other": "Set {{key}} on {{count}} cores?",
+      "everyBody": "The value is written core after core, in this order. Each core's row is its own: a refusal on one core does not undo the others.",
+      "every": "Write on these cores",
+      "unsetTitle": "Remove the row of {{key}} on {{core}}?",
+      "unsetBody": "The row of {{core}} is removed.",
+      "unset": "Remove the row"
+    },
+    "removal": {
+      "platform": "{{core}} reads the platform value again.",
+      "files": "{{core}} reads its files' value again.",
+      "same": "{{core}} reads the same value (its files hold it, or none and the release's default applies)."
+    },
+    "every": {
+      "title": "{{key}} on every core:",
+      "written": "{{core}}: written",
+      "refused": "{{core}}: not written. {{reason}}",
+      "notWritten": "{{core}}: not written (the configuration changed meanwhile: reload, then try again)",
+      "leftOut": "{{core}}: left out (not read, not joined, or not writable by you there)",
+      "none": "No core accepts this value.",
+      "eachCore": "each core",
+      "noUndo": "The cores written keep their row: remove it there to undo."
+    },
+    "done": {
+      "set": "{{key}} changed on {{core}}.",
+      "unset": "The row of {{key}} on {{core}} is removed."
+    },
+    "error": {
+      "wrongCore": "The address of {{core}} answered as core {{answered}}: the rows of a core are changed through that core only. Check the core list (the address of {{core}}).",
+      "hostingUnknown": "Refused by {{core}}: this is not a hosting of the hierarchy. Name one of {{hostings}}, or first list it under Hostings.",
+      "noHierarchy": "Refused by {{core}}: the platform declares no hostings hierarchy, so a core's hosting cannot be set here (only its row can be removed).",
+      "platformScope": "Refused by {{core}}: a core's hosting decides which scoped grants cover it, so a change needs config:security from a role granted at scope platform.",
+      "permission": "Refused by {{core}}: this needs the permission {{permission}} there.",
+      "locked": "The operator of {{core}} refuses this change there (its lockdown).",
+      "pinned": "{{core}} takes this key from its own files: its row is not written.",
+      "notHere": "{{core}} does not have per-core rows (an earlier release), or your roles do not let you change them there.",
+      "lengthenOnly": "Refused by {{core}}: its row may not keep them less long than its own files ({{local}}). To keep them shorter, change the line in its files."
+    },
+    "restart": {
+      "workers": "Restart of its workers needed",
+      "host": "Restart of its service on its host needed"
+    },
+    "takeOver": {
+      "open": "Take over from its files",
+      "openOn": "Take over from the files of {{core}}",
+      "title": "Take over from the files of {{core}}",
+      "intro": "The values of the files of {{core}} for the keys below are copied to its own rows, where it has none: {{core}} then reads them from the platform store. The other cores are not changed.",
+      "written": "Copied to the rows of {{core}}: {{keys}}.",
+      "notHere": "{{core}} does not take over values from its files (an earlier release), or your roles do not let you there."
+    },
+    "platformKey": "Also set per core: a core's own row replaces this value there.",
+    "overriddenOn": "Overridden on {{cores}}.",
+    "overriddenCore": "{{core}} ({{value}})",
+    "openTab": "Open the per-core values"
   }
 }

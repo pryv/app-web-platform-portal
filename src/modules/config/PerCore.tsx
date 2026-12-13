@@ -1,0 +1,562 @@
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Button, Modal, Notice, useConfirm, useFanOut, usePortal, type CoreRef, type FanOutResult } from "../../contract";
+import { shownValue, writeFailure, type DryRun, type SeedResult, type WriteFailure } from "./api";
+import {
+  coreBlocked,
+  coreListPath,
+  parseCoreList,
+  removeCoreRow,
+  sessionPermissions,
+  validateCoreWrite,
+  valueAfterCoreRemoval,
+  writeCoreRow,
+  wrongCoreOf,
+  type CoreConfigEntry,
+  type CoreConfigList,
+} from "./coreConfig";
+import { CORE_GROUPS, coreGroupOf, draftErrorText, editorFor, fromDraft, hostingEditor, keyValueText, toDraft, type Editor, type Translate } from "./keys";
+import { hostingKeys } from "./hostings";
+import RestartBanner from "./RestartBanner";
+import TakeOver from "./TakeOver";
+import { ValueField } from "./ValueField";
+
+type Admin = (path: string, init?: RequestInit) => Promise<unknown>;
+
+/** A cell being edited (`coreId`), or a value to set on every core (`coreId` null). */
+type Editing = { key: string; coreId: string | null; draft: string | string[]; error: string | null };
+
+/**
+ * "Per core": the keys each core decides for itself (its rows in the
+ * platform store, `GET /system/admin/core-config/<coreId>` on each core's own
+ * address), one column per core. A cell says what that core reads and where
+ * it comes from (its own row, the platform row of a key that takes both, its
+ * files), whether a row is applied there, and offers to change or remove the
+ * row through that core, after the core's dry run. "Set on every core"
+ * writes the same value core after core (each result shown, nothing undone).
+ */
+export default function PerCoreTab() {
+  const { t } = useTranslation("config");
+  const tr: Translate = (k, o) => t(k, o ?? {});
+  const { api, core, cores, context, readOnly } = usePortal();
+  const [round, setRound] = useState(0);
+  const { results } = useFanOut((c) => api.adminOn(c, coreListPath(c.id)).then(parseCoreList), [round]);
+  // The administrator's permissions on each core (its session there).
+  const { results: sessions } = useFanOut((c) => api.adminOn(c, "admin/session").then(sessionPermissions), [round]);
+  const [hostings, setHostings] = useState<{ round: number; keys: string[] | null } | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [message, setMessage] = useState<{ tone: "success" | "danger"; text: ReactNode } | null>(null);
+  const [stale, setStale] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [takeOver, setTakeOver] = useState<{ core: CoreRef; keys: CoreConfigEntry[] } | null>(null);
+  const [dialog, confirm] = useConfirm();
+
+  // The hostings the hierarchy lists (as the current core reads it): `core.hosting` is chosen among them.
+  useEffect(() => {
+    let live = true;
+    api
+      .admin<{ entry?: { effective?: unknown } }>("admin/platform-config/hostings")
+      .then((b) => live && setHostings({ round, keys: b?.entry?.effective == null ? null : hostingKeys(b.entry.effective) }))
+      .catch(() => live && setHostings({ round, keys: null }));
+    return () => {
+      live = false;
+    };
+  }, [api, round]);
+
+  const lists = useMemo(() => {
+    const out = new Map<string, CoreConfigList>();
+    for (const r of results) if (r.status === "ok") out.set(r.core.id, r.data);
+    return out;
+  }, [results]);
+  /** Every key a core lists, by group (a core of another release may list more or fewer). */
+  const keys = useMemo(() => {
+    const byKey = new Map<string, CoreConfigEntry>();
+    for (const l of lists.values()) for (const e of l.entries) if (!byKey.has(e.key)) byKey.set(e.key, e);
+    const order = CORE_GROUPS.map((g) => g.id);
+    return [...byKey.values()].sort((a, b) => order.indexOf(coreGroupOf(a.key)) - order.indexOf(coreGroupOf(b.key)) || a.key.localeCompare(b.key));
+  }, [lists]);
+
+  const admin = (c: CoreRef): Admin => (path, init) => api.adminOn(c, path, init);
+  const show = (e: Pick<CoreConfigEntry, "key" | "sensitive">, v: unknown) => shownValue(e, v, (x) => keyValueText(e.key, x, tr), t("state.hidden"));
+  const permissionsOn = (coreId: string): string[] | null => {
+    const s = sessions.find((r) => r.core.id === coreId);
+    if (s?.status === "ok" && s.data != null) return s.data;
+    return coreId === core?.id ? (context?.permissions ?? null) : null;
+  };
+  const lockedThere = (coreId: string) =>
+    coreId === core?.id && (context?.lockdown.coreConfig === "readonly" || (context?.refusedPermissions ?? []).includes("coreConfig:write"));
+  const blockedOn = (coreId: string, e: CoreConfigEntry) => coreBlocked(e, { permissions: permissionsOn(coreId), readOnly, lockedThere: lockedThere(coreId) });
+  const editorOf = (key: string, current: unknown): Editor =>
+    key === "core.hosting" && hostings?.keys != null ? hostingEditor(hostings.keys, current) : editorFor(key, current);
+  const reload = () => {
+    setStale(false);
+    setEditing(null);
+    setRound((r) => r + 1);
+  };
+
+  function failureText(f: WriteFailure, coreId: string): string {
+    switch (f.kind) {
+      case "stale":
+        return t("perCore.stale");
+      case "invalid":
+        return t("error.invalid", { errors: f.messages.join("; ") });
+      case "cross-check":
+        return t("error.cross-check", { problems: f.messages.join("; ") });
+      case "lengthen-only":
+        return f.local !== undefined
+          ? t("perCore.error.lengthenOnly", { core: coreId, local: keyValueText(f.key, f.local, tr) })
+          : t("error.lengthen-only", { current: keyValueText(f.key, f.current, tr) });
+      case "wrong-core":
+        return t("perCore.error.wrongCore", { core: coreId, answered: f.answered });
+      case "hosting-unknown":
+        return f.hostings.length > 0
+          ? t("perCore.error.hostingUnknown", { core: coreId, hostings: f.hostings.join(", ") })
+          : t("perCore.error.noHierarchy", { core: coreId });
+      case "owner-only":
+        return t("perCore.error.platformScope", { core: coreId });
+      case "permission":
+        return f.permission != null ? t("perCore.error.permission", { core: coreId, permission: f.permission }) : t("error.other", { message: f.message });
+      case "locked":
+        return t("perCore.error.locked", { core: coreId });
+      case "pinned":
+        return t("perCore.error.pinned", { core: coreId });
+      case "step-up":
+        return t("error.step-up");
+      case "not-here":
+        return t("perCore.error.notHere", { core: coreId });
+      case "in-use":
+        return t("error.in-use", { message: f.message });
+      default:
+        return t("error.other", { message: "message" in f ? f.message : "" });
+    }
+  }
+
+  /** The editor of a cell, or of a value for every core (from the first core that lists the key). */
+  function open(key: string, coreId: string | null) {
+    const entry = coreId != null ? lists.get(coreId)?.entries.find((e) => e.key === key) : keys.find((e) => e.key === key);
+    if (entry == null) return;
+    setMessage(null);
+    setEditing({ key, coreId, draft: entry.sensitive === true ? "" : toDraft(editorOf(key, entry.effective), entry.effective), error: null });
+  }
+
+  /** The value of the form, or null (the form says why). */
+  function parsed(entry: CoreConfigEntry): { value: unknown } | null {
+    if (editing == null) return null;
+    const editor = editorOf(entry.key, entry.effective);
+    const v = fromDraft(editor, editing.draft);
+    if ("error" in v) {
+      setEditing({ ...editing, error: draftErrorText(editor, v, tr) });
+      return null;
+    }
+    return v;
+  }
+
+  async function saveOne(c: CoreRef, list: CoreConfigList, entry: CoreConfigEntry) {
+    const v = parsed(entry);
+    if (v == null || editing == null) return;
+    setBusy(true);
+    const check = await validateCoreWrite(admin(c), c.id, entry.key, v.value, list.rev).finally(() => setBusy(false));
+    if ("failure" in check) {
+      if (check.failure.kind === "stale") setStale(true);
+      else setEditing({ ...editing, error: failureText(check.failure, c.id) });
+      return;
+    }
+    const ok = await confirm({
+      title: t("perCore.confirm.setTitle", { key: entry.key, core: c.id }),
+      message: <CoreSummary entry={entry} after={{ value: v.value }} lines={[...dryRunLines(c.id, entry, v.value, check.ok), t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })]} />,
+      confirmLabel: t("confirm.set"),
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await writeCoreRow(admin(c), c.id, entry.key, v.value, list.rev);
+      setMessage({ tone: "success", text: `${t("perCore.done.set", { key: entry.key, core: c.id })} ${t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })}` });
+      reload();
+    } catch (err) {
+      failed(writeFailure(err), c.id);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** The dry run's notes: where it would not apply, and the warnings. */
+  function dryRunLines(coreId: string, entry: CoreConfigEntry, value: unknown, d: DryRun): string[] {
+    const out: string[] = [];
+    if (d.wouldApplyHere === false) {
+      out.push(
+        d.clampedBy != null
+          ? t("floorNote.clampedOn", { core: coreId, local: show(entry, d.clampedBy.local), value: show(entry, value) })
+          : t("state.notAppliedOn", { core: coreId, reason: d.notApplied ?? "" }),
+      );
+    }
+    for (const w of d.warnings) out.push(t("warnings.onCores", { cores: coreId, warning: w }));
+    return out;
+  }
+
+  function failed(f: WriteFailure, coreId: string) {
+    if (f.kind === "stale") {
+      setStale(true);
+      return;
+    }
+    setMessage({ tone: "danger", text: failureText(f, coreId) });
+  }
+
+  /** The cores a value for every core goes to: each core that lists the key and where the administrator may write it. */
+  const writableOn = (key: string) =>
+    results.flatMap((r) => {
+      if (r.status !== "ok") return [];
+      const entry = r.data.entries.find((e) => e.key === key);
+      return entry != null && blockedOn(r.core.id, entry) == null ? [{ core: r.core, list: r.data, entry }] : [];
+    });
+
+  async function saveEvery(sample: CoreConfigEntry) {
+    const v = parsed(sample);
+    if (v == null || editing == null) return;
+    const targets = writableOn(sample.key);
+    const left = cores.filter((c) => !targets.some((x) => x.core.id === c.id));
+    let rev = Math.max(0, ...targets.map((x) => x.list.rev));
+    setBusy(true);
+    const checks = await Promise.all(targets.map(async (x) => ({ ...x, check: await validateCoreWrite(admin(x.core), x.core.id, sample.key, v.value, rev) }))).finally(() =>
+      setBusy(false),
+    );
+    if (checks.some((x) => "failure" in x.check && x.check.failure.kind === "stale")) {
+      setStale(true);
+      return;
+    }
+    const accepted = checks.filter((x) => "ok" in x.check);
+    const refused = checks.flatMap((x) => ("failure" in x.check ? [t("perCore.every.refused", { core: x.core.id, reason: failureText(x.check.failure, x.core.id) })] : []));
+    if (accepted.length === 0) {
+      setEditing({ ...editing, error: [t("perCore.every.none"), ...refused].join(" ") });
+      return;
+    }
+    const ok = await confirm({
+      title: t("perCore.confirm.everyTitle", { key: sample.key, count: accepted.length }),
+      message: (
+        <>
+          <p className="mb-2">{t("perCore.confirm.everyBody")}</p>
+          <ol className="mb-2 list-decimal pl-6" data-testid="every-order">
+            {accepted.map((x) => (
+              <li key={x.core.id}>{x.core.id}</li>
+            ))}
+          </ol>
+          <CoreSummary
+            entry={sample}
+            after={{ value: v.value }}
+            lines={[
+              ...accepted.flatMap((x) => ("ok" in x.check ? dryRunLines(x.core.id, x.entry, v.value, x.check.ok) : [])),
+              ...refused,
+              ...left.map((c) => t("perCore.every.leftOut", { core: c.id })),
+              t(`perCore.appliesAt.${sample.appliesAt}`, { core: t("perCore.every.eachCore") }),
+            ]}
+          />
+        </>
+      ),
+      confirmLabel: t("perCore.confirm.every"),
+    });
+    if (!ok) return;
+    setBusy(true);
+    const outcomes: Array<{ ok: boolean; text: string }> = [];
+    let stopped = false;
+    for (const x of accepted) {
+      if (stopped) {
+        outcomes.push({ ok: false, text: t("perCore.every.notWritten", { core: x.core.id }) });
+        continue;
+      }
+      try {
+        rev = (await writeCoreRow(admin(x.core), x.core.id, sample.key, v.value, rev)) ?? rev;
+        outcomes.push({ ok: true, text: t("perCore.every.written", { core: x.core.id }) });
+      } catch (err) {
+        const f = writeFailure(err);
+        // Another administrator changed the configuration meanwhile: the cores after this one are not written.
+        if (f.kind === "stale") stopped = true;
+        outcomes.push({ ok: false, text: t("perCore.every.refused", { core: x.core.id, reason: failureText(f, x.core.id) }) });
+      }
+    }
+    setBusy(false);
+    setMessage({
+      tone: outcomes.every((o) => o.ok) ? "success" : "danger",
+      text: (
+        <div data-testid="every-results">
+          <p>{t("perCore.every.title", { key: sample.key })}</p>
+          <ul className="list-disc pl-6">
+            {outcomes.map((o, i) => (
+              <li key={i}>{o.text}</li>
+            ))}
+          </ul>
+          {outcomes.some((o) => !o.ok) && <p className="text-sm">{t("perCore.every.noUndo")}</p>}
+        </div>
+      ),
+    });
+    reload();
+  }
+
+  async function remove(c: CoreRef, list: CoreConfigList, entry: CoreConfigEntry) {
+    setMessage(null);
+    const after = valueAfterCoreRemoval(entry);
+    const ok = await confirm({
+      title: t("perCore.confirm.unsetTitle", { key: entry.key, core: c.id }),
+      message: (
+        <>
+          <p className="mb-2">{t("perCore.confirm.unsetBody", { core: c.id })}</p>
+          <CoreSummary
+            entry={entry}
+            after={after === "same" ? null : { value: after.value }}
+            lines={[t(after === "same" ? "perCore.removal.same" : after.from === "platform" ? "perCore.removal.platform" : "perCore.removal.files", { core: c.id })]}
+          />
+        </>
+      ),
+      confirmLabel: t("perCore.confirm.unset"),
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await removeCoreRow(admin(c), c.id, entry.key, list.rev);
+      setMessage({ tone: "success", text: `${t("perCore.done.unset", { key: entry.key, core: c.id })} ${t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })}` });
+      reload();
+    } catch (err) {
+      failed(writeFailure(err), c.id);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function tookOver(c: CoreRef, result: SeedResult) {
+    setTakeOver(null);
+    setMessage({
+      tone: result.written.length > 0 ? "success" : "danger",
+      text: (
+        <>
+          <p>{result.written.length > 0 ? t("perCore.takeOver.written", { core: c.id, keys: result.written.join(", ") }) : t("takeOver.none")}</p>
+          {result.skipped.map((s) => (
+            <p key={s.key}>{t("takeOver.skipped", { key: s.key, reason: s.reason })}</p>
+          ))}
+        </>
+      ),
+    });
+    reload();
+  }
+
+  /** The keys of a core "Take over from its files" may copy: no row there, a value of its files, writable by this administrator. */
+  const copyable = (c: CoreRef, list: CoreConfigList) =>
+    list.entries.filter((e) => e.value === undefined && e.source === "local" && blockedOn(c.id, e) == null && e.effective != null && e.effective !== "");
+
+  function headerCell(r: FanOutResult<CoreConfigList>): ReactNode {
+    const list = r.status === "ok" ? r.data : null;
+    const keysToCopy = list == null ? [] : copyable(r.core, list);
+    return (
+      <th key={r.core.id} scope="col" className="py-1 pr-3 align-top font-medium" data-core={r.core.id}>
+        {r.core.id}
+        {list?.restartPending === true && <span className="block text-sm font-normal text-danger">{t("perCore.restart.workers")}</span>}
+        {list?.hostRestartPending === true && <span className="block text-sm font-normal text-danger">{t("perCore.restart.host")}</span>}
+        {list != null && keysToCopy.length > 0 && (
+          <Button
+            variant="secondary"
+            className="mt-1 block text-sm font-normal"
+            disabled={busy || stale}
+            aria-label={t("perCore.takeOver.openOn", { core: r.core.id })}
+            onClick={() => setTakeOver({ core: r.core, keys: keysToCopy })}
+          >
+            {t("perCore.takeOver.open")}
+          </Button>
+        )}
+      </th>
+    );
+  }
+
+  function cell(r: FanOutResult<CoreConfigList>, key: string): ReactNode {
+    const td = (content: ReactNode) => (
+      <td key={r.core.id} className="py-1 pr-3 align-top" data-cell={`${r.core.id}:${key}`}>
+        {content}
+      </td>
+    );
+    if (r.status === "loading") return td(<span className="text-muted">{t("loading")}</span>);
+    if (r.status === "unavailable") return td(<span className="text-muted">{t("perCore.notJoined")}</span>);
+    if (r.status === "not-here") return td(<span className="text-muted">{t("perCore.notHere")}</span>);
+    if (r.status === "error") {
+      const answered = wrongCoreOf(r.error);
+      return td(<span className="text-danger">{answered != null ? t("perCore.error.wrongCore", { core: r.core.id, answered }) : t("perCore.loadError", { message: r.error.message })}</span>);
+    }
+    const list = r.data;
+    const e = list.entries.find((x) => x.key === key);
+    if (e == null) return td(<span className="text-muted">{t("perCore.notInRelease")}</span>);
+    const why = blockedOn(r.core.id, e);
+    return td(
+      <>
+        <span className="break-all">{show(e, e.effective)}</span>
+        <span className="block text-sm text-muted" data-testid="source">
+          {t(`perCore.source.${e.source}`)}
+        </span>
+        {e.source === "core-db" && e.localOverride != null && <span className="block text-sm text-muted">{t("perCore.filesSay", { value: show(e, e.localOverride.value) })}</span>}
+        {e.clampedBy != null ? (
+          <span className="block text-sm text-danger">{t("perCore.clamped", { local: show(e, e.clampedBy.local), value: show(e, e.value) })}</span>
+        ) : (
+          e.notApplied != null && <span className="block text-sm text-danger">{t("perCore.notApplied", { reason: e.notApplied })}</span>
+        )}
+        {why != null ? (
+          <span className="block text-sm text-muted" data-testid="blocked">
+            <LockIcon label={t("state.lockedIcon")} />
+            {t(`perCore.blocked.${why.reason}`, { core: r.core.id, permission: why.permission ?? "" })}
+          </span>
+        ) : (
+          <span className="mt-1 flex flex-wrap gap-2">
+            <Button variant="secondary" disabled={busy || stale} aria-label={t("perCore.action.editOn", { key, core: r.core.id })} onClick={() => open(key, r.core.id)}>
+              {t("action.edit")}
+            </Button>
+            {e.value !== undefined && (
+              <Button variant="secondary" disabled={busy || stale} aria-label={t("perCore.action.unsetOn", { key, core: r.core.id })} onClick={() => void remove(r.core, list, e)}>
+                {t("perCore.action.unset")}
+              </Button>
+            )}
+          </span>
+        )}
+      </>,
+    );
+  }
+
+  const pending = results.flatMap((r) => (r.status === "ok" && r.data.restartPending ? [r.core.id] : []));
+  const hostPending = results.flatMap((r) => (r.status === "ok" && r.data.hostRestartPending ? [r.core.id] : []));
+  const restartKeys = [...new Set([...lists.values()].flatMap((l) => l.entries.filter((e) => e.appliesAt === "restart" && e.source === "core-db").map((e) => e.key)))];
+  const groups = CORE_GROUPS.map((g) => ({ id: g.id, rows: keys.filter((e) => coreGroupOf(e.key) === g.id) })).filter((g) => g.rows.length > 0);
+  const editedCore = editing?.coreId != null ? (cores.find((c) => c.id === editing.coreId) ?? null) : null;
+  const editedList = editedCore != null ? (lists.get(editedCore.id) ?? null) : null;
+  const edited = editing == null ? null : editedList != null ? (editedList.entries.find((e) => e.key === editing.key) ?? null) : (keys.find((e) => e.key === editing.key) ?? null);
+  const everyTargets = (key: string) => writableOn(key).length;
+
+  return (
+    <div data-testid="per-core">
+      <p className="mb-3 text-sm text-muted">{t("perCore.intro")}</p>
+      {stale && (
+        <Notice tone="danger">
+          <p className="mb-2">{t("perCore.stale")}</p>
+          <Button onClick={reload}>{t("action.reload")}</Button>
+        </Notice>
+      )}
+      {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
+      <RestartBanner pending={pending} hostPending={hostPending} keys={restartKeys} onDone={() => setRound((r) => r + 1)} />
+      {lists.size === 0 && results.every((r) => r.status !== "loading") && <Notice>{t("perCore.noCore")}</Notice>}
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-left">
+          <thead>
+            <tr className="border-b border-divider">
+              <th scope="col" className="py-1 pr-3 font-medium">
+                {t("col.key")}
+              </th>
+              {results.map(headerCell)}
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((g) => [
+              <tr key={`g-${g.id}`} className="border-b border-divider">
+                <th colSpan={results.length + 1} scope="colgroup" className="pt-3 pb-1 text-lg font-medium">
+                  {t(`perCore.group.${g.id}`)}
+                </th>
+              </tr>,
+              ...g.rows.map((e) => (
+                <tr key={e.key} className="border-b border-divider" data-key={e.key}>
+                  <th scope="row" className="py-1 pr-3 align-top font-normal whitespace-nowrap">
+                    <span className="font-medium">{t(`label.${e.key}`, { defaultValue: e.key })}</span>
+                    <code className="block text-sm text-muted">{e.key}</code>
+                    <span className="block text-sm text-muted">{t(`perCore.applies.${e.appliesAt}`)}</span>
+                    {e.platformScope === true && <span className="block text-sm text-muted">{t("perCore.platformScope")}</span>}
+                    {e.ownerOnly === true && <span className="block text-sm text-muted">{t("perCore.ownerOnly")}</span>}
+                    {e.stepUp === true && <span className="block text-sm text-muted">{t("state.stepUp")}</span>}
+                    {cores.length > 1 && everyTargets(e.key) > 0 && (
+                      <Button variant="secondary" className="mt-1 block" disabled={busy || stale} aria-label={t("perCore.action.everyKey", { key: e.key })} onClick={() => open(e.key, null)}>
+                        {t("perCore.action.every")}
+                      </Button>
+                    )}
+                  </th>
+                  {results.map((r) => cell(r, e.key))}
+                </tr>
+              )),
+            ])}
+          </tbody>
+        </table>
+      </div>
+      <Modal
+        wide
+        open={editing != null && edited != null}
+        title={editing == null ? "" : editing.coreId != null ? t("perCore.editTitle", { key: editing.key, core: editing.coreId }) : t("perCore.everyTitle", { key: editing.key })}
+        onClose={() => setEditing(null)}
+      >
+        {editing != null && edited != null && (
+          <form
+            aria-label={editing.coreId != null ? t("perCore.editTitle", { key: editing.key, core: editing.coreId }) : t("perCore.everyTitle", { key: editing.key })}
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              if (editedCore != null && editedList != null) void saveOne(editedCore, editedList, edited);
+              else void saveEvery(edited);
+            }}
+          >
+            <ValueField
+              editor={editorOf(edited.key, edited.effective)}
+              stored={edited.value === undefined ? undefined : keyValueText(edited.key, edited.value, tr)}
+              label={t(`label.${edited.key}`, { defaultValue: edited.key })}
+              draft={editing.draft}
+              error={editing.error}
+              onChange={(draft) => setEditing({ ...editing, draft, error: null })}
+            />
+            <p className="mb-2 text-sm text-muted">{editing.coreId != null ? t("perCore.dryRunOne", { core: editing.coreId }) : t("perCore.dryRunEvery")}</p>
+            {(edited.stepUp === true || edited.platformScope === true) && <p className="mb-2 text-sm text-muted">{t("state.stepUp")}</p>}
+            <div className="flex gap-2">
+              <Button type="submit" disabled={busy || stale}>
+                {t("action.save")}
+              </Button>
+              <Button variant="secondary" onClick={() => setEditing(null)}>
+                {t("action.cancel")}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
+      {takeOver != null && (
+        <TakeOver
+          section="per-core"
+          keys={takeOver.keys}
+          others={[]}
+          core={{ id: takeOver.core.id, admin: admin(takeOver.core) }}
+          show={show}
+          failureText={(f) => failureText(f, takeOver.core.id)}
+          onClose={() => setTakeOver(null)}
+          onDone={(result) => tookOver(takeOver.core, result)}
+          onStale={() => {
+            setTakeOver(null);
+            setStale(true);
+          }}
+        />
+      )}
+      {dialog}
+    </div>
+  );
+}
+
+/** Before / after of a row's change on a core, and the notes of the dry run. `after` null: the same value as now. */
+function CoreSummary(props: { entry: CoreConfigEntry; after: { value: unknown } | null; lines: string[] }) {
+  const { t } = useTranslation("config");
+  const tr: Translate = (k, o) => t(k, o ?? {});
+  const e = props.entry;
+  const show = (v: unknown) => shownValue(e, v, (x) => keyValueText(e.key, x, tr), t("state.hidden"));
+  return (
+    <dl className="text-sm">
+      <dt className="font-medium">{t("confirm.before")}</dt>
+      <dd className="mb-1 break-all">{show(e.effective)}</dd>
+      <dt className="font-medium">{t("confirm.after")}</dt>
+      <dd className="mb-1 break-all">{props.after == null ? show(e.effective) : show(props.after.value)}</dd>
+      {props.lines.map((l, i) => (
+        <dd key={i} className="mb-1" data-testid="summary-line">
+          {l}
+        </dd>
+      ))}
+      {e.stepUp === true && <dd>{t("state.stepUp")}</dd>}
+    </dl>
+  );
+}
+
+function LockIcon(props: { label: string }) {
+  return (
+    <svg role="img" aria-label={props.label} viewBox="0 0 16 16" className="mr-1 inline h-4 w-4 fill-current">
+      <title>{props.label}</title>
+      <path d="M8 1a3.5 3.5 0 0 0-3.5 3.5V7H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-.5V4.5A3.5 3.5 0 0 0 8 1Zm-2 6V4.5a2 2 0 1 1 4 0V7H6Z" />
+    </svg>
+  );
+}

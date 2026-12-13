@@ -499,6 +499,76 @@ const SIGN_IN_POLICY: Record<string, Editor> = {
   "services.mfa.attempts.backoff.maxSeconds": limitSecs(300, DAY_S),
 };
 
+/**
+ * The keys a row of one core may hold (the per-core tab): the bounds are the
+ * keys' schemas in the core. `core.hosting` is edited as a choice of the
+ * hierarchy's hostings when the page knows them (`hostingEditor`).
+ */
+const PER_CORE: Record<string, Editor> = {
+  "core.hosting": { kind: "text" },
+  "caching.isActive": BOOL,
+  "caching.accessMaxAgeSeconds": secs(1, 300),
+  "limits.batch.maxTotalItems": int(1, 1000000),
+  "limits.requests.maxInflightPerUser": int(1, 10000),
+  "limits.requests.maxInflightPerAccess": int(1, 10000),
+  "limits.json.maxDepth": int(8, 1000),
+  "limits.json.maxObjectKeys": int(100, 1000000),
+  "limits.streams.maxDepth": int(1, 1000),
+  "limits.streams.maxPerAccount": int(1, 1000000),
+  "limits.audit.maxConcurrentReadsPerAccess": int(1, 100),
+  "limits.audit.maxReadWaitMs": ms(1000, 600000),
+  "limits.routing.unknownNamesPerClientPerMinute": int(1, 100000),
+  "socketIO.maxConnectionsPerAccess": int(1, 100000),
+  "socketIO.maxConnectionsPerUser": int(1, 100000),
+  "socketIO.maxInflightCallsPerConnection": int(1, 100000),
+  "socketIO.maxScopesPerConnection": int(1, 100000),
+  "socketIO.maxMessageBytes": int(1024, 100000000, "bytes"),
+  "access.maxLiveRequestsPerIp": int(1, 100000),
+  "access.unopenedRequestTtl": secs(30, DAY_S),
+  "access.openedOnlyByAuthPage": { kind: "strict", value: true },
+  "access.requesterDisplay": { kind: "enum", options: ["off"] },
+  "accesses.maxAliasesPerAccount": int(1, 100000),
+  "accesses.deletionRecords.retentionDays": { kind: "number", min: 0, max: MAX_DAYS, unit: "days", zeroIsForever: true },
+  "dns.defaultTTL": secs(30, DAY_S),
+  "dns.responseRateLimit.perSecond": int(1, 100000),
+  "dns.responseRateLimit.slip": int(0, 10),
+  "dns.responseRateLimit.missesPerSecond": int(1, 1000000),
+  "cluster.apiWorkers": int(1, 64),
+  "cluster.hfsWorkers": int(0, 16),
+  "cluster.previewsWorker": BOOL,
+  "cluster.userCoreCache.positiveTtlMs": ms(0, 600000),
+  "cluster.userCoreCache.negativeTtlMs": ms(0, 600000),
+  "http.trustedProxies": { kind: "list" },
+  "http.responseIdleTimeoutMs": ms(1000, 3600000),
+  "storages.platform.integrityCheckIntervalMs": { kind: "number", min: 0, max: DAY_MS, zeroIsOff: true, nonZeroMin: 60000 },
+  "auth.passwordCheckConcurrency": int(1, 64),
+  "auth.passwordCheckQueue": int(0, 10000),
+  "eventFiles.previewsMaxInputPixels": int(1000000, 1000000000),
+  "eventFiles.previewsRenderConcurrency": int(1, 16),
+  "oauth.audienceBoundSessions": { kind: "strict", value: true },
+};
+
+/** `core.hosting` edited as one of the hierarchy's hostings (`current` listed too when it is not one of them). */
+export function hostingEditor(hostings: readonly string[], current: unknown): Editor {
+  const options = [...hostings];
+  if (typeof current === "string" && current !== "" && !options.includes(current)) options.unshift(current);
+  return options.length > 0 ? { kind: "enum", options } : { kind: "text" };
+}
+
+/** The groups of the per-core tab, by key prefix; a key of none of them is in `other`. */
+export const CORE_GROUPS: ReadonlyArray<{ id: string; prefixes: readonly string[] }> = [
+  { id: "placement", prefixes: ["core."] },
+  { id: "processes", prefixes: ["cluster.", "caching.", "auth.passwordCheck", "eventFiles.", "storages."] },
+  { id: "limits", prefixes: ["limits.", "socketIO.", "access.maxLiveRequestsPerIp", "access.unopenedRequestTtl", "accesses.maxAliasesPerAccount"] },
+  { id: "network", prefixes: ["dns.", "http."] },
+  { id: "mail", prefixes: ["services.email."] },
+  { id: "other", prefixes: [] },
+];
+
+export function coreGroupOf(key: string): string {
+  return CORE_GROUPS.find((g) => g.prefixes.some((p) => key.startsWith(p)))?.id ?? "other";
+}
+
 const KNOWN: Record<string, Editor> = {
   "service.name": { kind: "text" },
   "service.home": { kind: "url" },
@@ -528,6 +598,7 @@ const KNOWN: Record<string, Editor> = {
   ...DATA_POLICY,
   ...SERVICES,
   ...SIGN_IN_POLICY,
+  ...PER_CORE,
 };
 
 const LEVEL_KEY = /^oauth\.clientRegistration\.levels\.[A-Za-z][A-Za-z0-9-]*\.(consent|scopeTemplate|maxGrants)$/;
@@ -775,6 +846,14 @@ export function trustedEntryProblem(e: TrustedEntry): string | null {
 }
 
 export type DraftError = { error: string; bounds?: { min: number; max: number }; count?: number; line?: string };
+
+/** The message of a value the form refuses, with the bounds it names. */
+export function draftErrorText(editor: Editor, e: DraftError, t: Translate): string {
+  if (e.line != null) return t(e.error, { line: e.line });
+  if (e.bounds == null) return t(e.error);
+  const bound = (n: number) => (e.error === "invalid.listSize" ? String(n) : boundText(editor, n, t));
+  return t(e.error, { min: bound(e.bounds.min), max: bound(e.bounds.max) });
+}
 
 /** Whether a text holds a control character (none of the keys' schemas accepts one). */
 const hasControl = (s: string) => [...s].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f);

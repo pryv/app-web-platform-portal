@@ -4,6 +4,11 @@ import { Link } from "react-router-dom";
 import { ApiError, Button, Notice, Table, useConfirm, usePortal } from "../../contract";
 import { AVAILABILITY_PERMISSIONS, availabilityAct, availabilityAnswer, availabilityState, warningsOf, type CoreAvailability } from "./availability";
 import { anyPublished, secretDrift, type DriftRow } from "./drift";
+import { hostingKeys } from "../config/hostings";
+import HostingChange from "./HostingChange";
+
+/** Changing a core's hosting (a row of that core): both held on the current core, neither refused by its operator. */
+const HOSTING_PERMISSIONS = ["coreConfig:write", "config:security"] as const;
 
 interface CoreRow extends CoreAvailability {
   id: string;
@@ -36,7 +41,7 @@ function placeOf(r: CoreRow): { region: string; zone: string } | null {
  */
 export default function Overview() {
   const { t } = useTranslation("overview");
-  const { api, core, context, readOnly } = usePortal();
+  const { api, core, cores, context, readOnly } = usePortal();
   // Tagged with the core it was read from, so a core switch shows "loading" again (a reload keeps the rows meanwhile).
   const [result, setResult] = useState<{ core: string | undefined; rows?: CoreRow[]; error?: string } | null>(null);
   const [round, setRound] = useState(0);
@@ -67,6 +72,29 @@ export default function Overview() {
     !readOnly &&
     context?.lockdown.cores !== "readonly" &&
     AVAILABILITY_PERMISSIONS.every((p) => permissions.includes(p) && !refused.includes(p));
+  // A core's hosting is a row of that core (capability `coreConfig`): `coreConfig:write`, and `config:security` at scope platform (the core checks the scope).
+  const mayMove =
+    !readOnly &&
+    (context?.capabilities ?? []).includes("coreConfig") &&
+    context?.lockdown.coreConfig !== "readonly" &&
+    HOSTING_PERMISSIONS.every((p) => permissions.includes(p) && !refused.includes(p));
+  const [moving, setMoving] = useState<string | null>(null);
+  // The hostings of the hierarchy (as this core reads it): the choices of a core's hosting.
+  const [hostings, setHostings] = useState<{ core: string | undefined; keys: string[] } | null>(null);
+  useEffect(() => {
+    if (!mayMove || !permissions.includes("config:read")) return;
+    let live = true;
+    api
+      .admin<{ entry?: { effective?: unknown } }>("admin/platform-config/hostings")
+      .then((b) => live && setHostings({ core: coreId, keys: hostingKeys(b?.entry?.effective) }))
+      .catch(() => live && setHostings({ core: coreId, keys: [] }));
+    return () => {
+      live = false;
+    };
+    // `permissions` is read with `mayMove`, which stands for it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, coreId, mayMove, round]);
+  const hostingChoices = hostings != null && hostings.core === coreId ? hostings.keys : [];
 
   function failureText(err: unknown): string {
     if (err instanceof ApiError) {
@@ -139,6 +167,8 @@ export default function Overview() {
 
   function hostingCell(r: CoreRow): ReactNode {
     const place = placeOf(r);
+    // The core as the portal reaches it (a core it does not list, or not joined, is not changed from here).
+    const target = cores.find((c) => c.id === r.id && c.joined !== false) ?? null;
     return (
       <>
         {r.hosting ?? <span className="text-muted">{t("hosting.none")}</span>}
@@ -147,6 +177,26 @@ export default function Overview() {
           <span className="block text-sm text-danger" data-testid={`unplaced-${r.id}`}>
             {t("hosting.notListed")}
           </span>
+        )}
+        {mayMove && target != null && hostingChoices.length > 0 && moving !== r.id && (
+          <Button variant="secondary" className="mt-1 block" disabled={moving != null} aria-label={t("hostingChange.openOn", { core: r.id })} onClick={() => {
+            setMessage(null);
+            setMoving(r.id);
+          }}>
+            {t("hostingChange.open")}
+          </Button>
+        )}
+        {moving === r.id && target != null && (
+          <HostingChange
+            core={target}
+            hostings={hostingChoices}
+            onCancel={() => setMoving(null)}
+            onDone={(text) => {
+              setMoving(null);
+              setMessage({ tone: "success", text });
+              setRound((x) => x + 1);
+            }}
+          />
         )}
       </>
     );
@@ -198,7 +248,7 @@ export default function Overview() {
       )}
       {rows && (
         <p className="mt-2 text-sm text-muted">
-          {t("hosting.note")}
+          {t(mayMove ? "hosting.noteRow" : "hosting.note")}
           {permissions.includes("config:read") && (
             <>
               {" "}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
-import { Button, FormField, Modal, Notice, Select, Table, TextArea, TextInput, useConfirm, usePortal, type Column } from "../../contract";
+import { Button, Modal, Notice, Table, useConfirm, usePortal, type Column } from "../../contract";
 import {
   floorOf,
   keyPath,
@@ -24,7 +24,6 @@ import {
 import {
   ADMIN_MFA_KEYS,
   ALL_SECTIONS,
-  DURATION_UNITS,
   FILES_ONLY_KEYS,
   LISTED_WHEN_OFFERED,
   NAV_SECTIONS,
@@ -35,19 +34,12 @@ import {
   SHOWN_SECTIONS,
   TRUSTED_APPS_KEY,
   WARN_WHEN,
-  boundText,
+  draftErrorText,
   editorFor,
-  entryTrusts,
   fromDraft,
-  hintKey,
-  hintParams,
   keyValueText,
-  rowParts,
   sectionOf,
   toDraft,
-  trustedRow,
-  type DraftError,
-  type Editor,
   type SectionId,
   type Translate,
 } from "./keys";
@@ -55,7 +47,9 @@ import ShownSection from "./ShownSection";
 import RestartBanner from "./RestartBanner";
 import HistoryPanel from "./HistoryPanel";
 import TakeOver, { type CoreTarget } from "./TakeOver";
-import HostingsField, { type HostingCore } from "./HostingsField";
+import { type HostingCore } from "./HostingsField";
+import { ValueField } from "./ValueField";
+import PerCoreTab from "./PerCore";
 
 /** The text of `config:appliesAt.*` for a key. */
 const appliesKey = (e: Pick<ConfigEntry, "appliesAt">) =>
@@ -80,6 +74,9 @@ export default function ConfigPage() {
   const section = asked != null && (ALL_SECTIONS.includes(asked as SectionId) || SECTION_GROUPS[asked] != null) ? asked : null;
   const inGroup = section != null && SECTION_GROUPS[section] != null;
   const coreId = core?.id;
+  // The keys each core decides for itself (`?tab=per-core`), on a core that offers them (capability `coreConfig`).
+  const perCoreOffered = (context?.capabilities ?? []).includes("coreConfig");
+  const perCoreTab = perCoreOffered && params.get("tab") === "per-core";
 
   const [round, setRound] = useState(0);
   const [result, setResult] = useState<{ round: number; core: string | undefined; list?: ConfigList; error?: string } | null>(null);
@@ -197,6 +194,7 @@ export default function ConfigPage() {
     }
     if (f.kind === "lengthen-only") return t("error.lengthen-only", { current: keyValueText(f.key, f.current, tr) });
     if (f.kind === "in-use") return t("error.in-use", { message: f.message });
+    if (f.kind === "wrong-core" || f.kind === "hosting-unknown") return t("error.other", { message: f.message });
     return t(`error.${f.kind}`);
   }
 
@@ -528,7 +526,9 @@ export default function ConfigPage() {
     {
       key: "state",
       header: t("col.state"),
-      render: (e) => <KeyState entry={e} locked={lockedHere(e)} elsewhere={entriesElsewhere(e.key)} show={(v) => show(e, v)} />,
+      render: (e) => (
+        <KeyState entry={e} here={coreId ?? ""} perCoreTab={perCoreOffered} locked={lockedHere(e)} elsewhere={entriesElsewhere(e.key)} show={(v) => show(e, v)} />
+      ),
     },
     {
       key: "actions",
@@ -605,10 +605,31 @@ export default function ConfigPage() {
     );
   const inUseNotice = inUse == null ? null : <InUseNotice failure={inUse} rolesLink={permissions.includes("roles:read")} />;
 
+  const tabs = perCoreOffered && (
+    <nav aria-label={t("tabs.label")} className="mb-3 flex gap-4 border-b border-divider">
+      <Link to="?" aria-current={perCoreTab ? undefined : "page"} className={perCoreTab ? "pb-1 text-primary underline" : "border-b-2 border-primary pb-1 font-medium"}>
+        {t("tabs.platform")}
+      </Link>
+      <Link to="?tab=per-core" aria-current={perCoreTab ? "page" : undefined} className={perCoreTab ? "border-b-2 border-primary pb-1 font-medium" : "pb-1 text-primary underline"}>
+        {t("tabs.perCore")}
+      </Link>
+    </nav>
+  );
+  if (perCoreTab) {
+    return (
+      <section>
+        <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
+        {tabs}
+        <PerCoreTab />
+      </section>
+    );
+  }
+
   return (
     <section>
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
       <p className="mb-3 text-muted">{t("intro", { core: coreId ?? "" })}</p>
+      {tabs}
       <Button variant="secondary" className="mb-3" onClick={() => setHistoryOpen(true)}>
         {t("history.open")}
       </Button>
@@ -838,10 +859,41 @@ const NOTHING_CHECKED: Checked = { notes: [], notApplied: [], warnings: [] };
 const floorText = (f: FloorOrder) => (f.stricter === "lower" ? (f.zeroIsOff === true ? "floor.lowerZeroOff" : "floor.lower") : `floor.${String(f.stricter)}`);
 
 /** What the core says about a key, as short lines. */
-function KeyState(props: { entry: ConfigEntry; locked: boolean; elsewhere: Array<{ coreId: string; entry: ConfigEntry }>; show: (v: unknown) => string }) {
+function KeyState(props: {
+  entry: ConfigEntry;
+  /** The current core. */
+  here: string;
+  /** The per-core tab is offered (a key's rows of one core are edited there). */
+  perCoreTab: boolean;
+  locked: boolean;
+  elsewhere: Array<{ coreId: string; entry: ConfigEntry }>;
+  show: (v: unknown) => string;
+}) {
   const { t } = useTranslation("config");
   const e = props.entry;
   const lines: ReactNode[] = [];
+  // A key that also takes a row of one core: the cores whose own row hides the platform value.
+  if (e.perCore === true) {
+    const overridden = [
+      ...(e.coreOverride != null ? [{ coreId: props.here, value: e.coreOverride.value }] : []),
+      ...props.elsewhere.flatMap((o) => (o.entry.coreOverride != null ? [{ coreId: o.coreId, value: o.entry.coreOverride.value }] : [])),
+    ];
+    lines.push(
+      <span key="perCore" data-testid="per-core-override">
+        {overridden.length === 0
+          ? t("perCore.platformKey")
+          : t("perCore.overriddenOn", { cores: overridden.map((o) => t("perCore.overriddenCore", { core: o.coreId, value: props.show(o.value) })).join(", ") })}
+        {props.perCoreTab && (
+          <>
+            {" "}
+            <Link to="?tab=per-core" className="text-primary underline">
+              {t("perCore.openTab")}
+            </Link>
+          </>
+        )}
+      </span>,
+    );
+  }
   // A sign-in policy key: which way is stricter, and each core's own value (a laxer store value does not apply there).
   const floor = floorOf(e);
   if (floor != null) lines.push(<span key="floor">{t(floorText(floor))}</span>);
@@ -948,258 +1000,6 @@ function WriteSummary(props: { entry: ConfigEntry; after: unknown; checked?: Che
         </dd>
       )}
     </dl>
-  );
-}
-
-/** The message of a value the form refuses, with the bounds it names. */
-function draftErrorText(editor: Editor, e: DraftError, t: Translate): string {
-  if (e.line != null) return t(e.error, { line: e.line });
-  if (e.bounds == null) return t(e.error);
-  const bound = (n: number) => (e.error === "invalid.listSize" ? String(n) : boundText(editor, n, t));
-  return t(e.error, { min: bound(e.bounds.min), max: bound(e.bounds.max) });
-}
-
-function ValueField(props: {
-  editor: Editor;
-  label: string;
-  /** The store value in force, as shown (undefined: no store value). */
-  stored?: string;
-  draft: string | string[];
-  error: string | null;
-  /** The origin this portal is opened from (the trusted applications mark its own entry). */
-  portalOrigin?: string;
-  /** The cores and the hosting each one names (the hostings editor). */
-  cores?: readonly HostingCore[];
-  onChange: (draft: string | string[]) => void;
-}) {
-  const { t } = useTranslation("config");
-  const tr: Translate = (k, o) => t(k, o ?? {});
-  const { editor, draft, onChange } = props;
-  if (editor.kind === "hostings") {
-    return <HostingsField label={props.label} hint={t(hintKey(editor))} error={props.error} draft={Array.isArray(draft) ? draft.join("") : draft} cores={props.cores ?? []} onChange={onChange} />;
-  }
-  const base = t(hintKey(editor), hintParams(editor, tr));
-  // A key that only lengthens: the value in force is the floor of a write (the core refuses below it, no pre-check here).
-  // A limiter: its lax bound is the release's default.
-  const hint =
-    editor.kind === "number" && editor.lengthenOnly === true
-      ? `${base} ${props.stored == null ? t("hint.lengthenOnlyNone") : t("hint.lengthenOnly", { current: props.stored })}`
-      : (editor.kind === "number" || editor.kind === "duration") && editor.limit === true
-        ? `${base} ${t("hint.limit")}`
-        : base;
-  if (editor.kind === "strict") {
-    return (
-      <div className="mb-3" data-testid="strict-switch">
-        <p className="font-medium">{props.label}</p>
-        <p className="mt-1">{t(`strict.set-${String(editor.value)}`)}</p>
-        <span className="mt-1 block text-sm text-muted">{hint}</span>
-        {props.error != null && (
-          <span role="alert" className="mt-1 block text-sm text-danger">
-            {props.error}
-          </span>
-        )}
-      </div>
-    );
-  }
-  if (editor.kind === "trustedApps") {
-    return <TrustedAppsField label={props.label} hint={hint} error={props.error} draft={Array.isArray(draft) ? draft : [draft]} portalOrigin={props.portalOrigin ?? ""} onChange={onChange} />;
-  }
-  if (editor.kind === "boolean") {
-    return (
-      <div className="mb-3">
-        <label className="inline-flex items-center gap-2">
-          <input type="checkbox" checked={draft === "true"} onChange={(ev) => onChange(ev.target.checked ? "true" : "false")} />
-          <span className="font-medium">{props.label}</span>
-        </label>
-        <span className="mt-1 block text-sm text-muted">{hint}</span>
-        {props.error != null && (
-          <span role="alert" className="mt-1 block text-sm text-danger">
-            {props.error}
-          </span>
-        )}
-      </div>
-    );
-  }
-  if (editor.kind === "duration") {
-    const [amount = "", unit = "s"] = Array.isArray(draft) ? draft : [draft, "s"];
-    return (
-      <fieldset className="mb-3">
-        <legend className="font-medium">{props.label}</legend>
-        <span className="flex gap-2">
-          <TextInput type="text" inputMode="decimal" aria-label={t("duration.amount")} value={amount} onChange={(ev) => onChange([ev.target.value, unit])} />
-          <Select aria-label={t("duration.unit")} value={unit} onChange={(ev) => onChange([amount, ev.target.value])}>
-            {DURATION_UNITS.map((u) => (
-              <option key={u.id} value={u.id}>
-                {t(`duration.${u.id}`)}
-              </option>
-            ))}
-          </Select>
-        </span>
-        <span className="mt-1 block text-sm text-muted">{hint}</span>
-        {props.error != null && (
-          <span role="alert" className="mt-1 block text-sm text-danger">
-            {props.error}
-          </span>
-        )}
-      </fieldset>
-    );
-  }
-  if (editor.kind === "terms") {
-    const [url = "", version = ""] = Array.isArray(draft) ? draft : [draft, ""];
-    return (
-      <fieldset className="mb-3">
-        <legend className="font-medium">{props.label}</legend>
-        <FormField label={t("terms.url")}>
-          <TextInput type="text" inputMode="url" value={url} onChange={(ev) => onChange([ev.target.value, version])} />
-        </FormField>
-        <FormField label={t("terms.version")}>
-          <TextInput type="text" value={version} onChange={(ev) => onChange([url, ev.target.value])} />
-        </FormField>
-        <span className="mt-1 block text-sm text-muted">{hint}</span>
-        {props.error != null && (
-          <span role="alert" className="mt-1 block text-sm text-danger">
-            {props.error}
-          </span>
-        )}
-      </fieldset>
-    );
-  }
-  if (editor.kind === "list" && editor.options != null) {
-    const selected = Array.isArray(draft) ? draft : [];
-    return (
-      <fieldset className="mb-3">
-        <legend className="font-medium">{props.label}</legend>
-        {editor.options.map((o) => (
-          <label key={o} className="mr-4 inline-flex items-center gap-1">
-            <input
-              type="checkbox"
-              checked={selected.includes(o)}
-              onChange={(ev) => onChange(ev.target.checked ? [...selected, o] : selected.filter((x) => x !== o))}
-            />
-            {o}
-          </label>
-        ))}
-        {props.error != null && (
-          <span role="alert" className="mt-1 block text-sm text-danger">
-            {props.error}
-          </span>
-        )}
-      </fieldset>
-    );
-  }
-  let control: ReactNode;
-  if (editor.kind === "enum") {
-    const options = editor.options;
-    control = (
-      <Select value={String(draft)} onChange={(ev) => onChange(ev.target.value)}>
-        {!options.includes(String(draft)) && <option value={String(draft)}>{String(draft)}</option>}
-        {options.map((o) => (
-          <option key={o} value={o}>
-            {o}
-          </option>
-        ))}
-      </Select>
-    );
-  } else if (editor.kind === "list" || editor.kind === "numberList" || editor.kind === "peers" || editor.kind === "json") {
-    control = (
-      <TextArea
-        rows={editor.kind === "json" ? 6 : 4}
-        value={Array.isArray(draft) ? draft.join("\n") : draft}
-        onChange={(ev) => onChange(editor.kind === "json" ? ev.target.value : ev.target.value.split("\n"))}
-      />
-    );
-  } else {
-    const unit = editor.kind === "number" ? editor.unit : undefined;
-    const input = (
-      <TextInput
-        // The core checks the value against the key's schema and says why it refuses one.
-        type="text"
-        inputMode={editor.kind === "url" ? "url" : editor.kind === "number" ? "numeric" : editor.kind === "text" && editor.format === "email" ? "email" : "text"}
-        value={String(draft)}
-        onChange={(ev) => onChange(ev.target.value)}
-      />
-    );
-    control =
-      unit == null ? (
-        input
-      ) : (
-        <span className="flex items-center gap-2">
-          {input}
-          <span className="mt-1 text-muted">{t(`unitName.${unit}`)}</span>
-        </span>
-      );
-  }
-  return (
-    <FormField label={props.label} hint={hint} error={props.error}>
-      {control}
-    </FormField>
-  );
-}
-
-/**
- * The trusted applications, one entry per row (app id, origin pattern). The
- * entry that trusts this portal from the origin it is opened from is marked,
- * and cannot be removed while it is the only one (the core refuses a value
- * without it: 409 `would-lock-out`); the core's dry run is the authority.
- */
-function TrustedAppsField(props: { label: string; hint: string; error: string | null; draft: string[]; portalOrigin: string; onChange: (draft: string[]) => void }) {
-  const { t } = useTranslation("config");
-  const rows = props.draft.map(rowParts);
-  const trustsPortal = (r: { appId: string; origin: string }) =>
-    props.portalOrigin !== "" && entryTrusts({ appId: r.appId.trim(), origin: r.origin.trim() }, PORTAL_APP_ID, props.portalOrigin);
-  const portalRows = rows.filter(trustsPortal).length;
-  const write = (next: Array<{ appId: string; origin: string }>) => props.onChange(next.map((r) => trustedRow(r.appId, r.origin)));
-  return (
-    <fieldset className="mb-3">
-      <legend className="font-medium">{props.label}</legend>
-      <table className="mb-2 w-full text-sm">
-        <thead>
-          <tr>
-            <th className="text-left">{t("trustedApps.appId")}</th>
-            <th className="text-left">{t("trustedApps.origin")}</th>
-            <th>
-              <span className="sr-only">{t("col.actions")}</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => {
-            const mine = trustsPortal(r);
-            const only = mine && portalRows === 1;
-            return (
-              <tr key={i} data-testid="trusted-row">
-                <td className="pr-2">
-                  <TextInput aria-label={t("trustedApps.appIdOf", { n: i + 1 })} value={r.appId} onChange={(ev) => write(rows.map((x, j) => (j === i ? { ...x, appId: ev.target.value } : x)))} />
-                </td>
-                <td className="pr-2">
-                  <TextInput aria-label={t("trustedApps.originOf", { n: i + 1 })} value={r.origin} onChange={(ev) => write(rows.map((x, j) => (j === i ? { ...x, origin: ev.target.value } : x)))} />
-                  {mine && <span className="block text-sm text-muted">{only ? t("trustedApps.thisPortalOnly") : t("trustedApps.thisPortal")}</span>}
-                </td>
-                <td>
-                  <Button variant="secondary" disabled={only} aria-label={t("trustedApps.remove", { n: i + 1 })} onClick={() => write(rows.filter((_, j) => j !== i))}>
-                    {t("trustedApps.removeShort")}
-                  </Button>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      {portalRows === 0 && props.portalOrigin !== "" && (
-        <p className="mb-2 text-sm text-danger" data-testid="no-portal-entry">
-          {t("trustedApps.noPortal", { appId: PORTAL_APP_ID, origin: props.portalOrigin })}
-        </p>
-      )}
-      <Button variant="secondary" onClick={() => write([...rows, { appId: "", origin: "" }])}>
-        {t("trustedApps.add")}
-      </Button>
-      <span className="mt-1 block text-sm text-muted">{props.hint}</span>
-      {props.error != null && (
-        <span role="alert" className="mt-1 block text-sm text-danger">
-          {props.error}
-        </span>
-      )}
-    </fieldset>
   );
 }
 

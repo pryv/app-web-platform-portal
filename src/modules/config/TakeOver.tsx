@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, Button, Modal, Notice, usePortal } from "../../contract";
 import { parseList, parseSeed, readOnCores, writeFailure, type ConfigEntry, type CoreAnswer, type ConfigList, type SeedResult, type WriteFailure } from "./api";
+import { coreListPath } from "./coreConfig";
 
 /** A core the page can call: the current one through `api.admin`, another through `api.adminOn`. */
 export interface CoreTarget {
@@ -23,10 +24,17 @@ export interface CoreTarget {
  */
 export default function TakeOver(props: {
   section: string;
-  keys: ConfigEntry[];
+  keys: Array<Pick<ConfigEntry, "key" | "effective" | "sensitive">>;
+  /**
+   * The rows of one core instead of the platform rows (the per-core tab):
+   * this core's values are copied to its own rows (`POST
+   * admin/core-config/<coreId>/seed`, called through `admin`, that core's
+   * address); `others` is then empty (each core holds its own rows).
+   */
+  core?: { id: string; admin: (path: string, init?: RequestInit) => Promise<unknown> };
   /** The other cores of the platform. */
   others: CoreTarget[];
-  show: (entry: ConfigEntry, value: unknown) => string;
+  show: (entry: Pick<ConfigEntry, "key" | "sensitive">, value: unknown) => string;
   failureText: (f: Exclude<WriteFailure, { kind: "stale" }>) => string;
   onClose: () => void;
   /** After the copy (the page reloads), with what the core answered. */
@@ -51,7 +59,7 @@ export default function TakeOver(props: {
   }, [targets]);
 
   /** The other cores that read another value of the key now. */
-  const differences = (e: ConfigEntry): Array<{ coreId: string; value: unknown }> => {
+  const differences = (e: Pick<ConfigEntry, "key" | "effective">): Array<{ coreId: string; value: unknown }> => {
     const out: Array<{ coreId: string; value: unknown }> = [];
     for (const a of others ?? []) {
       if (!("ok" in a)) continue;
@@ -66,26 +74,24 @@ export default function TakeOver(props: {
     setBusy(true);
     setError(null);
     try {
-      const body = await api.admin("admin/platform-config/seed", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ keys: selected }),
-      });
+      const init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys: selected }) };
+      const body = props.core != null ? await props.core.admin(`${coreListPath(props.core.id)}/seed`, init) : await api.admin("admin/platform-config/seed", init);
       props.onDone(parseSeed(body));
     } catch (err) {
       const f = writeFailure(err);
       if (f.kind === "stale") props.onStale();
-      else if (f.kind === "not-here" && err instanceof ApiError && err.status === 404) setError(t("takeOver.notHere"));
+      else if (f.kind === "not-here" && err instanceof ApiError && err.status === 404) setError(t(props.core != null ? "perCore.takeOver.notHere" : "takeOver.notHere", { core: props.core?.id ?? "" }));
       else setError(props.failureText(f));
     } finally {
       setBusy(false);
     }
   }
 
-  const title = t("takeOver.title", { section: t(`section.${props.section}`) });
+  const title =
+    props.core != null ? t("perCore.takeOver.title", { core: props.core.id }) : t("takeOver.title", { section: t(`section.${props.section}`) });
   return (
     <Modal wide open title={title} onClose={props.onClose}>
-      <p className="mb-2 text-sm">{t("takeOver.intro")}</p>
+      <p className="mb-2 text-sm">{props.core != null ? t("perCore.takeOver.intro", { core: props.core.id }) : t("takeOver.intro")}</p>
       {others == null && <p role="status">{t("takeOver.reading")}</p>}
       <fieldset className="mb-3">
         <legend className="sr-only">{t("takeOver.keys")}</legend>

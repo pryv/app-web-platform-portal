@@ -15,9 +15,43 @@
   "hosting": {
     "none": "default (none set)",
     "place": "{{region}} / {{zone}}",
-    "notListed": "not in the hierarchy: list it under Hostings, or change core.hosting in this core's files",
-    "note": "A core's hosting is set in its own files (core.hosting) and changes at its restart; the place shown is the one the hostings hierarchy gives it.",
+    "notListed": "not in the hierarchy: list it under Hostings, or change the core's hosting",
+    "note": "A core's hosting (core.hosting) is set in its own files, or by a row of that core in the platform store (the owner, at scope platform, with a recent second factor); the place shown is the one the hostings hierarchy gives it.",
+    "noteRow": "Change hosting writes a row of that core in the platform store, through that core: the administrator grants scoped to a hosting, zone or region follow at once. A recent second factor is asked; the place shown is the one the hostings hierarchy gives it.",
     "edit": "Edit the hierarchy"
+  },
+  "hostingChange": {
+    "open": "Change hosting",
+    "openOn": "Change the hosting of {{core}}",
+    "form": "Hosting of {{core}}",
+    "select": "New hosting of {{core}}",
+    "reading": "Reading {{core}}...",
+    "fromRow": "Set by a row of this core in the platform store.",
+    "fromFiles": "Set in this core's files.",
+    "hint": "One of the hostings of the hierarchy.",
+    "save": "Save",
+    "cancel": "Cancel",
+    "unset": "Back to its files",
+    "confirmTitle": "Move {{core}} to the hosting {{hosting}}?",
+    "confirmBody": "{{core}} is placed under {{hosting}}: the administrator grants scoped to a hosting, zone or region cover it from now on according to its new place, and stop covering it according to the old one. A recent second factor is asked.",
+    "confirm": "Move it",
+    "done": "{{core}} is now under the hosting {{hosting}}. The core list shows it once {{core}} has published its new hosting (at its next load of the platform store).",
+    "unsetTitle": "Give the hosting of {{core}} back to its files?",
+    "unsetBody": "The row of {{core}} is removed: it reads the hosting of its own files again, and the grants follow. A recent second factor is asked.",
+    "unsetDone": "{{core}} reads its hosting from its files again.",
+    "notHere": "{{core}} keeps its hosting in its files: it runs an earlier release (no per-core rows), or your roles do not let you there.",
+    "error": {
+      "unknown": "Refused by {{core}}: this is not a hosting of the hierarchy. Name one of {{hostings}}, or first list it under Hostings.",
+      "noHierarchy": "Refused: the platform declares no hostings hierarchy, so a core's hosting cannot be chosen here.",
+      "wrongCore": "The address of {{core}} answered as core {{answered}}: a core's hosting is changed through that core only. Check the core list.",
+      "platformScope": "Refused: a core's hosting decides which scoped grants cover it, so a change needs config:security from a role granted at scope platform.",
+      "permission": "Refused by {{core}}: this needs the permission {{permission}} there.",
+      "locked": "The operator of {{core}} refuses this change there (its lockdown).",
+      "pinned": "{{core}} takes its hosting from its own files: change it there.",
+      "stepUp": "This change needs a recent second factor: confirm your sign-in, then try again.",
+      "stale": "The platform configuration changed since the form was opened: cancel, then try again.",
+      "other": "The change failed: {{message}}"
+    }
   },
   "availability": {
     "state": {

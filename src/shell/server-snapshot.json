@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "pryv/open-pryv.io",
-    "commit": "2009d13fe35a5b15f5956f539c8f17117f0283c1"
+    "commit": "ae6f2345b90a182ed2df5829bbb4241fbcfb14bf"
   },
   "routes": [
     {
@@ -634,6 +634,60 @@
     },
     {
       "method": "GET",
+      "path": "/system/admin/core-config/:coreId",
+      "methodId": "system.coreConfig.list",
+      "auth": "admin",
+      "permission": "config:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/core-config/:coreId/history",
+      "methodId": "system.coreConfig.history",
+      "auth": "admin",
+      "permission": "config:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/core-config/:coreId/:key",
+      "methodId": "system.coreConfig.get",
+      "auth": "admin",
+      "permission": "config:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/core-config/:coreId/seed",
+      "methodId": "system.coreConfig.seed",
+      "auth": "admin",
+      "permission": "coreConfig:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "PUT",
+      "path": "/system/admin/core-config/:coreId/:key",
+      "methodId": "system.coreConfig.set",
+      "auth": "admin",
+      "permission": "coreConfig:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/system/admin/core-config/:coreId/:key",
+      "methodId": "system.coreConfig.delete",
+      "auth": "admin",
+      "permission": "coreConfig:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
       "path": "/system/admin/oauth/clients",
       "methodId": "system.oauthClients.list",
       "auth": "admin",
@@ -931,6 +985,8 @@
     "config:read",
     "config:write",
     "config:security",
+    "coreConfig:write",
+    "coreConfig:security",
     "configEffective:read",
     "certs:read",
     "certs:write",
@@ -992,7 +1048,8 @@
     "bootstrap:issue",
     "users:erase",
     "dns:zone",
-    "config:security"
+    "config:security",
+    "coreConfig:security"
   ],
   "regionScopedPermissions": [
     "oauthClients:read",
@@ -1028,6 +1085,10 @@
     },
     {
       "name": "config",
+      "conditional": false
+    },
+    {
+      "name": "coreConfig",
       "conditional": false
     },
     {
@@ -1128,6 +1189,8 @@
       "config:read",
       "config:write",
       "config:security",
+      "coreConfig:write",
+      "coreConfig:security",
       "configEffective:read",
       "certs:read",
       "certs:write",
@@ -1167,6 +1230,7 @@
       "cores:availability",
       "config:read",
       "config:write",
+      "coreConfig:write",
       "configEffective:read",
       "certs:read",
       "certs:write",
@@ -1238,6 +1302,10 @@
   "methodStepUp": [
     "system.adminSession.updateExpiry",
     "system.adminSession.verifyStepUp",
+    "system.coreConfig.delete",
+    "system.coreConfig.seed",
+    "system.coreConfig.set",
+    "system.coreConfig.validate",
     "system.coreWorkers.restart",
     "system.cores.setAvailability",
     "system.dnsRecords.delete",
