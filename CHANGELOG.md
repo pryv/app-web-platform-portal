@@ -21,9 +21,14 @@ shown, a core of an earlier release answers 404 in its column, and the overview 
   names the ones that refuse it and the ones left out, then writes core after core and shows each result (nothing is
   undone). The core's refusals are said in words: another core answering at that address, a hosting the hierarchy
   does not list (with the ones it does), the permission it names, the lockdown, the pin, a retention shorter than the
-  core's own, the second factor. `core.hosting` is chosen among the hierarchy's hostings.
+  core's own, the second factor. `core.hosting` is chosen among the hierarchy's hostings. A cancelled or missing second
+  factor, or a revision moved meanwhile, stops "Set on every core" at that core (the cores after it are not written,
+  and no further prompt is asked). A cell is locked by that core's own lockdown only: a `config` lockdown of the
+  current core (a read-only page) locks no column, its `coreConfig` lockdown locks its own column. The integrity check
+  interval of the platform store is 1 minute to 1 day in a row (turning it off stays a file line).
 - Per core: "Take over from its files" copies a core's own values to its rows (`POST .../seed`, a recent second
-  factor); the core says which it skipped (its release's defaults). The restart banner names the cores whose rows
+  factor); the core says which it skipped (its release's defaults); a hosting the hierarchy does not list is not
+  offered (the core would refuse the whole copy). The restart banner names the cores whose rows
   need a restart of their workers or of their service on the host, from each core's `restartPending` /
   `hostRestartPending`, and offers "Apply on all cores" as for the platform values.
 - Platform-wide tab: a key that also takes a row of a core (the mail sender) says "Overridden on <core> (<value>)" from
@@ -32,16 +37,20 @@ shown, a core of an earlier release answers 404 in its column, and the overview 
   written through that core after its dry run; owner with `config:security` at scope platform and a recent second
   factor), or gives the hosting of its files back. The core's 409 `core-hosting-unknown`, a scope refusal and a core of
   an earlier release are said in words. The note under the table no longer says the hosting is in the files only.
+  Each core's own lockdown decides (read from its list); the hosting a core already reads is not saved again as a
+  row; after a revision moved the form reads the core again and a second Save goes through.
 
 ### Changed
 
 - The value form of the configuration (`ValueField`) moved to its own file, shared by both tabs; `draftErrorText` is
-  in `keys.ts`. No behaviour change.
+  in `keys.ts`.
+- Platform-wide tab: a write refused after its confirmation is said in the open form (it was shown in the page,
+  behind the form); a revision that moved closes the form, so that the stale notice and its Reload button are in view.
 - `writeFailure` reads `core-config-wrong-core`, `core-hosting-unknown`, the `local` of a per-core
   `platform-config-lengthen-only`, and the permission a 403 names.
 - Mock: the rows of each core with the core's checks in its order (wrong core, lockdown, permissions, pin, schema,
   hosting, retention, dry run, second factor, revision), per-core restart revisions, cores of an earlier release, and
-  the permissions `GET admin/session` answers on each core.
+  the permissions held on each core (`GET admin/session` answers them, the per-core routes refuse with them).
 
 ## 0.11.0 - 2026-12-11
 

@@ -206,8 +206,11 @@ export default function ConfigPage() {
     message: f.message,
   });
 
-  function failed(f: WriteFailure) {
+  /** A refusal of a write: in the open form when it was sent from it (`inForm`), else in the page. */
+  function failed(f: WriteFailure, inForm = false) {
     if (f.kind === "stale") {
+      // The form would hide the notice and its Reload button.
+      setEditing(null);
       setStale(true);
       return;
     }
@@ -219,7 +222,8 @@ export default function ConfigPage() {
       setInUse(f);
       return;
     }
-    setMessage({ tone: "danger", text: failureText(f) });
+    if (inForm) setEditing((prev) => (prev == null ? prev : { ...prev, error: failureText(f) }));
+    else setMessage({ tone: "danger", text: failureText(f) });
   }
 
   /** The warnings of a write's answer (or of the core's dry run), as lines of the done message. */
@@ -253,7 +257,7 @@ export default function ConfigPage() {
     }
     const failures = answers.flatMap((a) => ("failure" in a ? [{ coreId: a.coreId, f: a.failure }] : []));
     if (failures.some((x) => x.f.kind === "stale")) {
-      setStale(true);
+      failed({ kind: "stale" });
       return null;
     }
     const lockedOut = failures.flatMap((x) => (x.f.kind === "would-lock-out" ? [{ coreId: x.coreId, f: x.f }] : []));
@@ -376,7 +380,8 @@ export default function ConfigPage() {
       setEditing(null);
       setRound((r) => r + 1);
     } catch (err) {
-      failed(writeFailure(err));
+      // A change sent from the form is refused in the form (it stays open over the page's notices).
+      failed(writeFailure(err), method === "PUT" && editing != null);
     } finally {
       setBusy(false);
     }

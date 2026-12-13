@@ -94,15 +94,16 @@ export function valueAfterCoreRemoval(e: CoreConfigEntry): { value: unknown; fro
 export interface CoreWriteContext {
   /** The administrator's permissions on that core (null: not known, the core decides). */
   permissions: string[] | null;
-  /** The page is read-only (the operator locked the capability on the current core). */
-  readOnly: boolean;
-  /** The operator refuses the per-core rows on that core (lockdown `coreConfig`, or `coreConfig:write` refused). */
+  /**
+   * The operator refuses the per-core rows on that core (lockdown `coreConfig`, or `coreConfig:write` refused), as
+   * the page knows it beside the list's `locked`. Each core's own lockdown only: a lockdown of the current core never
+   * locks another core's rows.
+   */
   lockedThere: boolean;
 }
 
 /** Why a row of `e` cannot be written on its core (a message key of `config:perCore.blocked.*` and its permission), or null. */
 export function coreBlocked(e: CoreConfigEntry, c: CoreWriteContext): { reason: string; permission?: string } | null {
-  if (c.readOnly) return { reason: "readOnly" };
   if (e.locked || c.lockedThere) return { reason: "locked" };
   if (e.pinnedLocal === true) return { reason: "pinned" };
   const p = c.permissions;

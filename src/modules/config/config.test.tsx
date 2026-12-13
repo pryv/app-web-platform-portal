@@ -101,7 +101,7 @@ describe("[PBCF] platform configuration editor", () => {
     await waitFor(() => expect(within(rowOf("service.home")).getByText("Platform store")).toBeTruthy());
   });
 
-  it("[PBCF3] a write after another administrator's answers 409: the form says it is stale until reloaded", async () => {
+  it("[PBCF3] a write after another administrator's answers 409: the form closes, the page says it is stale until reloaded", async () => {
     const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL });
     await screen.findByText("Platform name");
     // Another administrator changes a key after this page was read.
@@ -114,10 +114,35 @@ describe("[PBCF] platform configuration editor", () => {
     expect(await screen.findByText(/Another administrator changed the platform configuration/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Change it" })).toBeNull();
     expect((h.state as unknown as ConfigMockState).rows["service.home"]).toBeUndefined();
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    // The form would hide the notice and its Reload button: it is closed; the other changes stay disabled until reloaded.
+    expect(screen.queryByRole("form", { name: "Change service.home" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Change service.home" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Reload" }));
     await waitFor(() => expect(within(rowOf("service.support")).getByText("https://other.test/help")).toBeTruthy());
     expect(screen.queryByText(/Another administrator changed/)).toBeNull();
+  });
+
+  it("[PBCF20] a write refused after the confirmation is said in the open form, not behind it", async () => {
+    const put = configMock.admin!.find((r) => r.method === "PUT" && r.path === "admin/platform-config/:key")!;
+    const refusing = defineMock({
+      ...configMock,
+      admin: configMock.admin!.map((r) =>
+        r !== put
+          ? r
+          : {
+              ...r,
+              handle(call) {
+                if ((call.body as Record<string, unknown>).validateOnly !== true) throw new ApiError(403, "forbidden", "refused at the write");
+                return put.handle(call);
+              },
+            },
+      ),
+    });
+    renderModulePage(<ConfigPage />, { mock: refusing, permissions: ALL });
+    await change("service.home", "https://example.com/");
+    await confirmChange();
+    const form = await screen.findByRole("form", { name: "Change service.home" });
+    expect(await within(form).findByText("The change failed: refused at the write")).toBeTruthy();
   });
 
   it("[PBCF4] a write is never sent without the revision read: a core refusing ifRev refuses the write, nothing is retried", async () => {

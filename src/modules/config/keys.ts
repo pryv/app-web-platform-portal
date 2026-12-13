@@ -540,7 +540,8 @@ const PER_CORE: Record<string, Editor> = {
   "cluster.userCoreCache.negativeTtlMs": ms(0, 600000),
   "http.trustedProxies": { kind: "list" },
   "http.responseIdleTimeoutMs": ms(1000, 3600000),
-  "storages.platform.integrityCheckIntervalMs": { kind: "number", min: 0, max: DAY_MS, zeroIsOff: true, nonZeroMin: 60000 },
+  // A row cannot turn the check off (0 stays a file line): 1 minute to 1 day.
+  "storages.platform.integrityCheckIntervalMs": ms(60000, DAY_MS),
   "auth.passwordCheckConcurrency": int(1, 64),
   "auth.passwordCheckQueue": int(0, 10000),
   "eventFiles.previewsMaxInputPixels": int(1000000, 1000000000),

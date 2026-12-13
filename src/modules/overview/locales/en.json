@@ -29,6 +29,8 @@
     "fromRow": "Set by a row of this core in the platform store.",
     "fromFiles": "Set in this core's files.",
     "hint": "One of the hostings of the hierarchy.",
+    "sameFiles": "{{hosting}} is the hosting of its files already: choose another one (a row with the same value would only hide its files).",
+    "sameRow": "{{hosting}} is its hosting already.",
     "save": "Save",
     "cancel": "Cancel",
     "unset": "Back to its files",
@@ -49,7 +51,7 @@
       "locked": "The operator of {{core}} refuses this change there (its lockdown).",
       "pinned": "{{core}} takes its hosting from its own files: change it there.",
       "stepUp": "This change needs a recent second factor: confirm your sign-in, then try again.",
-      "stale": "The platform configuration changed since the form was opened: cancel, then try again.",
+      "stale": "The platform configuration changed since the form was opened: the core was read again; check the hosting and save again.",
       "other": "The change failed: {{message}}"
     }
   },

@@ -1,10 +1,11 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ApiError, type CoreRef } from "../../contract";
 import { writeFailure } from "./api";
 import ConfigPage from "./ConfigPage";
 import { coreBlocked, parseCoreList, valueAfterCoreRemoval, type CoreConfigEntry } from "./coreConfig";
 import { coreGroupOf, hostingEditor } from "./keys";
+import { defineMock, type MockCall, type MockMethod, type ModuleMock } from "../../contract/mock";
 import configMock, { type ConfigMockState } from "./mock";
 import { renderModulePage, type HarnessOptions } from "./testHarness";
 
@@ -41,6 +42,17 @@ async function cell(core: string, key: string): Promise<HTMLElement> {
 }
 
 const stateOf = (h: { state: Record<string, unknown> }) => h.state as unknown as ConfigMockState;
+
+/** The configuration mock with one route's answer changed (`over` may call the mock's own answer, `next`). */
+function overridden(method: MockMethod, path: string, over: (call: MockCall, next: () => unknown) => unknown): ModuleMock {
+  return defineMock({
+    admin: (configMock.admin ?? []).map((r) => (r.method === method && r.path === path ? { ...r, handle: (call: MockCall) => over(call, () => r.handle(call)) } : r)),
+    seed: configMock.seed,
+  });
+}
+const CORE_KEY_PATH = "admin/core-config/:coreId/:key";
+const isDryRun = (call: MockCall) => (call.body as { validateOnly?: unknown } | null)?.validateOnly === true;
+const revMoved = () => new ApiError(409, "platform-config-rev-moved", "The platform configuration changed since this revision.", { rev: 99 });
 
 describe("[PBPC] per-core configuration", () => {
   it("[PBPC1] the tab is offered by a core with per-core rows: one column per core, the keys by group, the value and where it comes from", async () => {
@@ -124,20 +136,21 @@ describe("[PBPC] per-core configuration", () => {
   });
 
   it("[PBPC3b] without a recent second factor a step-up key is refused in words; the hosting needs config:security at scope platform", async () => {
-    // The session on each core says it holds config:security, the core refuses it (a grant scoped to the core).
+    // The session says it holds config:security; the core refuses the hosting all the same (as for a grant scoped to the core).
     open({
-      permissions: OPERATOR.concat("coreConfig:security"),
-      stepUpFresh: () => false,
-      state: seeded((s) => {
-        s.permissionsByCore = { "core-a": OWNER, "core-b": OWNER };
+      mock: overridden("PUT", CORE_KEY_PATH, (call, next) => {
+        if (call.params.key === "core.hosting") throw new ApiError(403, "forbidden", "scope", { permission: "config:security" });
+        return next();
       }),
+      stepUpFresh: () => false,
     });
     fireEvent.click(await screen.findByRole("button", { name: "Change cluster.apiWorkers on core-a" }));
     let form = await screen.findByRole("form", { name: "Change cluster.apiWorkers on core-a" });
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "4" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Change cluster.apiWorkers on core-a?" })).getByRole("button", { name: "Change it" }));
-    expect(await screen.findByText("This change needs a recent second factor: confirm your sign-in, then try again.")).toBeTruthy();
+    // In the form, which stays open over the page.
+    expect(await within(form).findByText("This change needs a recent second factor: confirm your sign-in, then try again.")).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Change core.hosting on core-a" }));
     form = await screen.findByRole("form", { name: "Change core.hosting on core-a" });
     // A choice of the hierarchy's hostings.
@@ -330,10 +343,9 @@ describe("[PBPC] per-core configuration", () => {
     expect(valueAfterCoreRemoval(entry({ localOverride: { value: 2 } }))).toEqual({ value: 2, from: "files" });
     expect(valueAfterCoreRemoval(entry({}))).toBe("same");
     expect(valueAfterCoreRemoval(entry({ source: "local" }))).toBe("same");
-    const ctx = { permissions: ["coreConfig:write"], readOnly: false, lockedThere: false };
+    const ctx = { permissions: ["coreConfig:write"], lockedThere: false };
     expect(coreBlocked(entry({}), ctx)).toBeNull();
     expect(coreBlocked(entry({}), { ...ctx, permissions: null })).toBeNull();
-    expect(coreBlocked(entry({}), { ...ctx, readOnly: true })).toEqual({ reason: "readOnly" });
     expect(coreBlocked(entry({ locked: true }), ctx)).toEqual({ reason: "locked" });
     expect(coreBlocked(entry({}), { ...ctx, lockedThere: true })).toEqual({ reason: "locked" });
     expect(coreBlocked(entry({ pinnedLocal: true }), ctx)).toEqual({ reason: "pinned" });
@@ -387,5 +399,142 @@ describe("[PBPC] per-core configuration", () => {
       status: 403,
       data: { stepUp: true },
     });
+  });
+
+  it("[PBPC12] the mock refuses as the core called: the permissions its session holds there (permissionsByCore), at the gate and in the method", async () => {
+    const h = renderModulePage(<p>page</p>, {
+      mock: configMock,
+      permissions: OWNER,
+      cores: CORES,
+      state: seeded((s) => {
+        s.permissionsByCore = { "core-a": ["config:read"] };
+      }),
+    });
+    await expect(h.call("admin", "admin/core-config/core-a")).resolves.toMatchObject({ coreId: "core-a" });
+    await expect(h.call("admin", "admin/core-config/core-a/dns.defaultTTL", { method: "PUT", body: JSON.stringify({ value: 600 }) })).rejects.toMatchObject({ status: 404 });
+    const op = renderModulePage(<p>page</p>, {
+      mock: configMock,
+      permissions: OWNER,
+      cores: CORES,
+      state: seeded((s) => {
+        s.permissionsByCore = { "core-a": OPERATOR };
+      }),
+    });
+    await expect(op.call("admin", "admin/core-config/core-a/http.trustedProxies", { method: "PUT", body: JSON.stringify({ value: ["10.0.0.1"] }) })).rejects.toMatchObject({
+      status: 403,
+      data: { permission: "coreConfig:security" },
+    });
+  });
+});
+
+describe("[PBPC] per-core configuration: failures and locks", () => {
+  it("[PBPC13] set on every core: a cancelled second factor stops the run (one prompt, no other core written)", async () => {
+    const h = open({ stepUpFresh: () => false });
+    fireEvent.click(await screen.findByRole("button", { name: "Set cluster.apiWorkers on every core" }));
+    const form = await screen.findByRole("form", { name: "Set cluster.apiWorkers on every core" });
+    fireEvent.change(within(form).getByRole("textbox"), { target: { value: "4" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Set cluster.apiWorkers on 2 cores?" })).getByRole("button", { name: "Write on these cores" }));
+    const results = await screen.findByTestId("every-results");
+    expect(within(results).getByText("core-a: not written. This change needs a recent second factor: confirm your sign-in, then try again.")).toBeTruthy();
+    expect(within(results).getByText("core-b: not written (the second factor was not confirmed: the run stopped)")).toBeTruthy();
+    // core-b: its dry run only, no write (so no second prompt).
+    expect(h.calls.filter((c) => c === "admin PUT admin/core-config/core-b/cluster.apiWorkers @core-b")).toHaveLength(1);
+    expect(stateOf(h).coreRows["core-a"]).toBeUndefined();
+    expect(stateOf(h).coreRows["core-b"]).toBeUndefined();
+  });
+
+  it("[PBPC14] set on every core: a revision moved at one core stops the run, the cores after it are not written", async () => {
+    const cores = [...CORES, { id: "core-c", url: "https://core-c.mock.test/", hosting: "eu-1", available: true }];
+    const h = open({
+      cores,
+      mock: overridden("PUT", CORE_KEY_PATH, (call, next) => {
+        if (call.core?.id === "core-b" && !isDryRun(call)) throw revMoved();
+        return next();
+      }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Set socketIO.maxConnectionsPerUser on every core" }));
+    const form = await screen.findByRole("form", { name: "Set socketIO.maxConnectionsPerUser on every core" });
+    fireEvent.change(within(form).getByRole("textbox"), { target: { value: "40" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Set socketIO.maxConnectionsPerUser on 3 cores?" })).getByRole("button", { name: "Write on these cores" }));
+    const results = await screen.findByTestId("every-results");
+    expect(within(results).getByText("core-a: written")).toBeTruthy();
+    expect(within(results).getByText(/^core-b: not written\. The platform configuration changed since these values were read/)).toBeTruthy();
+    expect(within(results).getByText("core-c: not written (the configuration changed meanwhile: reload, then try again)")).toBeTruthy();
+    expect(within(results).getByText("The cores written keep their row: remove it there to undo.")).toBeTruthy();
+    expect(stateOf(h).coreRows["core-c"]).toBeUndefined();
+  });
+
+  it("[PBPC15] a write refused after the confirmation is said in the open form; a revision moved closes it and shows the reload", async () => {
+    let refusal: ApiError = new ApiError(403, "admin-lockdown-capability", "locked");
+    open({
+      mock: overridden("PUT", CORE_KEY_PATH, (call, next) => {
+        if (!isDryRun(call)) throw refusal;
+        return next();
+      }),
+    });
+    const change = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Change dns.defaultTTL on core-b" }));
+      const form = await screen.findByRole("form", { name: "Change dns.defaultTTL on core-b" });
+      fireEvent.change(within(form).getAllByRole("textbox")[0], { target: { value: "10" } });
+      fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+      fireEvent.click(within(await screen.findByRole("dialog", { name: "Change dns.defaultTTL on core-b?" })).getByRole("button", { name: "Change it" }));
+      return form;
+    };
+    const form = await change();
+    expect(await within(form).findByText("The operator of core-b refuses this change there (its lockdown).")).toBeTruthy();
+    fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
+    refusal = revMoved();
+    await change();
+    expect(await screen.findByText("The platform configuration changed since these values were read: reload them before changing anything.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("form", { name: "Change dns.defaultTTL on core-b" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(screen.queryByText(/reload them before changing anything/)).toBeNull());
+  });
+
+  it("[PBPC16] a column whose address answers as another core says so", async () => {
+    open({
+      mock: overridden("GET", "admin/core-config/:coreId", (call, next) => {
+        if (call.core?.id === "core-b") throw new ApiError(409, "core-config-wrong-core", "This core is core-c", { coreId: "core-c" });
+        return next();
+      }),
+    });
+    expect(
+      within(await cell("core-b", "dns.defaultTTL")).getByText(
+        "The address of core-b answered as core core-c: the rows of a core are changed through that core only. Check the core list (the address of core-b).",
+      ),
+    ).toBeTruthy();
+    expect(within(await cell("core-a", "dns.defaultTTL")).getByRole("button", { name: "Change dns.defaultTTL on core-a" })).toBeTruthy();
+  });
+
+  it("[PBPC17] each core's own lockdown: a config lockdown of the current core (read-only page) locks no column; its coreConfig lockdown locks its own column only", async () => {
+    open({ readOnly: true });
+    expect(within(await cell("core-a", "dns.defaultTTL")).getByRole("button", { name: "Change dns.defaultTTL on core-a" })).toBeTruthy();
+    expect(within(await cell("core-b", "dns.defaultTTL")).getByRole("button", { name: "Change dns.defaultTTL on core-b" })).toBeTruthy();
+    cleanup();
+    open({ context: { ...CONTEXT, lockdown: { coreConfig: "readonly" } } });
+    expect(within(await cell("core-a", "dns.defaultTTL")).getByText("Locked on core-a by its operator")).toBeTruthy();
+    expect(within(await cell("core-b", "dns.defaultTTL")).getByRole("button", { name: "Change dns.defaultTTL on core-b" })).toBeTruthy();
+  });
+
+  it("[PBPC18] take over: a core's hosting outside the hierarchy is not offered (the core would refuse the whole copy)", async () => {
+    open({ cores: [CORES[0], { ...CORES[1], hosting: "eu-9" }] });
+    fireEvent.click(await screen.findByRole("button", { name: "Take over from the files of core-b" }));
+    const b = await screen.findByRole("dialog", { name: "Take over from the files of core-b" });
+    expect(b.querySelector('[data-take-over="cluster.apiWorkers"]')).not.toBeNull();
+    expect(b.querySelector('[data-take-over="core.hosting"]')).toBeNull();
+    fireEvent.click(within(b).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Take over from the files of core-a" }));
+    expect((await screen.findByRole("dialog", { name: "Take over from the files of core-a" })).querySelector('[data-take-over="core.hosting"]')).not.toBeNull();
+  });
+
+  it("[PBPC19] the integrity check interval: a row is 1 minute to 1 day (no 0: turning it off stays a file line)", async () => {
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Change storages.platform.integrityCheckIntervalMs on core-a" }));
+    const form = await screen.findByRole("form", { name: "Change storages.platform.integrityCheckIntervalMs on core-a" });
+    fireEvent.change(within(form).getByRole("textbox"), { target: { value: "0" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(await within(form).findByText("Enter a value from 1 minute to 1 day.")).toBeTruthy();
   });
 });

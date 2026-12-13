@@ -1273,11 +1273,8 @@ function coreKeysSeed(): Record<string, MockKeyDef> {
       check: (v) => listWith((x) => (typeof x === "string" && x.length > 0 && x.length <= 100 ? null : "must be a proxy address"), 50)(v) ?? (Array.isArray(v) && v.includes("0.0.0.0/0") ? "an entry trusting every client is refused" : null),
     },
     "http.responseIdleTimeoutMs": { ...RESTART, local: 120000, check: intIn(1000, 3600000) },
-    "storages.platform.integrityCheckIntervalMs": {
-      ...HOST,
-      local: 3600000,
-      check: (v) => intIn(0, 86400000)(v) ?? ((v as number) >= 1 && (v as number) <= 59999 ? "must NOT be valid" : null),
-    },
+    // A row cannot turn the check off (0 stays a file line).
+    "storages.platform.integrityCheckIntervalMs": { ...HOST, local: 3600000, check: intIn(60000, 86400000) },
     "auth.passwordCheckConcurrency": { ...RESTART, ...STEP, local: 4, check: intIn(1, 64) },
     "auth.passwordCheckQueue": { ...RESTART, ...STEP, local: 100, check: intIn(0, 10000) },
     "eventFiles.previewsMaxInputPixels": { ...HOST, local: 268402689, check: intIn(1000000, 1000000000) },
@@ -1382,18 +1379,30 @@ function coreKeyOf(s: ConfigMockState, key: string): MockKeyDef {
   return def;
 }
 
+/**
+ * The permissions held on the core called: what `GET admin/session` answers there (`permissionsByCore`), else
+ * the call's (the test harness gives every core the same). The mock refuses as that core would.
+ */
+const permissionsOnCore = (call: MockCall, s: ConfigMockState, coreId: string) => s.permissionsByCore[coreId] ?? call.permissions;
+
+/** As the admin gate of that core: a permission it does not give answers 404. */
+function coreGate(call: MockCall, s: ConfigMockState, coreId: string, permission: string): void {
+  if (!permissionsOnCore(call, s, coreId).includes(permission)) throw new ApiError(404, "unknown-resource", "Unknown resource");
+}
+
 /** The refusals of a write of a core's row before its value is checked: the lockdown, the permissions, the pin (a removal skips it). */
 function coreAllowed(call: MockCall, s: ConfigMockState, coreId: string, key: string, def: MockKeyDef, pin: boolean): void {
+  const held = permissionsOnCore(call, s, coreId);
   if (def.locked === true || s.coreConfigLocked.includes(coreId)) {
     throw new ApiError(403, "admin-lockdown-capability", `The rows of this core are managed outside the API on this core (lockdown).`);
   }
-  if (def.platformScope === true && !call.permissions.includes("config:security")) {
+  if (def.platformScope === true && !held.includes("config:security")) {
     throw new ApiError(403, "forbidden", `Writing "${key}" on a core needs the permission "config:security" from a role granted at scope platform.`, { permission: "config:security" });
   }
-  if (def.ownerOnly === true && !call.permissions.includes("coreConfig:security")) {
+  if (def.ownerOnly === true && !held.includes("coreConfig:security")) {
     throw new ApiError(403, "forbidden", `Writing "${key}" on this core also needs the permission "coreConfig:security" (owner).`, { permission: "coreConfig:security" });
   }
-  if (def.capability !== "config" && def.capability !== "coreConfig" && !call.permissions.includes(`${def.capability}:write`)) {
+  if (def.capability !== "config" && def.capability !== "coreConfig" && !held.includes(`${def.capability}:write`)) {
     throw new ApiError(403, "forbidden", `Writing "${key}" also needs the permission "${def.capability}:write".`, { permission: `${def.capability}:write` });
   }
   if (pin && corePinned(s, key, def, coreId)) {
@@ -1437,6 +1446,7 @@ const CORE_ROUTES: MockRoute[] = [
     permission: "config:read",
     handle(call) {
       const s = stateOf(call);
+      coreGate(call, s, coreIdOf(call), "config:read");
       const coreId = coreRoute(call, s);
       const pending = restartPending(s, [coreId]);
       return {
@@ -1455,6 +1465,7 @@ const CORE_ROUTES: MockRoute[] = [
     permission: "config:read",
     handle(call) {
       const s = stateOf(call);
+      coreGate(call, s, coreIdOf(call), "config:read");
       const def = coreKeyOf(s, call.params.key);
       const coreId = coreRoute(call, s);
       return { entry: coreEntryView(s, call, coreId, call.params.key, def) };
@@ -1466,6 +1477,7 @@ const CORE_ROUTES: MockRoute[] = [
     permission: "coreConfig:write",
     handle(call) {
       const s = stateOf(call);
+      coreGate(call, s, coreIdOf(call), "coreConfig:write");
       const key = call.params.key;
       const def = coreKeyOf(s, key);
       const coreId = coreRoute(call, s);
@@ -1512,6 +1524,7 @@ const CORE_ROUTES: MockRoute[] = [
     permission: "coreConfig:write",
     handle(call) {
       const s = stateOf(call);
+      coreGate(call, s, coreIdOf(call), "coreConfig:write");
       const key = call.params.key;
       const coreId = coreRoute(call, s);
       const known = coreDefOf(s, key);
@@ -1538,6 +1551,7 @@ const CORE_ROUTES: MockRoute[] = [
     stepUp: true,
     handle(call) {
       const s = stateOf(call);
+      coreGate(call, s, coreIdOf(call), "coreConfig:write");
       const coreId = coreRoute(call, s);
       const body = (call.body ?? {}) as Record<string, unknown>;
       const extra = Object.keys(body).filter((k) => k !== "keys");

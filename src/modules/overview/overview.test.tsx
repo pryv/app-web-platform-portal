@@ -365,8 +365,6 @@ describe("[OVHS] cores: the hosting of a core, a row of that core", () => {
       { permissions: ["cores:read", "config:read", "coreConfig:write"], context: ROWS_CONTEXT },
       { permissions: ["cores:read", "config:read", "config:security"], context: ROWS_CONTEXT },
       { permissions: MOVER, context: { capabilities: ["cores", "config"] } },
-      { permissions: MOVER, context: { ...ROWS_CONTEXT, lockdown: { coreConfig: "readonly" as const } } },
-      { permissions: MOVER, context: { ...ROWS_CONTEXT, refusedPermissions: ["coreConfig:write"] } },
     ]) {
       renderModulePage(<Overview />, { mock: withRows, cores: CORES, state: rowsState(), ...opts });
       expect(await screen.findByText(/A core's hosting \(core.hosting\) is set in its own files, or by a row of that core/)).toBeTruthy();
@@ -375,21 +373,98 @@ describe("[OVHS] cores: the hosting of a core, a row of that core", () => {
     }
   });
 
-  it("[OVHS3] the core's refusal of a hosting the hierarchy does not list is said in words, with the hostings it knows", async () => {
+  it("[OVHS3] the core's refusal of a hosting its hierarchy does not list is said in words, with the hostings it knows", async () => {
+    // core-b's own files declare a hierarchy with eu-1 only; the page offers the hostings core-a reads.
+    const cores = [CORES[0], { ...CORES[1], hosting: "eu-1" }];
+    const h = renderModulePage(<Overview />, {
+      mock: withRows,
+      permissions: MOVER,
+      cores,
+      context: ROWS_CONTEXT,
+      state: rowsState((s) => {
+        s.localByCore["core-b"] = { hostings: { regions: { europe: { zones: { "eu-west": { hostings: { "eu-1": {} } } } } } } };
+      }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Change the hosting of core-b" }));
+    const form = await screen.findByRole("form", { name: "Hosting of core-b" });
+    fireEvent.change(await within(form).findByRole("combobox"), { target: { value: "eu-2" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(await within(form).findByText("Refused by core-b: this is not a hosting of the hierarchy. Name one of eu-1, or first list it under Hostings.")).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: /Move core-b/ })).toBeNull();
+    expect((h.state as unknown as ConfigMockState).coreRows["core-b"]).toBeUndefined();
+  });
+
+  it("[OVHS3b] a hosting the hierarchy does not list is shown first; the hosting a core already reads is not saved again as a row", async () => {
     const cores = [CORES[0], { ...CORES[1], hosting: "eu-9" }];
-    const h = renderModulePage(<Overview />, { mock: withRows, permissions: MOVER, cores, context: ROWS_CONTEXT, state: rowsState() });
+    renderModulePage(<Overview />, { mock: withRows, permissions: MOVER, cores, context: ROWS_CONTEXT, state: rowsState() });
     expect(within(await waitFor(() => hostingOf("core-b"))).getByText(/^not in the hierarchy/)).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Change the hosting of core-b" }));
     const form = await screen.findByRole("form", { name: "Hosting of core-b" });
     const select = (await within(form).findByRole("combobox")) as HTMLSelectElement;
     // Its current hosting is listed first, so that the form does not change it silently.
     expect([...select.options].map((o) => o.value)).toEqual(["eu-9", "eu-1", "eu-2"]);
-    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(within(form).getByText(/^eu-9 is the hosting of its files already/)).toBeTruthy();
+    expect((within(form).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(select, { target: { value: "eu-1" } });
+    expect((within(form).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("[OVHS6] each core's own lockdown: the current core's lockdown of coreConfig locks its own hosting, not another core's", async () => {
+    renderModulePage(<Overview />, {
+      mock: withRows,
+      permissions: MOVER,
+      cores: CORES,
+      readOnly: true,
+      context: { ...ROWS_CONTEXT, lockdown: { coreConfig: "readonly" } },
+      state: rowsState(),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Change the hosting of core-a" }));
+    const a = await screen.findByRole("form", { name: "Hosting of core-a" });
+    expect(await within(a).findByText("The operator of core-a refuses this change there (its lockdown).")).toBeTruthy();
+    expect(within(a).queryByRole("button", { name: "Save" })).toBeNull();
+    fireEvent.click(within(a).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change the hosting of core-b" }));
+    const b = await screen.findByRole("form", { name: "Hosting of core-b" });
+    expect(await within(b).findByRole("combobox")).toBeTruthy();
+    expect(within(b).getByRole("button", { name: "Save" })).toBeTruthy();
+  });
+
+  it("[OVHS7] a revision moved meanwhile: said in the form, the core read again, a second Save goes through", async () => {
+    let moved = true;
+    const mock = defineMock({
+      admin: (withRows.admin ?? []).map((r) =>
+        r.method === "PUT" && r.path === "admin/core-config/:coreId/:key"
+          ? {
+              ...r,
+              handle: (call: Parameters<typeof r.handle>[0]) => {
+                if (moved && (call.body as { validateOnly?: unknown }).validateOnly !== true) {
+                  moved = false;
+                  throw new ApiError(409, "platform-config-rev-moved", "moved", { rev: 9 });
+                }
+                return r.handle(call);
+              },
+            }
+          : r,
+      ),
+      seed: withRows.seed,
+    });
+    const h = renderModulePage(<Overview />, { mock, permissions: MOVER, cores: CORES, context: ROWS_CONTEXT, state: rowsState() });
+    fireEvent.click(await screen.findByRole("button", { name: "Change the hosting of core-b" }));
+    const form = await screen.findByRole("form", { name: "Hosting of core-b" });
+    fireEvent.change(await within(form).findByRole("combobox"), { target: { value: "eu-1" } });
+    const save = async () => {
+      fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+      fireEvent.click(within(await screen.findByRole("dialog", { name: "Move core-b to the hosting eu-1?" })).getByRole("button", { name: "Move it" }));
+    };
+    await save();
     expect(
-      await within(form).findByText("Refused by core-b: this is not a hosting of the hierarchy. Name one of eu-1, eu-2, or first list it under Hostings."),
+      await within(form).findByText("The platform configuration changed since the form was opened: the core was read again; check the hosting and save again."),
     ).toBeTruthy();
-    expect(screen.queryByRole("dialog", { name: /Move core-b/ })).toBeNull();
-    expect((h.state as unknown as ConfigMockState).coreRows["core-b"]).toBeUndefined();
+    await waitFor(() => expect(h.calls.filter((c) => c === "admin GET admin/core-config/core-b @core-b")).toHaveLength(2));
+    expect(((await within(form).findByRole("combobox")) as HTMLSelectElement).value).toBe("eu-1");
+    await save();
+    expect(await screen.findByText(/^core-b is now under the hosting eu-1\./)).toBeTruthy();
+    expect((h.state as unknown as ConfigMockState).coreRows["core-b"]["core.hosting"].value).toBe("eu-1");
   });
 
   it("[OVHS4] a hosting set by a row goes back to the core's files; the core's scope refusal and the step-up are said in words", async () => {

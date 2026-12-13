@@ -38,7 +38,7 @@ type Editing = { key: string; coreId: string | null; draft: string | string[]; e
 export default function PerCoreTab() {
   const { t } = useTranslation("config");
   const tr: Translate = (k, o) => t(k, o ?? {});
-  const { api, core, cores, context, readOnly } = usePortal();
+  const { api, core, cores, context } = usePortal();
   const [round, setRound] = useState(0);
   const { results } = useFanOut((c) => api.adminOn(c, coreListPath(c.id)).then(parseCoreList), [round]);
   // The administrator's permissions on each core (its session there).
@@ -83,9 +83,11 @@ export default function PerCoreTab() {
     if (s?.status === "ok" && s.data != null) return s.data;
     return coreId === core?.id ? (context?.permissions ?? null) : null;
   };
+  // Each core's own lockdown: its list's `locked`, and for the current core its context (a `config` lockdown of the
+  // current core, which makes the page `readOnly`, does not refuse the rows of a core: their capability is `coreConfig`).
   const lockedThere = (coreId: string) =>
     coreId === core?.id && (context?.lockdown.coreConfig === "readonly" || (context?.refusedPermissions ?? []).includes("coreConfig:write"));
-  const blockedOn = (coreId: string, e: CoreConfigEntry) => coreBlocked(e, { permissions: permissionsOn(coreId), readOnly, lockedThere: lockedThere(coreId) });
+  const blockedOn = (coreId: string, e: CoreConfigEntry) => coreBlocked(e, { permissions: permissionsOn(coreId), lockedThere: lockedThere(coreId) });
   const editorOf = (key: string, current: unknown): Editor =>
     key === "core.hosting" && hostings?.keys != null ? hostingEditor(hostings.keys, current) : editorFor(key, current);
   const reload = () => {
@@ -103,8 +105,9 @@ export default function PerCoreTab() {
       case "cross-check":
         return t("error.cross-check", { problems: f.messages.join("; ") });
       case "lengthen-only":
+        // The core sends null when it has no value of its own: the release keeps them forever (0).
         return f.local !== undefined
-          ? t("perCore.error.lengthenOnly", { core: coreId, local: keyValueText(f.key, f.local, tr) })
+          ? t("perCore.error.lengthenOnly", { core: coreId, local: keyValueText(f.key, f.local ?? 0, tr) })
           : t("error.lengthen-only", { current: keyValueText(f.key, f.current, tr) });
       case "wrong-core":
         return t("perCore.error.wrongCore", { core: coreId, answered: f.answered });
@@ -157,7 +160,7 @@ export default function PerCoreTab() {
     setBusy(true);
     const check = await validateCoreWrite(admin(c), c.id, entry.key, v.value, list.rev).finally(() => setBusy(false));
     if ("failure" in check) {
-      if (check.failure.kind === "stale") setStale(true);
+      if (check.failure.kind === "stale") failed(check.failure, c.id);
       else setEditing({ ...editing, error: failureText(check.failure, c.id) });
       return;
     }
@@ -173,7 +176,10 @@ export default function PerCoreTab() {
       setMessage({ tone: "success", text: `${t("perCore.done.set", { key: entry.key, core: c.id })} ${t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })}` });
       reload();
     } catch (err) {
-      failed(writeFailure(err), c.id);
+      // Said where the administrator looks: in the open form; a revision that moved closes it (the page's notice reloads).
+      const f = writeFailure(err);
+      if (f.kind === "stale") failed(f, c.id);
+      else setEditing((prev) => (prev == null ? prev : { ...prev, error: failureText(f, c.id) }));
     } finally {
       setBusy(false);
     }
@@ -195,6 +201,8 @@ export default function PerCoreTab() {
 
   function failed(f: WriteFailure, coreId: string) {
     if (f.kind === "stale") {
+      // The form would hide the notice and its Reload button.
+      setEditing(null);
       setStale(true);
       return;
     }
@@ -220,7 +228,7 @@ export default function PerCoreTab() {
       setBusy(false),
     );
     if (checks.some((x) => "failure" in x.check && x.check.failure.kind === "stale")) {
-      setStale(true);
+      failed({ kind: "stale" }, "");
       return;
     }
     const accepted = checks.filter((x) => "ok" in x.check);
@@ -256,10 +264,11 @@ export default function PerCoreTab() {
     if (!ok) return;
     setBusy(true);
     const outcomes: Array<{ ok: boolean; text: string }> = [];
-    let stopped = false;
+    // Why the run stopped: the cores after the one that stopped it are not written.
+    let stopped: "stale" | "stepUp" | null = null;
     for (const x of accepted) {
-      if (stopped) {
-        outcomes.push({ ok: false, text: t("perCore.every.notWritten", { core: x.core.id }) });
+      if (stopped != null) {
+        outcomes.push({ ok: false, text: t(stopped === "stale" ? "perCore.every.notWritten" : "perCore.every.notWrittenStepUp", { core: x.core.id }) });
         continue;
       }
       try {
@@ -267,8 +276,10 @@ export default function PerCoreTab() {
         outcomes.push({ ok: true, text: t("perCore.every.written", { core: x.core.id }) });
       } catch (err) {
         const f = writeFailure(err);
-        // Another administrator changed the configuration meanwhile: the cores after this one are not written.
-        if (f.kind === "stale") stopped = true;
+        // Another administrator changed the configuration meanwhile, or the second factor was not confirmed (a
+        // cancelled prompt): the run stops there, not one prompt per remaining core.
+        if (f.kind === "stale") stopped = "stale";
+        if (f.kind === "step-up") stopped = "stepUp";
         outcomes.push({ ok: false, text: t("perCore.every.refused", { core: x.core.id, reason: failureText(f, x.core.id) }) });
       }
     }
@@ -336,9 +347,21 @@ export default function PerCoreTab() {
     reload();
   }
 
-  /** The keys of a core "Take over from its files" may copy: no row there, a value of its files, writable by this administrator. */
+  /**
+   * The keys of a core "Take over from its files" may copy: no row there, a value of its files, writable by this
+   * administrator. Its hosting only when the hierarchy lists it: the core refuses the whole copy otherwise
+   * (409 `core-hosting-unknown`).
+   */
   const copyable = (c: CoreRef, list: CoreConfigList) =>
-    list.entries.filter((e) => e.value === undefined && e.source === "local" && blockedOn(c.id, e) == null && e.effective != null && e.effective !== "");
+    list.entries.filter(
+      (e) =>
+        e.value === undefined &&
+        e.source === "local" &&
+        blockedOn(c.id, e) == null &&
+        e.effective != null &&
+        e.effective !== "" &&
+        (e.key !== "core.hosting" || (hostings?.keys != null && hostings.keys.includes(String(e.effective)))),
+    );
 
   function headerCell(r: FanOutResult<CoreConfigList>): ReactNode {
     const list = r.status === "ok" ? r.data : null;

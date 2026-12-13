@@ -7,7 +7,7 @@ import { anyPublished, secretDrift, type DriftRow } from "./drift";
 import { hostingKeys } from "../config/hostings";
 import HostingChange from "./HostingChange";
 
-/** Changing a core's hosting (a row of that core): both held on the current core, neither refused by its operator. */
+/** Changing a core's hosting (a row of that core): both held on the current core (each core's own refusal is said in words). */
 const HOSTING_PERMISSIONS = ["coreConfig:write", "config:security"] as const;
 
 interface CoreRow extends CoreAvailability {
@@ -72,12 +72,10 @@ export default function Overview() {
     !readOnly &&
     context?.lockdown.cores !== "readonly" &&
     AVAILABILITY_PERMISSIONS.every((p) => permissions.includes(p) && !refused.includes(p));
-  // A core's hosting is a row of that core (capability `coreConfig`): `coreConfig:write`, and `config:security` at scope platform (the core checks the scope).
-  const mayMove =
-    !readOnly &&
-    (context?.capabilities ?? []).includes("coreConfig") &&
-    context?.lockdown.coreConfig !== "readonly" &&
-    HOSTING_PERMISSIONS.every((p) => permissions.includes(p) && !refused.includes(p));
+  // A core's hosting is a row of that core (capability `coreConfig`): `coreConfig:write`, and `config:security` at
+  // scope platform (the core checks the scope). The lockdown that counts is the core's own: the form reads it from
+  // that core's list (a lockdown of the current core does not hide the change of another core's hosting).
+  const mayMove = (context?.capabilities ?? []).includes("coreConfig") && HOSTING_PERMISSIONS.every((p) => permissions.includes(p));
   const [moving, setMoving] = useState<string | null>(null);
   // The hostings of the hierarchy (as this core reads it): the choices of a core's hosting.
   const [hostings, setHostings] = useState<{ core: string | undefined; keys: string[] } | null>(null);
@@ -190,6 +188,8 @@ export default function Overview() {
           <HostingChange
             core={target}
             hostings={hostingChoices}
+            // The current core's own lockdown, from its context (the list says the capabilities' lockdown too).
+            locked={r.id === coreId && (context?.lockdown.coreConfig === "readonly" || refused.includes("coreConfig:write"))}
             onCancel={() => setMoving(null)}
             onDone={(text) => {
               setMoving(null);
