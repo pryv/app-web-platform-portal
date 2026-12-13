@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.12.0 - 2026-12-13
 
-The values each core decides for itself (rows of one core in the platform store), for the open-pryv.io release after
-2.0.0-rc.106. Server snapshot and key descriptions from open-pryv.io `ae6f2345`. Every new field and route is
-optional and the contract stays 1: against a core that does not offer the capability `coreConfig` the tab is not
+The values each core decides for itself (rows of one core in the platform store), for open-pryv.io 2.0.0-rc.107.
+Server snapshot from open-pryv.io `ae6f2345` (unchanged on the 2.0.0-rc.107 release line), key descriptions from that
+line (`36acca28`). Every new field and route is optional and the contract stays 1: against a core that does not offer the capability `coreConfig` the tab is not
 shown, a core of an earlier release answers 404 in its column, and the overview keeps the hosting read-only.
 
 ### Added
