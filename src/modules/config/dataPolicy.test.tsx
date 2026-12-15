@@ -494,9 +494,11 @@ describe("[PBDF] data policy set in the files", () => {
     const mock = defineMock({ ...configMock, admin: [...configMock.admin!, effectiveRoute] });
     renderModulePage(<ConfigPage />, { mock, permissions: OWNER, path: "/page?section=data-files" });
     expect(await screen.findByText("audit.active")).toBeTruthy();
-    for (const key of ["audit.onUserDelete", "audit.platformTrail.retentionDays", "accountErasure.ledger.enabled", "integrity.isActive.events", "integrity.algorithm", "storages.contentIndexes", "webhooks.allowedPrivateHosts"]) {
+    for (const key of ["audit.onUserDelete", "audit.platformTrail.retentionDays", "accountErasure.ledger.enabled", "integrity.algorithm", "storages.contentIndexes", "webhooks.allowedPrivateHosts"]) {
       expect(screen.getByText(key)).toBeTruthy();
     }
+    // An integrity switch the core lists in the platform store is edited in its own section, not shown here.
+    expect(screen.queryByText("integrity.isActive.events")).toBeNull();
     expect(screen.queryByText("audit.syslog.active")).toBeNull();
     expect(screen.queryByText("uploads.maxSizeMb")).toBeNull();
     expect(screen.queryAllByRole("button", { name: /^Change / })).toHaveLength(0);

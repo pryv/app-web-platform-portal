@@ -547,6 +547,17 @@ const PER_CORE: Record<string, Editor> = {
   "eventFiles.previewsMaxInputPixels": int(1000000, 1000000000),
   "eventFiles.previewsRenderConcurrency": int(1, 16),
   "oauth.audienceBoundSessions": { kind: "strict", value: true },
+  // Read at boot from the core's boot cache (`early`). `error` stays a line of the core's files: a row never
+  // hides the warnings (the core refuses it in a row).
+  "logs.console.level": { kind: "enum", options: ["warn", "info", "debug"] },
+  "logs.file.level": { kind: "enum", options: ["warn", "info", "debug"] },
+};
+
+/** The integrity checks a row may turn on (the strict value only: turning one off stays a file line); read at boot (`early`). */
+const INTEGRITY: Record<string, Editor> = {
+  "integrity.isActive.events": { kind: "strict", value: true },
+  "integrity.isActive.attachments": { kind: "strict", value: true },
+  "integrity.isActive.accesses": { kind: "strict", value: true },
 };
 
 /** `core.hosting` edited as one of the hierarchy's hostings (`current` listed too when it is not one of them). */
@@ -559,7 +570,7 @@ export function hostingEditor(hostings: readonly string[], current: unknown): Ed
 /** The groups of the per-core tab, by key prefix; a key of none of them is in `other`. */
 export const CORE_GROUPS: ReadonlyArray<{ id: string; prefixes: readonly string[] }> = [
   { id: "placement", prefixes: ["core."] },
-  { id: "processes", prefixes: ["cluster.", "caching.", "auth.passwordCheck", "eventFiles.", "storages."] },
+  { id: "processes", prefixes: ["cluster.", "caching.", "auth.passwordCheck", "eventFiles.", "storages.", "logs."] },
   { id: "limits", prefixes: ["limits.", "socketIO.", "access.maxLiveRequestsPerIp", "access.unopenedRequestTtl", "accesses.maxAliasesPerAccount"] },
   { id: "network", prefixes: ["dns.", "http."] },
   { id: "mail", prefixes: ["services.email."] },
@@ -600,6 +611,7 @@ const KNOWN: Record<string, Editor> = {
   ...SERVICES,
   ...SIGN_IN_POLICY,
   ...PER_CORE,
+  ...INTEGRITY,
 };
 
 const LEVEL_KEY = /^oauth\.clientRegistration\.levels\.[A-Za-z][A-Za-z0-9-]*\.(consent|scopeTemplate|maxGrants)$/;

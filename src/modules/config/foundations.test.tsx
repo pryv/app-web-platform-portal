@@ -288,6 +288,8 @@ describe("[PBHI] history of changes, revert", () => {
     expect(within(dialog).getByText(/the store value is removed/)).toBeTruthy();
     expect(within(dialog).getByText("Pryv Lab")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Revert" }));
+    // service.name is required at boot: the removal is confirmed once more after the core's refusal.
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the row of service.name anyway?" })).getByRole("button", { name: "Remove anyway" }));
     await waitFor(() => expect((h.state as unknown as ConfigMockState).rows["service.name"]).toBeUndefined());
     expect(h.calls).toContain("admin DELETE admin/platform-config/service.name");
     // The history is read again: the revert is the newest change, the first one cannot be undone any more.

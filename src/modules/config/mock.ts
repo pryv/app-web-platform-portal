@@ -92,6 +92,14 @@ import { ABUSE_MIN, MAIL_KINDS, MAIL_TEMPLATE_KEYS, PORTAL_APP_ID, TRUSTED_APPS_
  * `platform-config-in-use` `{ key, cores, coresTotal, grants, grantsTotal }`
  * (20 of each at most); a hierarchy that drops a region an OAuth client is
  * restricted to (`clientRegions`) answers a warning.
+ *
+ * From the core release after 2.0.0-rc.107: the keys read at boot from the
+ * boot cache (`early` in both lists: the integrity switches, the log levels of
+ * a core), whose row is not applied on a core without a boot cache
+ * (`bootCacheByCore`); each core's list answers `bootCache`; the removal of
+ * the row of a key the boot checks require (`BOOT_REQUIRED_KEYS`) answers 409
+ * `core-config-boot-required` `{ key }` unless `?force=true` (a malformed
+ * `force` answers 400), on the platform and per-core routes.
  */
 
 export interface MockKeyDef {
@@ -130,7 +138,37 @@ export interface MockKeyDef {
   platformScope?: true;
   /** A row of a core refused when its `localCheck` refuses it (409 `platform-config-lengthen-only` `{ key, local }`). */
   lengthenOnlyLocal?: true;
+  /** Read at boot from the core's boot cache (`early`): not applied on a core without one. */
+  early?: true;
 }
+
+/** A core's boot cache, as `bootCache` of its list answers it. */
+export interface MockBootCache {
+  enabled: boolean;
+  present: boolean;
+  rev: number | null;
+  writtenAt: number | null;
+  problem: string | null;
+  usedAtBoot: boolean;
+  bootRev: number | null;
+  dropped: string[];
+}
+
+/**
+ * The keys the cores' boot checks require: the removal of their row answers
+ * 409 `core-config-boot-required` `{ key }` unless `force=true` (platform and
+ * per-core routes alike).
+ */
+export const BOOT_REQUIRED_KEYS: readonly string[] = [
+  "service.name",
+  "service.home",
+  "service.support",
+  "service.terms",
+  "service.eventTypes",
+  "auth.passwordResetPageURL",
+  "auth.emailVerificationPageURL",
+  "auth.trustedApps",
+];
 
 /** The keys that decide the origins a core accepts portal calls from (`portalOrigin`). */
 const PORTAL_ORIGIN_KEYS = ["portal.site", "portal.url", "portal.cors.allowedOrigins"];
@@ -228,6 +266,8 @@ export interface ConfigMockState {
   earlierRelease: string[];
   /** Cores whose operator locks the capability `coreConfig` (lockdown): their rows are locked. */
   coreConfigLocked: string[];
+  /** A core's boot cache, when it differs from a usable file at the core's revision it started on (`enabled: false`: no cache). */
+  bootCacheByCore: Record<string, Partial<MockBootCache>>;
 }
 
 const URL_RE = /^https?:\/\/[^\s"'<>\\@/]+(\/[^\s"'<>\\]*)?$/;
@@ -878,6 +918,10 @@ export function seedConfig(): ConfigMockState {
     ...servicesKeys(),
     ...signInKeys(),
     hostings: { local: MOCK_HOSTINGS, appliesAt: "live", stepUp: true, ownerOnly: true, capability: "config", check: hostingsCheck },
+    // Read at boot from the boot cache: a row turns a check on only (the files' default is on).
+    "integrity.isActive.events": { local: true, localIsDefault: true, appliesAt: "restart", stepUp: true, ownerOnly: true, capability: "config", early: true, check: only(true) },
+    "integrity.isActive.attachments": { local: true, localIsDefault: true, appliesAt: "restart", stepUp: true, ownerOnly: true, capability: "config", early: true, check: only(true) },
+    "integrity.isActive.accesses": { local: true, localIsDefault: true, appliesAt: "host-restart", stepUp: true, ownerOnly: true, capability: "config", early: true, check: only(true) },
   };
   return {
     rev: 3,
@@ -911,6 +955,7 @@ export function seedConfig(): ConfigMockState {
     permissionsByCore: {},
     earlierRelease: [],
     coreConfigLocked: [],
+    bootCacheByCore: {},
     history: [
       {
         rev: 3,
@@ -989,7 +1034,45 @@ function stateOf(call: MockCall): ConfigMockState {
   s.permissionsByCore ??= {};
   s.earlierRelease ??= [];
   s.coreConfigLocked ??= [];
+  s.bootCacheByCore ??= {};
   return s as ConfigMockState;
+}
+
+/** A core's boot cache: by default a usable file, at the revision its workers started with, that it started on. */
+function bootCacheOf(s: ConfigMockState, coreId: string): MockBootCache {
+  const over = s.bootCacheByCore[coreId] ?? {};
+  if (over.enabled === false) {
+    return { enabled: false, present: false, rev: null, writtenAt: null, problem: null, usedAtBoot: false, bootRev: null, dropped: [], ...over };
+  }
+  const rev = s.bootRevs[coreId] ?? s.rev;
+  return { enabled: true, present: true, rev, writtenAt: 1_700_000_000_000, problem: null, usedAtBoot: true, bootRev: rev, dropped: [], ...over };
+}
+
+/** As the core's `earlyLocalCheck`: a key read at boot cannot take a row on a core without a boot cache. */
+function earlyNotApplied(s: ConfigMockState, def: MockKeyDef, coreId: string): string | null {
+  return def.early === true && !bootCacheOf(s, coreId).enabled
+    ? "this core has no boot cache (platform.configStore.cacheFile: false, or no data directory): a key read before the platform store answers cannot take a row here"
+    : null;
+}
+
+/** `force` of a removal (`?force=true`): false when absent; a malformed value answers 400, as the core. */
+function forceOf(call: MockCall, key: string): boolean {
+  const raw = call.query.get("force");
+  if (raw == null || raw === "false") return false;
+  if (raw === "true") return true;
+  throw new ApiError(400, "invalid-parameters-format", "`force` must be `true` or `false`.", { key });
+}
+
+/** As the core: the removal of the row of a key the boot checks require, not forced, answers 409 `core-config-boot-required`. */
+function bootRequiredCheck(key: string, force: boolean, hasRow: boolean): void {
+  if (force || !hasRow || !BOOT_REQUIRED_KEYS.includes(key)) return;
+  throw new ApiError(
+    409,
+    "core-config-boot-required",
+    `"${key}" is required at boot: removing its row leaves the cores whose configuration files lack the line without a value at once, ` +
+      "and their sign-ins, password resets or service information may break. Repeat with `force=true` to remove it anyway.",
+    { key },
+  );
 }
 
 // --- the hostings hierarchy (one object key, its guard of what is in use) --- //
@@ -1072,7 +1155,9 @@ function notAppliedOn(s: ConfigMockState, key: string, def: MockKeyDef, coreId: 
   const files = (k: string) => s.localByCore[coreId]?.[k];
   const local = row != null && def.localCheck != null ? def.localCheck(localOf(s, key, def, coreId), row.value, files) : null;
   const clamp = row != null ? floorClamp(s, key, def, coreId, row.value) : null;
-  return def.notApplied ?? s.notAppliedByCore[coreId]?.[key] ?? (clamp != null ? floorDetail(key, clamp.local, row!.value) : null) ?? local ?? null;
+  return (
+    def.notApplied ?? s.notAppliedByCore[coreId]?.[key] ?? (clamp != null ? floorDetail(key, clamp.local, row!.value) : null) ?? local ?? earlyNotApplied(s, def, coreId) ?? null
+  );
 }
 
 /** What a core reads of a key, with the given store rows. */
@@ -1134,6 +1219,7 @@ function entryView(s: ConfigMockState, coreId: string, key: string, def: MockKey
     capability: def.capability,
     locked: def.locked === true,
     ownerOnly: def.ownerOnly === true,
+    early: def.early === true,
   };
   if (pinned) out.pinnedLocal = true;
   if (notApplied != null && row != null) out.notApplied = notApplied;
@@ -1280,7 +1366,15 @@ function coreKeysSeed(): Record<string, MockKeyDef> {
     "eventFiles.previewsMaxInputPixels": { ...HOST, local: 268402689, check: intIn(1000000, 1000000000) },
     "eventFiles.previewsRenderConcurrency": { ...HOST, local: 2, check: intIn(1, 16) },
     "oauth.audienceBoundSessions": { ...LIVE, ...STEP, ownerOnly: true, local: false, check: strictTrue },
+    // Read at boot from the boot cache (the logger is set up before any row). `error` stays a line of the files: refused in a row.
+    "logs.console.level": { ...RESTART, ...STEP, early: true, local: "info", check: rowLogLevel },
+    "logs.file.level": { ...RESTART, ...STEP, early: true, local: "info", check: rowLogLevel },
   };
+}
+
+/** A log level in a row of a core: `warn`, `info` or `debug` (`error` would hide the warnings: a line of the files only). */
+function rowLogLevel(v: unknown): string | null {
+  return v === "warn" || v === "info" || v === "debug" ? null : "must be equal to one of the allowed values";
 }
 
 /** As the core's check of the access deletion records' retention: a row keeps them at least as long as the core's own value (0: forever, the longest). */
@@ -1309,7 +1403,7 @@ const corePinned = (s: ConfigMockState, key: string, def: MockKeyDef, coreId: st
 /** Why a row of a core is not applied there, or null. */
 function coreNotApplied(s: ConfigMockState, call: MockCall, key: string, def: MockKeyDef, coreId: string, value: unknown): string | null {
   if (corePinned(s, key, def, coreId)) return "pinned to this core's files (platform.configStore.localOnly)";
-  return def.localCheck?.(coreLocalOf(s, call, key, def, coreId), value, (k) => s.localByCore[coreId]?.[k]) ?? null;
+  return def.localCheck?.(coreLocalOf(s, call, key, def, coreId), value, (k) => s.localByCore[coreId]?.[k]) ?? earlyNotApplied(s, def, coreId);
 }
 
 /** One key as a core lists it (`GET admin/core-config/<coreId>`), as the core's `entryView`. */
@@ -1332,6 +1426,7 @@ function coreEntryView(s: ConfigMockState, call: MockCall, coreId: string, key: 
     capability: def.capability,
     ownerOnly: def.ownerOnly === true,
     platformScope: def.platformScope === true,
+    early: def.early === true,
     locked: def.locked === true || s.coreConfigLocked.includes(coreId),
     pinnedLocal: corePinned(s, key, def, coreId),
   };
@@ -1456,6 +1551,7 @@ const CORE_ROUTES: MockRoute[] = [
         restartPending: pending.workers.includes(coreId),
         hostRestartPending: pending.host.includes(coreId),
         configStore: { ignore: false, localOnly: s.pinnedByCore[coreId] ?? [] },
+        bootCache: bootCacheOf(s, coreId),
       };
     },
   },
@@ -1531,7 +1627,10 @@ const CORE_ROUTES: MockRoute[] = [
       // A row of a key this release does not know: removable as a sensitive, owner-only one.
       if (known == null && s.coreRows[coreId]?.[key] == null) throw new ApiError(404, "unknown-resource", `Unknown per-core configuration key "${key}"`);
       const def = known ?? { ...UNKNOWN_KEY, capability: "coreConfig" };
+      const force = forceOf(call, key);
       coreAllowed(call, s, coreId, key, def, false);
+      // A platform key the boot checks require that also takes a row of a core (`perCore`): as the platform row.
+      bootRequiredCheck(key, force, s.coreRows[coreId]?.[key] != null);
       if (needsStepUp(def) && !call.stepUpFresh) throw STEP_UP_REFUSAL();
       const raw = call.query.get("ifRev");
       checkRev(s, raw == null ? null : Number(raw));
@@ -1794,11 +1893,13 @@ export default defineMock({
         // A key of no release this core knows: sensitive and owner-only.
         const def = s.keys[key] ?? UNKNOWN_KEY;
         const raw = call.query.get("ifRev");
+        const force = forceOf(call, key);
         // A key this core pins to its files can still be removed (no added power).
         checkAllowed(call, key, def, false);
         lockoutCheck(call, s, key, undefined);
         trustedAppsGuard(s, key, coreIdOf(call), undefined);
         lengthenOnlyCheck(s, key, def, undefined);
+        bootRequiredCheck(key, force, s.rows[key] != null);
         const dropped = key === "hostings" && s.rows[key] != null ? hostingsGuard(call, s, undefined) : [];
         checkWrite(call, s, def, raw == null ? null : Number(raw));
         const before = s.rows[key];

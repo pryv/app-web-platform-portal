@@ -77,6 +77,28 @@
   "sectionEmpty": "This core cannot hold any key of this section in the platform store yet.",
   "noWrite": "Your roles let you read the platform configuration on this core, not change it (config:write).",
   "stale": "Another administrator changed the platform configuration since this page was read: the values below may be out of date. Reload them before changing anything.",
+  "early": {
+    "badge": "Read at boot",
+    "tip": "Read at boot from the boot cache before the store answers: a change applies at the next start of the processes that read it, and a core without a boot cache does not apply its row."
+  },
+  "bootCache": {
+    "tip": "The file a core writes after each load of the platform store and reads at its next start, before the store answers. What the file is now, and what the process that answered did with it at its start.",
+    "off": "Boot cache: off (its rows of keys read at boot do not apply there)",
+    "present": "Boot cache: revision {{rev}}, written {{at}}",
+    "presentNoRev": "Boot cache: present",
+    "none": "Boot cache: no file yet (written after its next load of the platform store)",
+    "problem": "Boot cache not usable: {{problem}}",
+    "usedAtBoot": "Started on its boot cache (revision {{rev}})",
+    "usedAtBootNoRev": "Started on its boot cache",
+    "dropped": "Left out at its start: {{keys}}"
+  },
+  "bootRequired": {
+    "title": "Remove the row of {{key}} anyway?",
+    "titleOn": "Remove the row of {{key}} on {{core}} anyway?",
+    "hint": "The core refused the removal. Check that every core's files hold the line before you go on: the removal is then sent again, forced.",
+    "hintOn": "{{core}} refused the removal. Check that it still gets a value without its row (the platform row of a key that has one, else the line in its files) before you go on: the removal is then sent again, forced.",
+    "confirm": "Remove anyway"
+  },
   "col": {
     "key": "Key",
     "value": "Value on this core",
@@ -126,6 +148,11 @@
     "eventFiles.previewsMaxInputPixels": "Largest image a preview reads (pixels)",
     "eventFiles.previewsRenderConcurrency": "Previews rendered at once",
     "oauth.audienceBoundSessions": "Sessions bound to their audience",
+    "logs.console.level": "Console log level",
+    "logs.file.level": "Log file level",
+    "integrity.isActive.events": "Integrity of the events",
+    "integrity.isActive.attachments": "Integrity of the attachments",
+    "integrity.isActive.accesses": "Integrity of the accesses",
     "service.name": "Platform name",
     "service.home": "Home page",
     "service.support": "Support page",
@@ -640,7 +667,7 @@
     "registrationFiles": "The policy is set in the configuration files (invitationTokens; hostings too, on a core that does not list them under Hostings); restart to apply.",
     "manageInvitations": "Manage invitation tokens",
     "policyFiles": "Changed in the configuration files of each core, then restart it.",
-    "dataFiles": "Set in each core's configuration files, never through the platform store: the private receivers webhooks may call (where the core may call); the audit and its fate when an account is deleted, and whether erasures leave a record, govern the record of the administrators' own acts and the proof of erasures (a value written by an administration session could weaken them on every core); the integrity checks and the content indexes are read before the platform store answers, and a change of the checksum algorithm needs a migration.",
+    "dataFiles": "Set in each core's configuration files, never through the platform store: the private receivers webhooks may call (where the core may call); the audit and its fate when an account is deleted, and whether erasures leave a record, govern the record of the administrators' own acts and the proof of erasures (a value written by an administration session could weaken them on every core); turning an integrity check off (a store value may only turn one on) and the checksum algorithm (a change needs a migration). On a core of an earlier release the integrity checks and the content indexes are set here only.",
     "servicesFiles": "Set in each core's configuration files, never through the platform store: the mail transport and its credentials, the mail language and templates folder; the certificates' at-rest key (secret), which core renews them, where they are written and the ACME directory; the OAuth issuer and what the routes read when they mount or other processes read once (proof-of-possession checks, revocation checks), the longest refresh chain (it also bounds how long revocations are kept); the private network cross-account messaging may reach and its retry loop; whether delegation is on (it wires its guards when the workers start).",
     "openCliOnly": "What stays on the command line"
   },
