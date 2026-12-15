@@ -96,7 +96,7 @@
     "title": "Remove the row of {{key}} anyway?",
     "titleOn": "Remove the row of {{key}} on {{core}} anyway?",
     "hint": "The core refused the removal. Check that every core's files hold the line before you go on: the removal is then sent again, forced.",
-    "hintOn": "{{core}} refused the removal. Check that its files hold the line before you go on: the removal is then sent again, forced.",
+    "hintOn": "{{core}} refused the removal. Check that it still gets a value without its row (the platform row of a key that has one, else the line in its files) before you go on: the removal is then sent again, forced.",
     "confirm": "Remove anyway"
   },
   "col": {

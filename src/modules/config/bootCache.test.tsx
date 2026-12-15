@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ApiError, type CoreRef } from "../../contract";
 import { defineMock, type MockCall, type MockMethod, type ModuleMock } from "../../contract/mock";
@@ -202,6 +202,97 @@ describe("[PBBC] boot cache, keys read at boot, boot-required removals", () => {
     });
     expect(parseBootCache([])).toBeNull();
     expect(parseBootCache("x")).toBeNull();
+  });
+
+  it("[PBBC8] platform tab: the forced removal itself refused, or answered again as boot-required: one notice, no further dialog, the row kept", async () => {
+    for (const [refusal, notice] of [
+      [new ApiError(403, "forbidden", "refused for the test", { permission: "x:write" }), "The change failed: refused for the test"],
+      [new ApiError(409, "core-config-boot-required", "still required for the test", { key: "service.name" }), "The change failed: still required for the test"],
+    ] as const) {
+      const forced: Array<string | null> = [];
+      const h = open({
+        path: "/page",
+        mock: overridden("DELETE", "admin/platform-config/:key", (call, next) => {
+          forced.push(call.query.get("force"));
+          if (call.query.get("force") === "true") throw refusal;
+          return next();
+        }),
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Back to the files: service.name" }));
+      fireEvent.click(within(await screen.findByRole("dialog", { name: "Give service.name back to the configuration files?" })).getByRole("button", { name: "Remove the store value" }));
+      fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the row of service.name anyway?" })).getByRole("button", { name: "Remove anyway" }));
+      expect(await screen.findByText(notice)).toBeTruthy();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(forced).toEqual([null, "true"]);
+      expect(stateOf(h).rows["service.name"]).toBeDefined();
+      cleanup();
+    }
+  });
+
+  it("[PBBC9] per-core tab: cancel at the boot-required dialog removes nothing; the forced removal refused, or boot-required again, is said once", async () => {
+    const cases: Array<{ forcedAnswer: ApiError | null; notice: string | null }> = [
+      { forcedAnswer: null, notice: null },
+      { forcedAnswer: new ApiError(403, "forbidden", "owner", { permission: "coreConfig:security" }), notice: "Refused by core-b: this needs the permission coreConfig:security there." },
+      { forcedAnswer: new ApiError(409, "core-config-boot-required", "still required for the test", { key: "limits.batch.maxTotalItems" }), notice: "The change failed: still required for the test" },
+    ];
+    for (const c of cases) {
+      const forced: Array<string | null> = [];
+      const h = open({
+        path: "/page?tab=per-core",
+        state: seeded((s) => {
+          s.coreRows["core-b"] = { "limits.batch.maxTotalItems": { value: 500, updatedAt: 1, updatedBy: by } };
+        }),
+        mock: overridden("DELETE", "admin/core-config/:coreId/:key", (call) => {
+          forced.push(call.query.get("force"));
+          if (call.query.get("force") !== "true") throw new ApiError(409, "core-config-boot-required", "required for the test", { key: call.params.key });
+          throw c.forcedAnswer;
+        }),
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Remove the row of limits.batch.maxTotalItems on core-b" }));
+      fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the row of limits.batch.maxTotalItems on core-b?" })).getByRole("button", { name: "Remove the row" }));
+      const anyway = await screen.findByRole("dialog", { name: "Remove the row of limits.batch.maxTotalItems on core-b anyway?" });
+      if (c.forcedAnswer == null) {
+        fireEvent.click(within(anyway).getByRole("button", { name: "Cancel" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(forced).toEqual([null]);
+      } else {
+        fireEvent.click(within(anyway).getByRole("button", { name: "Remove anyway" }));
+        expect(await screen.findByText(c.notice as string)).toBeTruthy();
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(forced).toEqual([null, "true"]);
+      }
+      expect(stateOf(h).coreRows["core-b"]["limits.batch.maxTotalItems"]).toBeDefined();
+      cleanup();
+    }
+  });
+
+  it("[PBBC10] platform tab: the boot-required dialog repeats what each core reads once the row is removed", async () => {
+    open({
+      path: "/page",
+      state: seeded((s) => {
+        s.requestOrigin = null;
+        s.rows["auth.trustedApps"] = { value: "pryv-platform-portal@http://localhost:*", updatedAt: 1, updatedBy: by };
+      }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Back to the files: auth.trustedApps" }));
+    const first = await screen.findByRole("dialog", { name: "Give auth.trustedApps back to the configuration files?" });
+    expect(within(first).getByTestId("removal-by-core")).toBeTruthy();
+    fireEvent.click(within(first).getByRole("button", { name: "Remove the store value" }));
+    const anyway = await screen.findByRole("dialog", { name: "Remove the row of auth.trustedApps anyway?" });
+    const preview = within(anyway).getByTestId("removal-by-core");
+    expect(within(preview).getByText(/^core-a reads /)).toBeTruthy();
+    expect(within(preview).getByText(/^core-b reads /)).toBeTruthy();
+  });
+
+  it("[PBBC11] per-core log levels: the editor offers warn, info and debug (error stays a line of the files); the mock refuses error in a row", async () => {
+    const h = open({ path: "/page?tab=per-core" });
+    fireEvent.click(await screen.findByRole("button", { name: "Change logs.console.level on core-a" }));
+    const form = await screen.findByRole("form", { name: "Change logs.console.level on core-a" });
+    expect([...(within(form).getByRole("combobox") as HTMLSelectElement).options].map((o) => o.value)).toEqual(["warn", "info", "debug"]);
+    const refused = await h
+      .call("admin", "admin/core-config/core-a/logs.console.level", { method: "PUT", body: JSON.stringify({ value: "error", validateOnly: true }) })
+      .catch((e: unknown) => e);
+    expect((refused as ApiError).status).toBe(400);
   });
 
   it("[PBBC7] an early row's dry run on a core without a boot cache says it would not apply there", async () => {

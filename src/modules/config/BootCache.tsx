@@ -33,13 +33,16 @@ export function BootCacheState(props: { cache: BootCache }) {
   else lines.push({ key: "file", text: t("bootCache.none") });
   if (c.usedAtBoot) lines.push({ key: "boot", text: c.bootRev != null ? t("bootCache.usedAtBoot", { rev: c.bootRev }) : t("bootCache.usedAtBootNoRev") });
   if (c.dropped.length > 0) lines.push({ key: "dropped", text: t("bootCache.dropped", { keys: c.dropped.join(", ") }), tone: "danger" });
+  const tip = t("bootCache.tip");
   return (
-    <span className="mt-1 block text-sm font-normal" data-testid="boot-cache" title={t("bootCache.tip")}>
+    <span className="mt-1 block text-sm font-normal" data-testid="boot-cache" title={tip}>
       {lines.map((l) => (
         <span key={l.key} className={`block ${l.tone === "danger" ? "text-danger" : "text-muted"}`}>
           {l.text}
         </span>
       ))}
+      {/* The tooltip's meaning for a reader without a mouse. */}
+      <span className="sr-only">{tip}</span>
     </span>
   );
 }

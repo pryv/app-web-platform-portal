@@ -335,7 +335,7 @@ export default function PerCoreTab() {
       if (f.kind === "boot-required" && !force) {
         setBusy(false);
         const anyway = await confirm({
-          title: t("bootRequired.titleOn", { key: entry.key, core: c.id }),
+          title: t("bootRequired.titleOn", { key: f.key !== "" ? f.key : entry.key, core: c.id }),
           message: (
             <div data-testid="boot-required">
               <p className="mb-2">{f.message}</p>

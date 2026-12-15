@@ -18,7 +18,7 @@ new field is optional: against a core of an earlier release nothing changes.
   core's words; confirmed, the removal is sent again with `force=true` (platform-wide tab, its history's revert, and
   the per-core tab); cancelled, nothing is removed.
 - Editors of the keys read at boot: the integrity switches (on only: turning a check off stays a file line) and, per
-  core, the console and log file levels (`error`, `warn`, `info`, `debug`).
+  core, the console and log file levels (`warn`, `info`, `debug`; `error` stays possible in the files only).
 - Mock: the integrity switches and the log levels marked `early`, each core's `bootCache` (`bootCacheByCore`, a core
   without a cache does not apply an early row), the boot-required guard on both removal routes (400 on a malformed
   `force`).

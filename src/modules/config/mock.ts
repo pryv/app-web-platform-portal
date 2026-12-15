@@ -1366,10 +1366,15 @@ function coreKeysSeed(): Record<string, MockKeyDef> {
     "eventFiles.previewsMaxInputPixels": { ...HOST, local: 268402689, check: intIn(1000000, 1000000000) },
     "eventFiles.previewsRenderConcurrency": { ...HOST, local: 2, check: intIn(1, 16) },
     "oauth.audienceBoundSessions": { ...LIVE, ...STEP, ownerOnly: true, local: false, check: strictTrue },
-    // Read at boot from the boot cache (the logger is set up before any row).
-    "logs.console.level": { ...RESTART, ...STEP, early: true, local: "info", check: (v) => (["error", "warn", "info", "debug"].includes(v as string) ? null : "must be equal to one of the allowed values") },
-    "logs.file.level": { ...RESTART, ...STEP, early: true, local: "info", check: (v) => (["error", "warn", "info", "debug"].includes(v as string) ? null : "must be equal to one of the allowed values") },
+    // Read at boot from the boot cache (the logger is set up before any row). `error` stays a line of the files: refused in a row.
+    "logs.console.level": { ...RESTART, ...STEP, early: true, local: "info", check: rowLogLevel },
+    "logs.file.level": { ...RESTART, ...STEP, early: true, local: "info", check: rowLogLevel },
   };
+}
+
+/** A log level in a row of a core: `warn`, `info` or `debug` (`error` would hide the warnings: a line of the files only). */
+function rowLogLevel(v: unknown): string | null {
+  return v === "warn" || v === "info" || v === "debug" ? null : "must be equal to one of the allowed values";
 }
 
 /** As the core's check of the access deletion records' retention: a row keeps them at least as long as the core's own value (0: forever, the longest). */

@@ -547,9 +547,10 @@ const PER_CORE: Record<string, Editor> = {
   "eventFiles.previewsMaxInputPixels": int(1000000, 1000000000),
   "eventFiles.previewsRenderConcurrency": int(1, 16),
   "oauth.audienceBoundSessions": { kind: "strict", value: true },
-  // Read at boot from the core's boot cache (`early`).
-  "logs.console.level": { kind: "enum", options: ["error", "warn", "info", "debug"] },
-  "logs.file.level": { kind: "enum", options: ["error", "warn", "info", "debug"] },
+  // Read at boot from the core's boot cache (`early`). `error` stays a line of the core's files: a row never
+  // hides the warnings (the core refuses it in a row).
+  "logs.console.level": { kind: "enum", options: ["warn", "info", "debug"] },
+  "logs.file.level": { kind: "enum", options: ["warn", "info", "debug"] },
 };
 
 /** The integrity checks a row may turn on (the strict value only: turning one off stays a file line); read at boot (`early`). */

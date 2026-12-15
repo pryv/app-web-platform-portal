@@ -359,22 +359,25 @@ export default function ConfigPage() {
   /**
    * The removal of a key the cores' boot checks require was refused (409
    * `core-config-boot-required`): the core's words in the portal's own
-   * confirmation; true when the administrator removes it anyway.
+   * confirmation, with what each core reads once it is removed (`preview`, read
+   * for the first confirmation, when there was one); true when the
+   * administrator removes it anyway.
    */
-  const confirmBootRequired = (key: string, f: Extract<WriteFailure, { kind: "boot-required" }>) =>
+  const confirmBootRequired = (key: string, f: Extract<WriteFailure, { kind: "boot-required" }>, preview: ReactNode) =>
     confirm({
-      title: t("bootRequired.title", { key }),
+      title: t("bootRequired.title", { key: f.key !== "" ? f.key : key }),
       message: (
         <div data-testid="boot-required">
           <p className="mb-2">{f.message}</p>
           <p className="text-sm text-muted">{t("bootRequired.hint")}</p>
+          {preview}
         </div>
       ),
       confirmLabel: t("bootRequired.confirm"),
       tone: "danger",
     });
 
-  async function write(method: "PUT" | "DELETE", entry: ConfigEntry, value?: unknown, force = false) {
+  async function write(method: "PUT" | "DELETE", entry: ConfigEntry, value?: unknown, force = false, preview: ReactNode = null) {
     if (list == null) return;
     const rev = list.rev;
     setBusy(true);
@@ -403,7 +406,7 @@ export default function ConfigPage() {
       // A key the boot checks require: said in the core's words, removed only once confirmed (`force`).
       if (f.kind === "boot-required" && method === "DELETE" && !force) {
         setBusy(false);
-        if (await confirmBootRequired(entry.key, f)) await write("DELETE", entry, undefined, true);
+        if (await confirmBootRequired(entry.key, f, preview)) await write("DELETE", entry, undefined, true);
         return;
       }
       // A change sent from the form is refused in the form (it stays open over the page's notices).
@@ -446,7 +449,7 @@ export default function ConfigPage() {
       ),
       confirmLabel: t("confirm.unset"),
     });
-    if (ok) await write("DELETE", entry);
+    if (ok) await write("DELETE", entry, undefined, false, byCore);
   }
 
   /** Write back the value a change replaced (or remove the store value when there was none), confirmed first. */
@@ -471,7 +474,7 @@ export default function ConfigPage() {
       confirmLabel: t("history.confirm"),
     });
     if (!ok) return;
-    if (before == null) await write("DELETE", entry);
+    if (before == null) await write("DELETE", entry, undefined, false, byCore);
     else await write("PUT", entry, before.value);
   }
 
