@@ -50,6 +50,7 @@ import TakeOver, { type CoreTarget } from "./TakeOver";
 import { type HostingCore } from "./HostingsField";
 import { ValueField } from "./ValueField";
 import PerCoreTab from "./PerCore";
+import { EarlyBadge } from "./BootCache";
 
 /** The text of `config:appliesAt.*` for a key. */
 const appliesKey = (e: Pick<ConfigEntry, "appliesAt">) =>
@@ -194,7 +195,7 @@ export default function ConfigPage() {
     }
     if (f.kind === "lengthen-only") return t("error.lengthen-only", { current: keyValueText(f.key, f.current, tr) });
     if (f.kind === "in-use") return t("error.in-use", { message: f.message });
-    if (f.kind === "wrong-core" || f.kind === "hosting-unknown") return t("error.other", { message: f.message });
+    if (f.kind === "wrong-core" || f.kind === "hosting-unknown" || f.kind === "boot-required") return t("error.other", { message: f.message });
     return t(`error.${f.kind}`);
   }
 
@@ -355,7 +356,25 @@ export default function ConfigPage() {
     setEditing({ key: cors.key, draft: listed.includes(origin) ? listed : [...listed, origin], error: null });
   }
 
-  async function write(method: "PUT" | "DELETE", entry: ConfigEntry, value?: unknown) {
+  /**
+   * The removal of a key the cores' boot checks require was refused (409
+   * `core-config-boot-required`): the core's words in the portal's own
+   * confirmation; true when the administrator removes it anyway.
+   */
+  const confirmBootRequired = (key: string, f: Extract<WriteFailure, { kind: "boot-required" }>) =>
+    confirm({
+      title: t("bootRequired.title", { key }),
+      message: (
+        <div data-testid="boot-required">
+          <p className="mb-2">{f.message}</p>
+          <p className="text-sm text-muted">{t("bootRequired.hint")}</p>
+        </div>
+      ),
+      confirmLabel: t("bootRequired.confirm"),
+      tone: "danger",
+    });
+
+  async function write(method: "PUT" | "DELETE", entry: ConfigEntry, value?: unknown, force = false) {
     if (list == null) return;
     const rev = list.rev;
     setBusy(true);
@@ -367,7 +386,7 @@ export default function ConfigPage() {
       const answer =
         method === "PUT"
           ? await api.admin(keyPath(entry.key), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value, ifRev: rev }) })
-          : await api.admin(`${keyPath(entry.key)}?ifRev=${rev}`, { method: "DELETE" });
+          : await api.admin(`${keyPath(entry.key)}?ifRev=${rev}${force ? "&force=true" : ""}`, { method: "DELETE" });
       setMessage({
         tone: "success",
         text: (
@@ -380,8 +399,15 @@ export default function ConfigPage() {
       setEditing(null);
       setRound((r) => r + 1);
     } catch (err) {
+      const f = writeFailure(err);
+      // A key the boot checks require: said in the core's words, removed only once confirmed (`force`).
+      if (f.kind === "boot-required" && method === "DELETE" && !force) {
+        setBusy(false);
+        if (await confirmBootRequired(entry.key, f)) await write("DELETE", entry, undefined, true);
+        return;
+      }
       // A change sent from the form is refused in the form (it stays open over the page's notices).
-      failed(writeFailure(err), method === "PUT" && editing != null);
+      failed(f, method === "PUT" && editing != null);
     } finally {
       setBusy(false);
     }
@@ -938,6 +964,7 @@ function KeyState(props: {
   if (e.sensitive === true) lines.push(<span key="sensitive">{t("state.sensitive")}</span>);
   if (e.stepUp === true) lines.push(<span key="stepUp">{t("state.stepUp")}</span>);
   if (e.ownerOnly === true) lines.push(<span key="ownerOnly">{t("state.ownerOnly")}</span>);
+  if (e.early === true) lines.push(<EarlyBadge key="early" />);
   lines.push(<span key="applies">{t(e.appliesAt === "restart" ? "state.restart" : e.appliesAt === "host-restart" ? "state.host-restart" : "state.live")}</span>);
   return (
     <ul className="text-sm">

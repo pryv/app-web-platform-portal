@@ -30,6 +30,51 @@ export interface CoreConfigList {
   restartPending: boolean;
   /** This core's service must restart on its host to apply a value its main process reads. */
   hostRestartPending: boolean;
+  /** This core's boot cache (null: a core of an earlier release does not say). */
+  bootCache: BootCache | null;
+}
+
+/**
+ * The boot cache of a core (`bootCache` of its list): the file the core
+ * writes after each load of the platform store and reads at its next start,
+ * before the store answers (the keys marked `early` come from it). What the
+ * file is now, and what the process that answered did with it at its start.
+ * No value.
+ */
+export interface BootCache {
+  /** The core has a boot cache (`platform.configStore.cacheFile` not `false`). */
+  enabled: boolean;
+  /** The file is there and passes its checks. */
+  present: boolean;
+  /** The revision of the platform store the file holds, and when it was written (null: no usable file). */
+  rev: number | null;
+  writtenAt: number | null;
+  /** Why the file there is not usable (another core's, edited, wrong owner or mode...), or null. */
+  problem: string | null;
+  /** The process that answered started on the file's values (until the store answered). */
+  usedAtBoot: boolean;
+  /** The revision of the file it started on (null: none read). */
+  bootRev: number | null;
+  /** Entries it left out at its start (`<family>:<key>`): refused when read, or dropped by the boot checks. */
+  dropped: string[];
+}
+
+const numberOrNull = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+/** `bootCache` of a core's list, or null when absent or not an object. */
+export function parseBootCache(raw: unknown): BootCache | null {
+  if (raw == null || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const b = raw as Record<string, unknown>;
+  return {
+    enabled: b.enabled === true,
+    present: b.present === true,
+    rev: numberOrNull(b.rev),
+    writtenAt: numberOrNull(b.writtenAt),
+    problem: typeof b.problem === "string" && b.problem !== "" ? b.problem : null,
+    usedAtBoot: b.usedAtBoot === true,
+    bootRev: numberOrNull(b.bootRev),
+    dropped: Array.isArray(b.dropped) ? b.dropped.filter((d): d is string => typeof d === "string") : [],
+  };
 }
 
 export function parseCoreList(body: unknown): CoreConfigList {
@@ -40,6 +85,7 @@ export function parseCoreList(body: unknown): CoreConfigList {
     entries: Array.isArray(b.entries) ? (b.entries as CoreConfigEntry[]).filter((e) => typeof e?.key === "string") : [],
     restartPending: b.restartPending === true,
     hostRestartPending: b.hostRestartPending === true,
+    bootCache: parseBootCache(b.bootCache),
   };
 }
 
@@ -72,9 +118,13 @@ export async function writeCoreRow(admin: Admin, coreId: string, key: string, va
   return typeof body?.rev === "number" ? body.rev : null;
 }
 
-/** Remove a row of a core (`ifRev`: the revision read). */
-export async function removeCoreRow(admin: Admin, coreId: string, key: string, ifRev: number): Promise<unknown> {
-  return admin(`${coreKeyPath(coreId, key)}?ifRev=${ifRev}`, { method: "DELETE" });
+/**
+ * Remove a row of a core (`ifRev`: the revision read). `force`: the removal of
+ * a key the boot checks require, confirmed after the core's 409
+ * `core-config-boot-required`.
+ */
+export async function removeCoreRow(admin: Admin, coreId: string, key: string, ifRev: number, force = false): Promise<unknown> {
+  return admin(`${coreKeyPath(coreId, key)}?ifRev=${ifRev}${force ? "&force=true" : ""}`, { method: "DELETE" });
 }
 
 /**

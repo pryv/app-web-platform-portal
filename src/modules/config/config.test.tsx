@@ -242,9 +242,15 @@ describe("[PBCF] platform configuration editor", () => {
     const dialog = await screen.findByRole("dialog", { name: "Give service.name back to the configuration files?" });
     expect(within(dialog).getByText("Pryv Lab")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove the store value" }));
+    // A key the boot checks require: the core refuses (409 core-config-boot-required), its words in the portal's confirmation.
+    const anyway = await screen.findByRole("dialog", { name: "Remove the row of service.name anyway?" });
+    expect(within(anyway).getByText(/"service.name" is required at boot/)).toBeTruthy();
+    expect((h.state as unknown as ConfigMockState).rows["service.name"]).toBeDefined();
+    fireEvent.click(within(anyway).getByRole("button", { name: "Remove anyway" }));
     expect(await screen.findByText("service.name reads the configuration files again.", { exact: false })).toBeTruthy();
     expect((h.state as unknown as ConfigMockState).rows["service.name"]).toBeUndefined();
-    expect(h.calls).toContain("admin DELETE admin/platform-config/service.name");
+    // The refused removal, then the forced one.
+    expect(h.calls.filter((c) => c === "admin DELETE admin/platform-config/service.name")).toHaveLength(2);
   });
 
   it("[PBCF9] a section of the list: app registration, with an enum editor; a row that cannot apply here says why", async () => {

@@ -45,6 +45,12 @@ export interface ConfigEntry {
   perCore?: boolean;
   /** This core's own row of a `perCore` key, applied here over the platform row. */
   coreOverride?: { value: unknown };
+  /**
+   * Read at boot from the core's boot cache, before the platform store answers
+   * (absent on a core of an earlier release). A core without a boot cache does
+   * not apply its row (`notApplied` says so).
+   */
+  early?: boolean;
 }
 
 export type FloorOrder = { stricter: "higher" } | { stricter: "lower"; zeroIsOff?: true } | { stricter: true } | { stricter: false };
@@ -300,6 +306,12 @@ export type WriteFailure =
   /** `core.hosting` names no hosting of the hierarchy (409 `core-hosting-unknown`): `hostings`, the ones it knows. */
   | { kind: "hosting-unknown"; hostings: string[]; message: string }
   /**
+   * The removal of the row of a key the cores' boot checks require (409
+   * `core-config-boot-required`): the cores whose files lack the line would
+   * lose the value at once. The same removal with `force=true` goes through.
+   */
+  | { kind: "boot-required"; key: string; message: string }
+  /**
    * The hostings hierarchy would leave out what is in use (409
    * `platform-config-in-use`): the cores whose hosting it would no longer
    * list and the active administrator grants whose scope it would no longer
@@ -371,6 +383,10 @@ export function writeFailure(err: unknown): WriteFailure {
   if (err.status === 409 && err.id === "core-hosting-unknown") {
     const hostings = (err.data as { hostings?: unknown } | null)?.hostings;
     return { kind: "hosting-unknown", hostings: Array.isArray(hostings) ? hostings.filter((h): h is string => typeof h === "string") : [], message: err.message };
+  }
+  if (err.status === 409 && err.id === "core-config-boot-required") {
+    const key = (err.data as { key?: unknown } | null)?.key;
+    return { kind: "boot-required", key: typeof key === "string" ? key : "", message: err.message };
   }
   if (err.status === 409) return { kind: "stale" };
   if (err.status === 404) return { kind: "not-here" };

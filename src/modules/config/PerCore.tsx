@@ -20,6 +20,7 @@ import { hostingKeys } from "./hostings";
 import RestartBanner from "./RestartBanner";
 import TakeOver from "./TakeOver";
 import { ValueField } from "./ValueField";
+import { BootCacheState, EarlyBadge } from "./BootCache";
 
 type Admin = (path: string, init?: RequestInit) => Promise<unknown>;
 
@@ -319,13 +320,35 @@ export default function PerCoreTab() {
       confirmLabel: t("perCore.confirm.unset"),
     });
     if (!ok) return;
+    await removeRow(c, list, entry, false);
+  }
+
+  /** The removal itself; a key the boot checks require is removed only once the core's refusal is confirmed (`force`). */
+  async function removeRow(c: CoreRef, list: CoreConfigList, entry: CoreConfigEntry, force: boolean) {
     setBusy(true);
     try {
-      await removeCoreRow(admin(c), c.id, entry.key, list.rev);
+      await removeCoreRow(admin(c), c.id, entry.key, list.rev, force);
       setMessage({ tone: "success", text: `${t("perCore.done.unset", { key: entry.key, core: c.id })} ${t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })}` });
       reload();
     } catch (err) {
-      failed(writeFailure(err), c.id);
+      const f = writeFailure(err);
+      if (f.kind === "boot-required" && !force) {
+        setBusy(false);
+        const anyway = await confirm({
+          title: t("bootRequired.titleOn", { key: entry.key, core: c.id }),
+          message: (
+            <div data-testid="boot-required">
+              <p className="mb-2">{f.message}</p>
+              <p className="text-sm text-muted">{t("bootRequired.hintOn", { core: c.id })}</p>
+            </div>
+          ),
+          confirmLabel: t("bootRequired.confirm"),
+          tone: "danger",
+        });
+        if (anyway) await removeRow(c, list, entry, true);
+        return;
+      }
+      failed(f, c.id);
     } finally {
       setBusy(false);
     }
@@ -371,6 +394,7 @@ export default function PerCoreTab() {
         {r.core.id}
         {list?.restartPending === true && <span className="block text-sm font-normal text-danger">{t("perCore.restart.workers")}</span>}
         {list?.hostRestartPending === true && <span className="block text-sm font-normal text-danger">{t("perCore.restart.host")}</span>}
+        {list?.bootCache != null && <BootCacheState cache={list.bootCache} />}
         {list != null && keysToCopy.length > 0 && (
           <Button
             variant="secondary"
@@ -483,6 +507,11 @@ export default function PerCoreTab() {
                     {e.platformScope === true && <span className="block text-sm text-muted">{t("perCore.platformScope")}</span>}
                     {e.ownerOnly === true && <span className="block text-sm text-muted">{t("perCore.ownerOnly")}</span>}
                     {e.stepUp === true && <span className="block text-sm text-muted">{t("state.stepUp")}</span>}
+                    {e.early === true && (
+                      <span className="block">
+                        <EarlyBadge />
+                      </span>
+                    )}
                     {cores.length > 1 && everyTargets(e.key) > 0 && (
                       <Button variant="secondary" className="mt-1 block" disabled={busy || stale} aria-label={t("perCore.action.everyKey", { key: e.key })} onClick={() => open(e.key, null)}>
                         {t("perCore.action.every")}

@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+The platform configuration's boot cache, for the open-pryv.io release after 2.0.0-rc.107 (master `8455afaa`). Every
+new field is optional: against a core of an earlier release nothing changes.
+
+### Added
+
+- Platform configuration: a key read at boot from the core's boot cache, before the platform store answers (`early`
+  in both lists), carries a "Read at boot" badge, its meaning as a tooltip, on the platform-wide tab and on the per-core
+  tab. A core without a boot cache says its row is not applied there (the core's own `notApplied`).
+- Per core: each column says that core's boot cache (`bootCache` of its list): the revision of its file and when it
+  was written, no file yet, off, or why the file there is not usable; whether the process that answered started on it,
+  and the entries it left out at its start.
+- Removing the row of a key the cores' boot checks require (the service fields, the pages the mails link to, the
+  trusted applications): the core's 409 `core-config-boot-required` is shown in the portal's own confirmation, in the
+  core's words; confirmed, the removal is sent again with `force=true` (platform-wide tab, its history's revert, and
+  the per-core tab); cancelled, nothing is removed.
+- Editors of the keys read at boot: the integrity switches (on only: turning a check off stays a file line) and, per
+  core, the console and log file levels (`error`, `warn`, `info`, `debug`).
+- Mock: the integrity switches and the log levels marked `early`, each core's `bootCache` (`bootCacheByCore`, a core
+  without a cache does not apply an early row), the boot-required guard on both removal routes (400 on a malformed
+  `force`).
+
+### Changed
+
+- The "set in the files" part of the data policy no longer says the integrity checks and the content indexes stay in
+  the files: a core that lists them in the platform store edits them in their own section; turning a check off and the
+  checksum algorithm stay in the files.
+
 ## 0.12.0 - 2026-12-13
 
 The values each core decides for itself (rows of one core in the platform store), for open-pryv.io 2.0.0-rc.107.
