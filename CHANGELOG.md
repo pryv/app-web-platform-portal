@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- Publish workflow: the release job no longer restores an npm dependency cache (`package-manager-cache: false`), so a
+  cache entry written by another run cannot feed the published build.
+
 ## 0.13.0 - 2026-12-16
 
 The platform configuration's boot cache, and the hosted sites and adapter routes as platform rows, for open-pryv.io
