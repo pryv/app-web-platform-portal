@@ -318,6 +318,12 @@ export type WriteFailure =
    * know (20 of each at most; the totals beside).
    */
   | { kind: "in-use"; key: string; cores: InUseCore[]; coresTotal: number; grants: InUseGrant[]; grantsTotal: number; message: string }
+  /**
+   * A hosted site would take a name the platform already uses (409
+   * `hosted-site-name-in-use`): each name and what holds it (`account`,
+   * `core`, `dns-name`).
+   */
+  | { kind: "names-in-use"; key: string; names: HeldName[]; message: string }
   | { kind: "invalid"; messages: string[] }
   | { kind: "cross-check"; messages: string[] }
   | { kind: "owner-only" }
@@ -329,6 +335,7 @@ export type WriteFailure =
   | { kind: "permission"; message: string; permission?: string }
   | { kind: "other"; message: string };
 
+export type HeldName = { name: string; heldBy: string };
 export type InUseCore = { id: string; hosting: string };
 export type InUseGrant = { userId: string; role: string; scope: string };
 
@@ -349,6 +356,20 @@ function inUseFailure(raw: unknown, message: string): Extract<WriteFailure, { ki
     grantsTotal: typeof data.grantsTotal === "number" ? Math.max(data.grantsTotal, grants.length) : grants.length,
     message,
   };
+}
+
+/**
+ * One error of a value the core refused (400): its message, after the place
+ * in the value it names (`#/docs/headers`: `docs/headers: ...`) and the
+ * property an object may not hold. A refusal of the key's own check
+ * (`VALUE_REFUSED`) is its reason alone.
+ */
+function valueErrorText(e: unknown): string {
+  const o = (e ?? {}) as { message?: unknown; path?: unknown; code?: unknown; params?: unknown };
+  if (typeof o.message !== "string") return JSON.stringify(e);
+  const where = typeof o.path === "string" ? o.path.replace(/^#\/?/, "").replace(/\/$/, "") : "";
+  const extra = o.code === "OBJECT_ADDITIONAL_PROPERTIES" && Array.isArray(o.params) && typeof o.params[0] === "string" ? ` (${o.params[0]})` : "";
+  return `${where !== "" ? `${where}: ` : ""}${o.message}${extra}`;
 }
 
 export function writeFailure(err: unknown): WriteFailure {
@@ -388,6 +409,13 @@ export function writeFailure(err: unknown): WriteFailure {
     const key = (err.data as { key?: unknown } | null)?.key;
     return { kind: "boot-required", key: typeof key === "string" ? key : "", message: err.message };
   }
+  if (err.status === 409 && err.id === "hosted-site-name-in-use") {
+    const data = (err.data ?? {}) as { key?: unknown; names?: unknown };
+    const names = Array.isArray(data.names)
+      ? (data.names as Array<Record<string, unknown> | null>).flatMap((n) => (n != null && typeof n.name === "string" ? [{ name: n.name, heldBy: typeof n.heldBy === "string" ? n.heldBy : "" }] : []))
+      : [];
+    return { kind: "names-in-use", key: typeof data.key === "string" ? data.key : "hostedSites", names, message: err.message };
+  }
   if (err.status === 409) return { kind: "stale" };
   if (err.status === 404) return { kind: "not-here" };
   if (err.stepUpRequired || err.id === "step-up-cancelled") return { kind: "step-up" };
@@ -404,10 +432,9 @@ export function writeFailure(err: unknown): WriteFailure {
     return { kind: "cross-check", messages: messages.length > 0 ? messages : [err.message] };
   }
   if (err.status === 400) {
+    // The reason of a refusal of the key's own check is also in the message ("The value of ... is refused: <reason>.").
     const errors = (err.data as { errors?: unknown } | null)?.errors;
-    const messages = Array.isArray(errors)
-      ? errors.map((e) => (typeof (e as { message?: unknown })?.message === "string" ? (e as { message: string }).message : JSON.stringify(e)))
-      : [];
+    const messages = Array.isArray(errors) ? errors.map(valueErrorText) : [];
     return { kind: "invalid", messages: messages.length > 0 ? messages : [err.message] };
   }
   return { kind: "other", message: err.message };

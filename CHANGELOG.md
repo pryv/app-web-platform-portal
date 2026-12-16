@@ -2,11 +2,36 @@
 
 ## Unreleased
 
-The platform configuration's boot cache, for the open-pryv.io release after 2.0.0-rc.107 (master `8455afaa`). Every
-new field is optional: against a core of an earlier release nothing changes.
+The platform configuration's boot cache, and the hosted sites and adapter routes as platform rows, for the open-pryv.io
+release after 2.0.0-rc.107 (master `8455afaa`, then `49b8b3b7`). Every new field is optional: against a core of an
+earlier release nothing changes.
 
 ### Added
 
+- Platform configuration, section "Hosted sites and adapter routes": the `hostedSites` and `adapterRoutes` rows
+  (owner only, a recent second factor, applied at a restart of each core's workers). Each row is edited alone, never
+  the files' entries the cores merge it with: a site is a name, the https address it proxies to, the headers a row may
+  set (`cache-control`, `content-security-policy`, `cross-origin-embedder-policy`, `cross-origin-opener-policy`,
+  `cross-origin-resource-policy`, `permissions-policy`, `x-robots-tag`), its frame ancestors, HSTS (`auto` or
+  `always`) and the query forwarding; a route is a name and the paths it claims. The form checks what the value alone
+  says (names, counts, https address, allowed headers, frame ancestors, path prefixes); the core checks again. The
+  list shows the row and this core's own sites or routes apart, the form names the latter, and a route this core has
+  no upstream for is said not served there (a route the row names whose upstream the files give is listed on both
+  lines). A site is said with every field it sets (HSTS, query forwarding, frame ancestors, headers), so the
+  confirmation, the history and a revert show a change of any of them. Each value is checked on every core before the
+  confirmation, which says where the row would not apply (a site of that core's files, no upstream for any route).
+  Fields the form does not edit (a later core's) are kept as they are. "Take over from the files" is not offered for
+  them (a row only adds to the files).
+- The core's 409 `hosted-site-name-in-use` names each site name and what holds it (an account, a core id, a name the
+  platform answers), in the form; its 400 `platform-config-cross-check` (a row naming a site of this core's files) is
+  shown in its words.
+- A 400 refusal of a value says where in the value each schema error is (`docs/headers: must NOT have additional
+  properties (x-frame-options)`); a refusal of the key's own check shows its reason (the core now also puts it in the
+  message: `The value of "<key>" is refused: <reason>.`).
+- Mock: both keys merged by name with the mock cores' files (`MOCK_SITES`, `MOCK_ROUTES`), their schema and value
+  checks, the cross-check of a site of the called core's files, the 409 of a held name (`siteNamesHeld`, the cores'
+  ids), the routes row not applied on a core without an upstream; a value the key's own check refuses answers the
+  core's 400 with its reason (`valueCheck`), the per-core log level `error` included (its row is not applied either).
 - Platform configuration: a key read at boot from the core's boot cache, before the platform store answers (`early`
   in both lists), carries a "Read at boot" badge, its meaning as a tooltip, on the platform-wide tab and on the per-core
   tab. A core without a boot cache says its row is not applied there (the core's own `notApplied`).

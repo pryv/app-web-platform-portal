@@ -100,6 +100,18 @@ import { ABUSE_MIN, MAIL_KINDS, MAIL_TEMPLATE_KEYS, PORTAL_APP_ID, TRUSTED_APPS_
  * the row of a key the boot checks require (`BOOT_REQUIRED_KEYS`) answers 409
  * `core-config-boot-required` `{ key }` unless `?force=true` (a malformed
  * `force` answers 400), on the platform and per-core routes.
+ *
+ * The same release also has the rows of hosted sites (`hostedSites`) and
+ * adapter routes (`adapterRoutes`): owner-only with a step-up, read when the
+ * workers start, merged by name with each core's files (`merges`: the list's
+ * `effective` is the files' entries with the row's over them). A row naming a
+ * site of the called core's files answers 400 `platform-config-cross-check`
+ * (not applied on such a core); a site name a core id or `siteNamesHeld`
+ * holds answers 409 `hosted-site-name-in-use` `{ key, names }`; a routes row
+ * none of whose routes has an upstream in a core's files is not applied
+ * there. A value the key's own check refuses (`valueCheck`: a site's host,
+ * a route's path, a log level `error` in a row of a core) answers 400 with
+ * its reason in the message.
  */
 
 export interface MockKeyDef {
@@ -116,8 +128,18 @@ export interface MockKeyDef {
   notApplied?: string;
   /** Accepted values, checked like a closed schema. */
   check?: (value: unknown) => string | null;
-  /** What the value would break in the core's configuration (`crossCheck`, `effective`: what the called core reads of another key): refused with these problems. */
-  crossCheck?: (value: unknown, effective: (key: string) => unknown) => string[];
+  /**
+   * The key's own check of a value its schema (`check`) accepts: refused 400 with its reason in the message
+   * (`The value of "<key>" is refused: <reason>.`, `errors: [{ code: "VALUE_REFUSED" }]`), as the core's `valueCheck`.
+   */
+  valueCheck?: (value: unknown) => string | null;
+  /**
+   * What the value would break in the core's configuration (`crossCheck`, `effective`: what the called core reads
+   * of another key; `local`: the called core's own files' value of the key): refused with these problems.
+   */
+  crossCheck?: (value: unknown, effective: (key: string) => unknown, local?: unknown) => string[];
+  /** An object row the cores merge by name with their files' value (each name of the row over the files' entry). */
+  merges?: true;
   /** The local value is the release's default (a take-over skips it). */
   localIsDefault?: boolean;
   /**
@@ -268,6 +290,8 @@ export interface ConfigMockState {
   coreConfigLocked: string[];
   /** A core's boot cache, when it differs from a usable file at the core's revision it started on (`enabled: false`: no cache). */
   bootCacheByCore: Record<string, Partial<MockBootCache>>;
+  /** Names the platform holds besides the cores' ids (a hosted site of a row may not take them): the name, in lower case, and its holder. */
+  siteNamesHeld: Record<string, "account" | "core" | "dns-name">;
 }
 
 const URL_RE = /^https?:\/\/[^\s"'<>\\@/]+(\/[^\s"'<>\\]*)?$/;
@@ -922,6 +946,7 @@ export function seedConfig(): ConfigMockState {
     "integrity.isActive.events": { local: true, localIsDefault: true, appliesAt: "restart", stepUp: true, ownerOnly: true, capability: "config", early: true, check: only(true) },
     "integrity.isActive.attachments": { local: true, localIsDefault: true, appliesAt: "restart", stepUp: true, ownerOnly: true, capability: "config", early: true, check: only(true) },
     "integrity.isActive.accesses": { local: true, localIsDefault: true, appliesAt: "host-restart", stepUp: true, ownerOnly: true, capability: "config", early: true, check: only(true) },
+    ...siteKeys(),
   };
   return {
     rev: 3,
@@ -956,6 +981,7 @@ export function seedConfig(): ConfigMockState {
     earlierRelease: [],
     coreConfigLocked: [],
     bootCacheByCore: {},
+    siteNamesHeld: {},
     history: [
       {
         rev: 3,
@@ -1035,6 +1061,7 @@ function stateOf(call: MockCall): ConfigMockState {
   s.earlierRelease ??= [];
   s.coreConfigLocked ??= [];
   s.bootCacheByCore ??= {};
+  s.siteNamesHeld ??= {};
   return s as ConfigMockState;
 }
 
@@ -1072,6 +1099,171 @@ function bootRequiredCheck(key: string, force: boolean, hasRow: boolean): void {
     `"${key}" is required at boot: removing its row leaves the cores whose configuration files lack the line without a value at once, ` +
       "and their sign-ins, password resets or service information may break. Repeat with `force=true` to remove it anyway.",
     { key },
+  );
+}
+
+/** Why a value is refused by the key's schema or by its own check, or null. */
+const refusedValue = (def: MockKeyDef, value: unknown): string | null => def.check?.(value) ?? def.valueCheck?.(value) ?? null;
+
+/**
+ * As the core's `valueRefusal`: a value the schema refuses answers 400 "does not match its schema" with the
+ * schema's errors; a value the key's own check refuses answers 400 with its reason in the message.
+ */
+function checkValue(key: string, def: MockKeyDef, value: unknown): void {
+  const problem = def.check?.(value) ?? null;
+  if (problem != null) throw new ApiError(400, "invalid-parameters-format", `The value of "${key}" does not match its schema.`, { key, errors: [{ message: problem }] });
+  const refused = def.valueCheck?.(value) ?? null;
+  if (refused != null) {
+    throw new ApiError(400, "invalid-parameters-format", `The value of "${key}" is refused: ${refused.replace(/\.$/, "")}.`, { key, errors: [{ code: "VALUE_REFUSED", message: refused, path: "#" }] });
+  }
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => v != null && typeof v === "object" && !Array.isArray(v);
+
+// --- hosted sites and adapter routes (object rows merged by name with each core's files) --- //
+
+/** The mock cores' files: the portal served from a folder, and one adapter route with its upstream. */
+export const MOCK_SITES = { admin: { static: "/app/www/admin/" } };
+export const MOCK_ROUTES = { calendar: { upstream: "http://calendar:8080" } };
+
+const SITE_NAME_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+const ROW_SITE_HEADERS = ["cache-control", "content-security-policy", "cross-origin-embedder-policy", "cross-origin-opener-policy", "cross-origin-resource-policy", "permissions-policy", "x-robots-tag"];
+const NOT_PUBLIC = ["localhost", "local", "internal", "intranet", "lan", "home.arpa", "localdomain", "corp", "private", "test", "invalid", "example", "onion"];
+
+/** As the core's closed schema of a `hostedSites` row (the messages name the place in the value). */
+function hostedSitesSchema(v: unknown): string | null {
+  if (!isObj(v)) return "must be object";
+  const names = Object.keys(v);
+  if (names.length < 1 || names.length > 20) return "must NOT have fewer than 1 or more than 20 properties";
+  for (const [name, site] of Object.entries(v)) {
+    if (!SITE_NAME_RE.test(name)) return `must NOT have additional properties (${name})`;
+    if (!isObj(site)) return `${name}: must be object`;
+    const extra = Object.keys(site).find((k) => !["proxy", "headers", "frameAncestors", "hsts", "forwardQuery"].includes(k));
+    if (extra != null) return `${name}: must NOT have additional properties (${extra})`;
+    if (typeof site.proxy !== "string" || !/^https:\/\/[^\s"'<>\\@/?#]+(\/[^\s"'<>\\?#]*)?$/.test(site.proxy)) return `${name}/proxy: must match the https pattern`;
+    if (site.headers !== undefined) {
+      if (!isObj(site.headers)) return `${name}/headers: must be object`;
+      const bad = Object.keys(site.headers).find((h) => !ROW_SITE_HEADERS.includes(h));
+      if (bad != null) return `${name}/headers: must NOT have additional properties (${bad})`;
+    }
+    if (site.frameAncestors !== undefined && !(Array.isArray(site.frameAncestors) && site.frameAncestors.length > 0 && site.frameAncestors.every((a) => typeof a === "string" && /^('self'|'none'|https:\/\/[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?)$/.test(a)))) {
+      return `${name}/frameAncestors: must match the pattern`;
+    }
+    if (site.hsts !== undefined && site.hsts !== "auto" && site.hsts !== "always") return `${name}/hsts: must be equal to one of the allowed values`;
+    if (site.forwardQuery !== undefined && typeof site.forwardQuery !== "boolean") return `${name}/forwardQuery: must be boolean`;
+  }
+  return null;
+}
+
+/** As the core's `hostedSitesRowProblem`: what the schema cannot say. */
+function hostedSitesValue(v: unknown): string | null {
+  if (!isObj(v)) return null;
+  for (const [name, site] of Object.entries(v)) {
+    if (["reg", "access", "mfa", "lsc"].includes(name)) return `hostedSites.${name}: "${name}" is answered by the distribution itself; pick another name`;
+    const proxy = isObj(site) && typeof site.proxy === "string" ? site.proxy : "";
+    let host = "";
+    try {
+      host = new URL(proxy).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    } catch {
+      return `hostedSites.${name}.proxy is not a URL`;
+    }
+    if (/^[0-9.]+$/.test(host) || host.includes(":")) return `hostedSites.${name}.proxy: ${host} is an IP address: name a public host`;
+    if (!host.includes(".")) return `hostedSites.${name}.proxy: ${host} is a name of one label (a host of a private network): name a public host`;
+    const suffix = NOT_PUBLIC.find((x) => host === x || host.endsWith(`.${x}`));
+    if (suffix != null) return `hostedSites.${name}.proxy: ${host} is under .${suffix}, not a public domain: name a public host`;
+    const ancestors = isObj(site) && Array.isArray(site.frameAncestors) ? site.frameAncestors : [];
+    if (ancestors.includes("'none'") && ancestors.length > 1) return `hostedSites.${name}.frameAncestors: "'none'" must be the only entry (browsers ignore it next to others, which would allow them)`;
+  }
+  return null;
+}
+
+/** As the core's cross-check of a `hostedSites` row: a row naming a site of this core's files (static or proxy). */
+function filesSites(local: unknown, value: unknown): string[] {
+  const files = isObj(local) ? local : {};
+  return (isObj(value) ? Object.keys(value) : [])
+    .filter((name) => files[name] !== undefined)
+    .map((name) => `hostedSites.${name}: a site of this core's files (static or proxy): a row only adds sites, change this one in the files of the cores that hold it, or give the row's site another name`);
+}
+
+/** As the core's closed schema of an `adapterRoutes` row. */
+function adapterRoutesSchema(v: unknown): string | null {
+  if (!isObj(v)) return "must be object";
+  const names = Object.keys(v);
+  if (names.length < 1 || names.length > 50) return "must NOT have fewer than 1 or more than 50 properties";
+  for (const [name, route] of Object.entries(v)) {
+    if (!SITE_NAME_RE.test(name)) return `must NOT have additional properties (${name})`;
+    if (!isObj(route)) return `${name}: must be object`;
+    const extra = Object.keys(route).find((k) => k !== "paths");
+    if (extra != null) return `${name}: must NOT have additional properties (${extra})`;
+    if (!Array.isArray(route.paths)) return `${name}: must have required property 'paths'`;
+    if (route.paths.length > 10 || new Set(route.paths).size !== route.paths.length) return `${name}/paths: must NOT have more than 10 items, each once`;
+    if (!route.paths.every((p) => typeof p === "string" && p.length >= 2 && p.length <= 300 && /^\/[^\s?#%]*\/$/.test(p))) return `${name}/paths: must match the path pattern`;
+  }
+  return null;
+}
+
+/** As the core's `adapterRoutesRowProblem`: the name `adapter`, a path outside the route's own prefixes. */
+function adapterRoutesValue(v: unknown): string | null {
+  if (!isObj(v)) return null;
+  for (const [name, route] of Object.entries(v)) {
+    if (name === "adapter") return `adapterRoutes.${name}: "adapter" cannot be a route name`;
+    for (const p of isObj(route) && Array.isArray(route.paths) ? (route.paths as string[]) : []) {
+      if (p.startsWith(`/adapter/${name}/`)) continue;
+      const m = /^\/\.well-known\/([a-z0-9-]+)\/adapter\/([a-z0-9-]+)\//.exec(p);
+      if (m != null && m[2] === name) {
+        if (["oauth-authorization-server", "openid-configuration", "acme-challenge"].includes(m[1])) return `adapterRoutes.${name}.paths: ${JSON.stringify(p)} /.well-known/${m[1]}/ is served by the core`;
+        continue;
+      }
+      return `adapterRoutes.${name}.paths: ${JSON.stringify(p)} must start with /adapter/${name}/ or /.well-known/<label>/adapter/${name}/`;
+    }
+  }
+  return null;
+}
+
+/** As the core's `adapterRoutesLocalCheck`: a row none of whose routes has an upstream in this core's files is not applied. */
+function adapterRoutesLocal(local: unknown, value: unknown): string | null {
+  if (!isObj(value)) return null;
+  const files = isObj(local) ? local : {};
+  const names = Object.keys(value);
+  const served = names.filter((n) => isObj(files[n]) && typeof files[n].upstream === "string" && files[n].upstream !== "");
+  if (names.length === 0 || served.length > 0) return null;
+  return `no route the row names (${names.join(", ")}) has an upstream in this core's files (adapterRoutes.<name>.upstream): none is served here`;
+}
+
+/** The two keys: owner only, a recent second factor, read when the workers start, merged by name with the files. */
+function siteKeys(): Record<string, MockKeyDef> {
+  const SITES = { appliesAt: "restart", stepUp: true, ownerOnly: true, capability: "config", merges: true } as const;
+  return {
+    hostedSites: {
+      ...SITES,
+      local: MOCK_SITES,
+      check: hostedSitesSchema,
+      valueCheck: hostedSitesValue,
+      localCheck: (local, value) => filesSites(local, value).join("; ") || null,
+      crossCheck: (value, _effective, local) => filesSites(local, value),
+    },
+    adapterRoutes: { ...SITES, local: MOCK_ROUTES, check: adapterRoutesSchema, valueCheck: adapterRoutesValue, localCheck: adapterRoutesLocal },
+  };
+}
+
+/**
+ * As the core's guard of a `hostedSites` row (write and dry run): a site name a core id or another name of the
+ * platform holds (`siteNamesHeld`) answers 409 `hosted-site-name-in-use` `{ key, names: [{ name, heldBy }] }`.
+ */
+function siteNamesCheck(call: MockCall, s: ConfigMockState, key: string, value: unknown): void {
+  if (key !== "hostedSites" || !isObj(value)) return;
+  const holders: Record<string, string> = { account: "an account", core: "a core id", "dns-name": "a name the platform answers (a static DNS entry, an OAuth issuer label or a DNS record)" };
+  const held = Object.keys(value).flatMap((name) => {
+    const lower = name.toLowerCase();
+    const heldBy = call.cores.some((c) => c.id.toLowerCase() === lower) ? "core" : s.siteNamesHeld[lower];
+    return heldBy != null ? [{ name, heldBy }] : [];
+  });
+  if (held.length === 0) return;
+  throw new ApiError(
+    409,
+    "hosted-site-name-in-use",
+    "A hosted site would take a name the platform already uses: " + held.map((h) => `"${h.name}" (${holders[h.heldBy]})`).join(", ") + ": pick another site name, or rename the account first.",
+    { key, names: held },
   );
 }
 
@@ -1165,7 +1357,16 @@ function effectiveOn(s: ConfigMockState, key: string, coreId: string, rows: Reco
   const def = s.keys[key];
   if (def == null) return undefined;
   const row = rows[key];
-  return row != null && notAppliedOn(s, key, def, coreId, rows) == null && def.pinnedLocal !== true ? row.value : localOf(s, key, def, coreId);
+  return row != null && notAppliedOn(s, key, def, coreId, rows) == null && def.pinnedLocal !== true ? applied(def, localOf(s, key, def, coreId), row.value) : localOf(s, key, def, coreId);
+}
+
+/** What a core reads of a row it applies: the row, or for a key merged by name, each name of the row over its files' entry. */
+function applied(def: MockKeyDef, local: unknown, value: unknown): unknown {
+  if (def.merges !== true || !isObj(value)) return value;
+  const files = isObj(local) ? local : {};
+  const out: Record<string, unknown> = { ...files };
+  for (const [name, v] of Object.entries(value)) out[name] = isObj(files[name]) && isObj(v) ? { ...files[name], ...v } : v;
+  return out;
 }
 
 const coreIdOf = (call: MockCall) => call.core?.id ?? "core-a";
@@ -1210,7 +1411,7 @@ function entryView(s: ConfigMockState, coreId: string, key: string, def: MockKey
   const fromStore = row != null && notApplied == null && !pinned;
   const out: Record<string, unknown> = {
     key,
-    effective: fromStore ? row.value : local,
+    effective: fromStore ? applied(def, local, row.value) : local,
     // As the core: a row this core does not apply (pinned, or not applied here) reads as the files.
     source: fromStore ? "platform-db" : "local",
     appliesAt: def.appliesAt,
@@ -1367,14 +1568,20 @@ function coreKeysSeed(): Record<string, MockKeyDef> {
     "eventFiles.previewsRenderConcurrency": { ...HOST, local: 2, check: intIn(1, 16) },
     "oauth.audienceBoundSessions": { ...LIVE, ...STEP, ownerOnly: true, local: false, check: strictTrue },
     // Read at boot from the boot cache (the logger is set up before any row). `error` stays a line of the files: refused in a row.
-    "logs.console.level": { ...RESTART, ...STEP, early: true, local: "info", check: rowLogLevel },
-    "logs.file.level": { ...RESTART, ...STEP, early: true, local: "info", check: rowLogLevel },
+    "logs.console.level": { ...RESTART, ...STEP, early: true, local: "info", check: logLevel, valueCheck: rowLogLevel },
+    "logs.file.level": { ...RESTART, ...STEP, early: true, local: "info", check: logLevel, valueCheck: rowLogLevel },
   };
 }
 
-/** A log level in a row of a core: `warn`, `info` or `debug` (`error` would hide the warnings: a line of the files only). */
+/** As the core's schema of a log level: every level the files take (`rowLogLevel` says why a row refuses one). */
+function logLevel(v: unknown): string | null {
+  return v === "error" || v === "warn" || v === "info" || v === "debug" ? null : "must be equal to one of the allowed values";
+}
+
+/** As the core's check of a log level in a row of a core: `warn`, `info` or `debug` (`error` would hide the warnings: a line of the files only). */
 function rowLogLevel(v: unknown): string | null {
-  return v === "warn" || v === "info" || v === "debug" ? null : "must be equal to one of the allowed values";
+  if (v === "warn" || v === "info" || v === "debug") return null;
+  return `a row may not hide warnings (it holds one of warn, info, debug); set ${JSON.stringify(v)} in the configuration files`;
 }
 
 /** As the core's check of the access deletion records' retention: a row keeps them at least as long as the core's own value (0: forever, the longest). */
@@ -1403,6 +1610,9 @@ const corePinned = (s: ConfigMockState, key: string, def: MockKeyDef, coreId: st
 /** Why a row of a core is not applied there, or null. */
 function coreNotApplied(s: ConfigMockState, call: MockCall, key: string, def: MockKeyDef, coreId: string, value: unknown): string | null {
   if (corePinned(s, key, def, coreId)) return "pinned to this core's files (platform.configStore.localOnly)";
+  // As the core: a stored row its key's own check refuses (an `error` log level) is not applied.
+  const refused = def.valueCheck?.(value) ?? null;
+  if (refused != null) return refused;
   return def.localCheck?.(coreLocalOf(s, call, key, def, coreId), value, (k) => s.localByCore[coreId]?.[k]) ?? earlyNotApplied(s, def, coreId);
 }
 
@@ -1449,8 +1659,8 @@ function withCoreOverride(s: ConfigMockState, coreId: string, key: string, view:
   const def = s.keys[key];
   if (def?.perCore !== true) return view;
   const own = s.coreRows[coreId]?.[key];
-  const applied = own != null && !corePinned(s, key, def, coreId) && def.check?.(own.value) == null;
-  return { ...view, perCore: true, ...(applied ? { coreOverride: { value: own.value }, effective: own.value } : {}) };
+  const ownApplied = own != null && !corePinned(s, key, def, coreId) && def.check?.(own.value) == null && def.valueCheck?.(own.value) == null;
+  return { ...view, perCore: true, ...(ownApplied ? { coreOverride: { value: own.value }, effective: own.value } : {}) };
 }
 
 /** As the core: the routes of a core's rows exist on a core of this release only, and answer for that core only. */
@@ -1583,8 +1793,7 @@ const CORE_ROUTES: MockRoute[] = [
       if (!("value" in body)) throw new ApiError(400, "invalid-parameters-format", 'The body must be `{ "value": ... }`.', { key });
       const validateOnly = body.validateOnly === true || call.query.get("validateOnly") === "true";
       coreAllowed(call, s, coreId, key, def, true);
-      const problem = def.check?.(body.value) ?? null;
-      if (problem != null) throw new ApiError(400, "invalid-parameters-format", `The value of "${key}" does not match its schema.`, { key, errors: [{ message: problem }] });
+      checkValue(key, def, body.value);
       coreHostingCheck(s, coreId, key, body.value);
       if (def.lengthenOnlyLocal === true) {
         const local = coreLocalOf(s, call, key, def, coreId);
@@ -1673,7 +1882,7 @@ const CORE_ROUTES: MockRoute[] = [
         const local = coreLocalOf(s, call, key, def, coreId);
         if (local == null || local === "") skipped.push({ key, reason: "no local value" });
         else if (def.localIsDefault === true && !Object.prototype.hasOwnProperty.call(s.localByCore[coreId] ?? {}, key)) skipped.push({ key, reason: "default value: nothing to take over" });
-        else if (def.check?.(local) != null) skipped.push({ key, reason: "the local value does not match the schema" });
+        else if (refusedValue(def, local) != null) skipped.push({ key, reason: "the local value does not match the schema" });
         else if (rows[key] != null) skipped.push({ key, reason: "already in the store" });
         else {
           rows[key] = { value: local, updatedAt: Date.now(), updatedBy: updatedByOf(call) };
@@ -1834,15 +2043,12 @@ export default defineMock({
         const query = call.query.get("validateOnly");
         const validateOnly = body.validateOnly === true || query === "true";
         checkAllowed(call, key, def, true);
-        const problem = def.check?.(body.value) ?? null;
-        if (problem != null) {
-          throw new ApiError(400, "invalid-parameters-format", `The value of "${key}" does not match its schema.`, { key, errors: [{ message: problem }] });
-        }
+        checkValue(key, def, body.value);
         // `@mail`: whether the called core's mail is configured (not a key); a key the store
         // cannot hold is read from the called core's files (`localByCore`).
         const read = (k: string) =>
           k === "@mail" ? s.mailConfigured : s.keys[k] == null ? s.localByCore[coreIdOf(call)]?.[k] : effectiveOn(s, k, coreIdOf(call));
-        const problems = def.crossCheck?.(body.value, read) ?? [];
+        const problems = def.crossCheck?.(body.value, read, localOf(s, key, def, coreIdOf(call))) ?? [];
         if (problems.length > 0) {
           throw new ApiError(400, "platform-config-cross-check", `The value of "${key}" would make this core's configuration invalid: ${problems.join("; ")}`, { key, problems });
         }
@@ -1852,6 +2058,7 @@ export default defineMock({
         const turnsOn = secondFactorGuard(s, key, def, coreId, body.value);
         lengthenOnlyCheck(s, key, def, body.value);
         const dropped = key === "hostings" ? hostingsGuard(call, s, body.value) : [];
+        siteNamesCheck(call, s, key, body.value);
         const warnings = [...(key === TRUSTED_APPS_KEY ? trustedAppsWarnings(s, coreId, body.value) : []), ...(turnsOn != null ? [turnsOn] : []), ...dropped];
         const withWarnings = warnings.length > 0 ? { warnings } : {};
         if (validateOnly) {
@@ -1942,7 +2149,7 @@ export default defineMock({
         for (const key of keys as string[]) {
           const def = s.keys[key];
           const local = localOf(s, key, def, coreId);
-          if (s.rows[key] != null || local == null || local === "" || def.check?.(local) != null) continue;
+          if (s.rows[key] != null || local == null || local === "" || refusedValue(def, local) != null) continue;
           if (def.localIsDefault === true && !Object.prototype.hasOwnProperty.call(s.localByCore[coreId] ?? {}, key)) continue;
           trustedAppsGuard(s, key, coreId, local);
           if (def.adminMfa === true && !s.secondFactor) secondFactorGuard(s, key, def, "", local);
@@ -1959,7 +2166,7 @@ export default defineMock({
           if (local == null || local === "") skipped.push({ key, reason: "no local value" });
           else if (def.localIsDefault === true && !Object.prototype.hasOwnProperty.call(s.localByCore[coreId] ?? {}, key)) {
             skipped.push({ key, reason: "default value: nothing to take over" });
-          } else if (def.check?.(local) != null) skipped.push({ key, reason: "the local value does not match the schema" });
+          } else if (refusedValue(def, local) != null) skipped.push({ key, reason: "the local value does not match the schema" });
           else if (s.rows[key] != null) skipped.push({ key, reason: "already in the store" });
           else {
             s.rows[key] = { value: local, updatedAt: Date.now(), updatedBy };

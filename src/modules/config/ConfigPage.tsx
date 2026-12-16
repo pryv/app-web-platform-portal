@@ -51,6 +51,7 @@ import { type HostingCore } from "./HostingsField";
 import { ValueField } from "./ValueField";
 import PerCoreTab from "./PerCore";
 import { EarlyBadge } from "./BootCache";
+import { MERGED_ROW_KEYS, mergedParts } from "./sites";
 
 /** The text of `config:appliesAt.*` for a key. */
 const appliesKey = (e: Pick<ConfigEntry, "appliesAt">) =>
@@ -195,6 +196,13 @@ export default function ConfigPage() {
     }
     if (f.kind === "lengthen-only") return t("error.lengthen-only", { current: keyValueText(f.key, f.current, tr) });
     if (f.kind === "in-use") return t("error.in-use", { message: f.message });
+    if (f.kind === "names-in-use") {
+      if (f.names.length === 0) return t("error.other", { message: f.message });
+      // A holder this release does not know (or none) is said generically.
+      const holderOf = (by: string) => (["account", "core", "dns-name"].includes(by) ? t(`namesInUse.${by}`) : t("namesInUse.other"));
+      const held = f.names.map((n) => t("namesInUse.name", { name: n.name, holder: holderOf(n.heldBy) }));
+      return t("error.names-in-use", { names: held.join(", ") });
+    }
     if (f.kind === "wrong-core" || f.kind === "hosting-unknown" || f.kind === "boot-required") return t("error.other", { message: f.message });
     return t(`error.${f.kind}`);
   }
@@ -248,8 +256,9 @@ export default function ConfigPage() {
     setBusy(true);
     setLockout(null);
     setInUse(null);
-    // A portal key may lock this portal out of another core; a sign-in policy value may not apply on another core.
-    const everyCore = PORTAL_ORIGIN_KEYS.includes(entry.key) || floorOf(entry) != null || entry.key === TRUSTED_APPS_KEY;
+    // A portal key may lock this portal out of another core; a sign-in policy value may not apply on another core;
+    // a row merged with each core's files is judged against each core's files (a site of its files, a route's upstream).
+    const everyCore = PORTAL_ORIGIN_KEYS.includes(entry.key) || floorOf(entry) != null || entry.key === TRUSTED_APPS_KEY || MERGED_ROW_KEYS.includes(entry.key);
     let answers: Array<CoreAnswer<DryRun>>;
     try {
       answers = await validateOnCores([here, ...(everyCore ? others : [])], entry.key, value, list.rev);
@@ -531,12 +540,15 @@ export default function ConfigPage() {
       key: "value",
       header: t("col.value"),
       className: "w-full",
-      render: (e) => (
-        <>
-          <span className="break-all">{show(e, e.effective)}</span>
-          {e.localOverride != null && <span className="block text-sm text-muted">{t("state.localOverride", { value: show(e, e.localOverride.value) })}</span>}
-        </>
-      ),
+      render: (e) =>
+        MERGED_ROW_KEYS.includes(e.key) ? (
+          <MergedValue entry={e} show={(v) => show(e, v)} />
+        ) : (
+          <>
+            <span className="break-all">{show(e, e.effective)}</span>
+            {e.localOverride != null && <span className="block text-sm text-muted">{t("state.localOverride", { value: show(e, e.localOverride.value) })}</span>}
+          </>
+        ),
     },
     {
       key: "source",
@@ -576,8 +588,11 @@ export default function ConfigPage() {
               variant="secondary"
               disabled={busy || stale}
               aria-label={t("action.editKey", { key: e.key })}
-              // A sensitive key's value is never put in the form: a new one is typed.
-              onClick={() => setEditing({ key: e.key, draft: e.sensitive === true ? "" : toDraft(editorFor(e.key, e.effective), e.effective), error: null })}
+              // A sensitive key's value is never put in the form: a new one is typed. A row merged with
+              // the files' entries is edited alone (what a core reads holds its files' entries too).
+              onClick={() =>
+                setEditing({ key: e.key, draft: e.sensitive === true ? "" : toDraft(editorFor(e.key, e.effective), MERGED_ROW_KEYS.includes(e.key) ? e.value : e.effective), error: null })
+              }
             >
               {t("action.edit")}
             </Button>
@@ -596,9 +611,13 @@ export default function ConfigPage() {
   /** The cores this portal lists, with the hosting their files name (the hostings editor shows them beside each hosting). */
   const hostingCores: HostingCore[] = (cores ?? []).map((c) => ({ id: c.id, hosting: c.hosting }));
 
-  /** The keys of a section "Take over from the files" may copy: no store value, a local value, writable by this administrator. */
+  /**
+   * The keys of a section "Take over from the files" may copy: no store value, a local value, writable by this
+   * administrator. Not a row merged with the files' entries: it only adds to them (a copy of this core's own
+   * sites or routes would name entries of its files, which the core does not apply).
+   */
   const takeOverKeys = (rows: ConfigEntry[]) =>
-    rows.filter((e) => e.value === undefined && e.source === "local" && blocked(e) == null && e.effective != null && e.effective !== "");
+    rows.filter((e) => e.value === undefined && e.source === "local" && blocked(e) == null && e.effective != null && e.effective !== "" && !MERGED_ROW_KEYS.includes(e.key));
 
   function tookOver(result: SeedResult) {
     setTakeOver(null);
@@ -766,6 +785,7 @@ export default function ConfigPage() {
             error={editing.error}
             portalOrigin={portalOrigin}
             cores={hostingCores}
+            files={MERGED_ROW_KEYS.includes(editedEntry.key) ? mergedParts(editedEntry).files : undefined}
             onChange={(draft) => setEditing({ ...editing, draft, error: null })}
           />
           {editedEntry.key === TRUSTED_APPS_KEY && (
@@ -978,6 +998,23 @@ function KeyState(props: {
   );
 }
 
+/**
+ * What a core reads of a row merged with its files' entries, by name: the
+ * row's, its files' own, and the row's routes it does not serve.
+ */
+function MergedValue(props: { entry: ConfigEntry; show: (v: unknown) => string }) {
+  const { t } = useTranslation("config");
+  const e = props.entry;
+  const parts = mergedParts(e);
+  return (
+    <span className="block text-sm" data-testid="merged-value">
+      <span className="block break-all">{e.value === undefined ? t("merged.noRow") : t("merged.row", { value: props.show(e.value) })}</span>
+      <span className="block text-muted">{parts.files.length === 0 ? t(`merged.noFiles.${e.key}`) : t(`merged.files.${e.key}`, { names: parts.files.join(", ") })}</span>
+      {parts.notServed.length > 0 && <span className="block text-danger">{t("merged.notServed", { names: parts.notServed.join(", ") })}</span>}
+    </span>
+  );
+}
+
 /** Before / after of a write, and when it applies. */
 function WriteSummary(props: { entry: ConfigEntry; after: unknown; checked?: Checked }) {
   const notes = props.checked?.notes ?? [];
@@ -988,14 +1025,18 @@ function WriteSummary(props: { entry: ConfigEntry; after: unknown; checked?: Che
   const hidden = t("state.hidden");
   const tr: Translate = (k, o) => t(k, o ?? {});
   const show = (v: unknown) => shownValue(e, v, (x) => keyValueText(e.key, x, tr), hidden);
+  // A row merged with each core's files: before and after are the row's (the cores keep their files' entries).
+  const merged = MERGED_ROW_KEYS.includes(e.key);
+  const rowOf = (v: unknown) => (v === undefined ? t("merged.noRow") : show(v));
   return (
     <dl className="text-sm">
       <dt className="font-medium">{t("confirm.before")}</dt>
-      <dd className="mb-1 break-all">{show(e.effective)}</dd>
+      <dd className="mb-1 break-all">{merged ? rowOf(e.value) : show(e.effective)}</dd>
       <dt className="font-medium">{t("confirm.after")}</dt>
       <dd className="mb-1 break-all">
-        {props.after === undefined ? (e.localOverride != null ? show(e.localOverride.value) : t("confirm.filesValue")) : show(props.after)}
+        {merged ? rowOf(props.after) : props.after === undefined ? (e.localOverride != null ? show(e.localOverride.value) : t("confirm.filesValue")) : show(props.after)}
       </dd>
+      {merged && <dd className="mb-1">{t(`merged.adds.${e.key}`)}</dd>}
       <dd className="mb-1">{t("confirm.everyCore")}</dd>
       <dd className="mb-1">{t(appliesKey(e))}</dd>
       {e.stepUp === true && <dd>{t("state.stepUp")}</dd>}
