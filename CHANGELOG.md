@@ -16,8 +16,12 @@ earlier release nothing changes.
   `always`) and the query forwarding; a route is a name and the paths it claims. The form checks what the value alone
   says (names, counts, https address, allowed headers, frame ancestors, path prefixes); the core checks again. The
   list shows the row and this core's own sites or routes apart, the form names the latter, and a route this core has
-  no upstream for is said not served there. The confirmation shows the row before and after. "Take over from the
-  files" is not offered for them (a row only adds to the files).
+  no upstream for is said not served there (a route the row names whose upstream the files give is listed on both
+  lines). A site is said with every field it sets (HSTS, query forwarding, frame ancestors, headers), so the
+  confirmation, the history and a revert show a change of any of them. Each value is checked on every core before the
+  confirmation, which says where the row would not apply (a site of that core's files, no upstream for any route).
+  Fields the form does not edit (a later core's) are kept as they are. "Take over from the files" is not offered for
+  them (a row only adds to the files).
 - The core's 409 `hosted-site-name-in-use` names each site name and what holds it (an account, a core id, a name the
   platform answers), in the form; its 400 `platform-config-cross-check` (a row naming a site of this core's files) is
   shown in its words.

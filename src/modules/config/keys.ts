@@ -1094,7 +1094,13 @@ export function keyValueText(key: string, value: unknown, t: Translate): string 
   }
   if (e.kind === "hostings") return value == null ? t("value.noHostings") : (hostingsText(value) ?? plain);
   if (e.kind === "hostedSites" || e.kind === "adapterRoutes") {
-    const text = e.kind === "hostedSites" ? sitesText(value, t("value.staticFolder")) : routesText(value);
+    const words = {
+      staticFolder: t("value.staticFolder"),
+      hsts: (mode: string) => t("value.siteHsts", { mode }),
+      noQuery: t("value.siteNoQuery"),
+      framedBy: (list: string) => t("value.siteFramedBy", { list }),
+    };
+    const text = e.kind === "hostedSites" ? sitesText(value, words) : routesText(value);
     return text == null ? plain : text === "" ? t("value.none") : text;
   }
   if (e.kind === "number" && e.zeroIsForever === true && value === 0) return t("value.forever");

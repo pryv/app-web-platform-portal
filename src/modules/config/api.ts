@@ -337,20 +337,6 @@ export type WriteFailure =
 
 export type HeldName = { name: string; heldBy: string };
 export type InUseCore = { id: string; hosting: string };
-
-/**
- * One error of a value the core refused (400): its message, after the place
- * in the value it names (`#/docs/headers`: `docs/headers: ...`) and the
- * property an object may not hold. A refusal of the key's own check
- * (`VALUE_REFUSED`) is its reason alone.
- */
-function valueErrorText(e: unknown): string {
-  const o = (e ?? {}) as { message?: unknown; path?: unknown; code?: unknown; params?: unknown };
-  if (typeof o.message !== "string") return JSON.stringify(e);
-  const where = typeof o.path === "string" ? o.path.replace(/^#\/?/, "").replace(/\/$/, "") : "";
-  const extra = o.code === "OBJECT_ADDITIONAL_PROPERTIES" && Array.isArray(o.params) && typeof o.params[0] === "string" ? ` (${o.params[0]})` : "";
-  return `${where !== "" ? `${where}: ` : ""}${o.message}${extra}`;
-}
 export type InUseGrant = { userId: string; role: string; scope: string };
 
 /** The `data` of a 409 `platform-config-in-use`, items of another shape left out. */
@@ -370,6 +356,20 @@ function inUseFailure(raw: unknown, message: string): Extract<WriteFailure, { ki
     grantsTotal: typeof data.grantsTotal === "number" ? Math.max(data.grantsTotal, grants.length) : grants.length,
     message,
   };
+}
+
+/**
+ * One error of a value the core refused (400): its message, after the place
+ * in the value it names (`#/docs/headers`: `docs/headers: ...`) and the
+ * property an object may not hold. A refusal of the key's own check
+ * (`VALUE_REFUSED`) is its reason alone.
+ */
+function valueErrorText(e: unknown): string {
+  const o = (e ?? {}) as { message?: unknown; path?: unknown; code?: unknown; params?: unknown };
+  if (typeof o.message !== "string") return JSON.stringify(e);
+  const where = typeof o.path === "string" ? o.path.replace(/^#\/?/, "").replace(/\/$/, "") : "";
+  const extra = o.code === "OBJECT_ADDITIONAL_PROPERTIES" && Array.isArray(o.params) && typeof o.params[0] === "string" ? ` (${o.params[0]})` : "";
+  return `${where !== "" ? `${where}: ` : ""}${o.message}${extra}`;
 }
 
 export function writeFailure(err: unknown): WriteFailure {

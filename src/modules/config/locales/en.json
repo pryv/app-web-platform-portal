@@ -352,7 +352,10 @@
     "peer": "{{host}} ({{api}})",
     "terms": "version {{version}}: {{url}}",
     "noHostings": "(no hierarchy)",
-    "staticFolder": "static folder"
+    "staticFolder": "static folder",
+    "siteHsts": "HSTS {{mode}}",
+    "siteNoQuery": "query not forwarded",
+    "siteFramedBy": "framed by {{list}}"
   },
   "merged": {
     "noRow": "No platform row",
@@ -377,16 +380,16 @@
     "name": "Name",
     "nameOf": "Name of site {{n}}",
     "proxy": "Proxied to (https)",
-    "proxyOf": "Address {{site}} is proxied to",
+    "proxyOf": "Proxied to (https): {{site}}",
     "hsts": "Strict-Transport-Security",
-    "hstsOf": "Strict-Transport-Security of {{site}}",
+    "hstsOf": "Strict-Transport-Security: {{site}}",
     "hstsDefault": "(the core's default: auto)",
     "forwardQuery": "Forward the query string (unchecked: the upstream gets the path alone)",
-    "forwardQueryOf": "Forward the query string of {{site}}",
+    "forwardQueryOf": "Forward the query string: {{site}}",
     "headers": "Response headers, one name: value per line ({{names}})",
-    "headersOf": "Response headers of {{site}}",
+    "headersOf": "Response headers: {{site}}",
     "frameAncestors": "Who may frame it, one per line ('self', 'none', or an https:// origin)",
-    "frameAncestorsOf": "Frame ancestors of {{site}}",
+    "frameAncestorsOf": "Who may frame it: {{site}}",
     "remove": "Remove {{site}}",
     "removeShort": "Remove",
     "add": "Add a site",
@@ -396,8 +399,8 @@
     "name": "Route",
     "paths": "Paths it also claims, one per line",
     "routeN": "route {{n}}",
-    "nameOf": "Name of route {{n}}",
-    "pathsOf": "Paths of {{route}}",
+    "nameOf": "Route {{n}}",
+    "pathsOf": "Paths it also claims: {{route}}",
     "remove": "Remove route {{route}}",
     "removeShort": "Remove",
     "add": "Add a route",
@@ -407,7 +410,8 @@
     "name": "\"{{name}}\" ({{holder}})",
     "account": "an account",
     "core": "a core id",
-    "dns-name": "a name the platform answers: a static DNS entry, an OAuth issuer label or a DNS record"
+    "dns-name": "a name the platform answers: a static DNS entry, an OAuth issuer label or a DNS record",
+    "other": "a name of the platform"
   },
   "valueNull": {
     "cmc.allowedPeerHosts": "(no restriction: any platform)",
@@ -580,9 +584,9 @@
     "numberList": "One whole number per line, from {{min}} to {{max}}, at most {{maxItems}}.",
     "numberList-decreasing": "One whole number per line, from {{min}} to {{max}}, at most {{maxItems}}, each smaller than the one before (60, 30, 7, 1).",
     "json": "A JSON value.",
-    "hostedSites": "Names of 1 to 63 lower-case letters, digits and -, not starting or ending with -; reg, access, mfa and lsc are the distribution's. One site at least, 20 at most. Each proxies to an https:// address of a public host (no IP address, no private domain): the core refuses another one. No site is the removal of the store value (Back to the files).",
-    "adapterRoutes": "Names of 1 to 63 lower-case letters, digits and -, not adapter. A route is served at /adapter/<name>/; other paths it claims start with /adapter/<name>/ or /.well-known/<label>/adapter/<name>/ and end with /, 10 at most. One route at least, 50 at most. No route is the removal of the store value (Back to the files).",
-    "hostings":"Keys of 1 to 64 letters, digits, ., _ and -, starting with a letter or a digit; a zone key once in the whole hierarchy, a hosting key too. One region at least, 32 regions, zones per region and hostings per zone at most. Names and descriptions are optional (200 characters at most); an address starts with https:// (or http://). Translations already in the value are kept."
+    "hostedSites": "Names of 1 to 63 lower-case letters, digits and -, not starting or ending with -; reg, access, mfa and lsc are the distribution's, and the core also refuses a name a core id, an account or a DNS name already holds and, without DNS, an API path segment (system, www, auth, users, oauth2, service, apps, adapter). One site at least, 20 at most. Each proxies to an https:// address of a public host (no IP address, no private domain): the core refuses another one. No site is the removal of the store value (Back to the files).",
+    "adapterRoutes": "Names of 1 to 63 lower-case letters, digits and -, not adapter. A route is served at /adapter/<name>/; other paths it claims start with /adapter/<name>/ or /.well-known/<label>/adapter/<name>/ (a label of lower-case letters, digits and -; not oauth-authorization-server, openid-configuration nor acme-challenge, which the core serves) and end with /, 10 at most. One route at least, 50 at most. No route is the removal of the store value (Back to the files).",
+    "hostings": "Keys of 1 to 64 letters, digits, ., _ and -, starting with a letter or a digit; a zone key once in the whole hierarchy, a hosting key too. One region at least, 32 regions, zones per region and hostings per zone at most. Names and descriptions are optional (200 characters at most); an address starts with https:// (or http://). Translations already in the value are kept."
   },
   "invalid": {
     "number": "Enter a number.",
@@ -632,7 +636,7 @@
     "routeDuplicate": "The route \"{{line}}\" is listed twice.",
     "routeAdapter": "\"adapter\" cannot be a route name.",
     "routePaths": "The route \"{{line}}\" claims a path twice, or more than 10.",
-    "routePath": "\"{{line}}\": a path starts with /adapter/<name>/ or /.well-known/<label>/adapter/<name>/, ends with /, and holds no %, ?, #, empty or dot segment."
+    "routePath": "\"{{line}}\": a path starts with /adapter/<name>/ or /.well-known/<label>/adapter/<name>/ (the label in lower-case letters, digits and -, not oauth-authorization-server, openid-configuration nor acme-challenge), ends with /, and holds no %, ?, #, empty or dot segment."
   },
   "warn": {
     "letsEncrypt.staging": "The staging CA issues certificates browsers do not trust: every core whose certificate is renewed while this is on serves an untrusted one. For tests only.",

@@ -1208,9 +1208,13 @@ function adapterRoutesValue(v: unknown): string | null {
   for (const [name, route] of Object.entries(v)) {
     if (name === "adapter") return `adapterRoutes.${name}: "adapter" cannot be a route name`;
     for (const p of isObj(route) && Array.isArray(route.paths) ? (route.paths as string[]) : []) {
-      if (!p.startsWith(`/adapter/${name}/`) && !new RegExp(`^/\\.well-known/[^/]+/adapter/${name}/`).test(p)) {
-        return `adapterRoutes.${name}.paths: ${JSON.stringify(p)} must start with /adapter/${name}/ or /.well-known/<label>/adapter/${name}/`;
+      if (p.startsWith(`/adapter/${name}/`)) continue;
+      const m = /^\/\.well-known\/([a-z0-9-]+)\/adapter\/([a-z0-9-]+)\//.exec(p);
+      if (m != null && m[2] === name) {
+        if (["oauth-authorization-server", "openid-configuration", "acme-challenge"].includes(m[1])) return `adapterRoutes.${name}.paths: ${JSON.stringify(p)} /.well-known/${m[1]}/ is served by the core`;
+        continue;
       }
+      return `adapterRoutes.${name}.paths: ${JSON.stringify(p)} must start with /adapter/${name}/ or /.well-known/<label>/adapter/${name}/`;
     }
   }
   return null;

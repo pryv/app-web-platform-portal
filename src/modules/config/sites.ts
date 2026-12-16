@@ -44,7 +44,9 @@ const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string =>
 /**
  * A site of the row; `headers`: one `name: value` line each; `hsts` "": not
  * set (the core's default, `auto`); `forwardQuery`: the core's default is to
- * forward the query string, so only `false` is written.
+ * forward the query string, so only `false` is written. `rest`: what the form
+ * does not edit (a field of a later core, an `hsts` it does not offer), kept
+ * as it is.
  */
 export interface SiteItem {
   name: string;
@@ -53,12 +55,20 @@ export interface SiteItem {
   frameAncestors: string[];
   hsts: "" | "auto" | "always";
   forwardQuery: boolean;
+  rest?: Record<string, unknown>;
 }
 
-/** A route of the row: its name and the paths it claims besides `/adapter/<name>/`. */
+/** A route of the row: its name and the paths it claims besides `/adapter/<name>/`; `rest` as for a site. */
 export interface RouteItem {
   name: string;
   paths: string[];
+  rest?: Record<string, unknown>;
+}
+
+/** The fields of an object the form does not edit. */
+function restOf(o: Obj, edited: readonly string[]): Obj | undefined {
+  const rest = Object.fromEntries(Object.entries(o).filter(([k]) => !edited.includes(k)));
+  return Object.keys(rest).length > 0 ? rest : undefined;
 }
 
 /** A refusal of the form: a message key of `config:invalid.*`, and what it names. */
@@ -72,13 +82,17 @@ export function sitesToModel(value: unknown): SiteItem[] {
   return Object.entries(value).map(([name, raw]) => {
     const site = isObject(raw) ? raw : {};
     const headers = isObject(site.headers) ? Object.entries(site.headers).map(([h, v]) => `${h}: ${typeof v === "string" ? v : JSON.stringify(v)}`) : [];
+    const hsts = site.hsts === "auto" || site.hsts === "always" ? site.hsts : "";
+    // An `hsts` the form does not offer (and any field it does not know) is carried through: the core judges it.
+    const rest = restOf(site, ["proxy", "headers", "frameAncestors", "forwardQuery", ...(hsts !== "" || site.hsts === undefined ? ["hsts"] : [])]);
     return {
       name,
       proxy: typeof site.proxy === "string" ? site.proxy : "",
       headers,
       frameAncestors: strings(site.frameAncestors),
-      hsts: site.hsts === "auto" || site.hsts === "always" ? site.hsts : "",
+      hsts,
       forwardQuery: site.forwardQuery !== false,
+      ...(rest != null ? { rest } : {}),
     };
   });
 }
@@ -95,7 +109,7 @@ const lines = (list: readonly string[]) => list.map((s) => s.trim()).filter((s) 
 export function sitesFromModel(model: readonly SiteItem[]): Obj {
   const out: Obj = {};
   for (const s of model) {
-    const site: Obj = { proxy: s.proxy.trim() };
+    const site: Obj = { ...s.rest, proxy: s.proxy.trim() };
     const headers = lines(s.headers).flatMap((l) => headerOf(l) ?? []);
     if (headers.length > 0) site.headers = Object.fromEntries(headers.map((h) => [h.name, h.value]));
     const ancestors = lines(s.frameAncestors);
@@ -153,19 +167,28 @@ export function sitesProblem(model: readonly SiteItem[]): ModelProblem | null {
 
 export function routesToModel(value: unknown): RouteItem[] {
   if (!isObject(value)) return [];
-  return Object.entries(value).map(([name, raw]) => ({ name, paths: strings(isObject(raw) ? raw.paths : undefined) }));
+  return Object.entries(value).map(([name, raw]) => {
+    const route = isObject(raw) ? raw : {};
+    const rest = restOf(route, ["paths"]);
+    return { name, paths: strings(route.paths), ...(rest != null ? { rest } : {}) };
+  });
 }
 
 export function routesFromModel(model: readonly RouteItem[]): Obj {
-  return Object.fromEntries(model.map((r) => [r.name.trim(), { paths: lines(r.paths) }]));
+  return Object.fromEntries(model.map((r) => [r.name.trim(), { ...r.rest, paths: lines(r.paths) }]));
 }
+
+/** The well-known paths the core serves itself: a route may not claim them. */
+const CORE_WELL_KNOWN_LABELS = ["oauth-authorization-server", "openid-configuration", "acme-challenge"];
+const WELL_KNOWN_RE = /^\/\.well-known\/([a-z0-9-]+)\/adapter\/([a-z0-9-]+)\//;
 
 /** As the core's check of a claimed path of route `name`: true when it is refused. */
 function routePathProblem(p: string, name: string): boolean {
   if (!ROUTE_PATH_RE.test(p) || hasControl(p) || p.length > 300 || p.includes("//")) return true;
   if (p.slice(1, -1).split("/").some((s) => s === "." || s === "..")) return true;
   if (p.startsWith(`/adapter/${name}/`)) return false;
-  return !new RegExp(`^/\\.well-known/[^/]+/adapter/${name}/`).test(p);
+  const m = WELL_KNOWN_RE.exec(p);
+  return m == null || m[2] !== name || CORE_WELL_KNOWN_LABELS.includes(m[1]);
 }
 
 /** Why the form's routes are refused, or null. */
@@ -186,15 +209,37 @@ export function routesProblem(model: readonly RouteItem[]): ModelProblem | null 
   return null;
 }
 
-/** The sites of a value in one line: `docs: https://docs.example.com/, admin: static folder`; null when it is not an object. */
-export function sitesText(value: unknown, staticWord: string): string | null {
+/** The words of a site's text (`config:value.site*`). */
+export interface SiteWords {
+  staticFolder: string;
+  hsts: (mode: string) => string;
+  noQuery: string;
+  framedBy: (list: string) => string;
+}
+
+/**
+ * The sites of a value in one line, each with every field it sets, so that a
+ * change of any of them shows (the confirmation, the history):
+ * `docs: https://docs.example.com/ (HSTS always, query not forwarded, framed
+ * by 'self', x-robots-tag: noindex); admin: static folder`. Null when it is
+ * not an object.
+ */
+export function sitesText(value: unknown, w: SiteWords): string | null {
   if (!isObject(value)) return null;
   return Object.entries(value)
     .map(([name, raw]) => {
       const site = isObject(raw) ? raw : {};
-      return `${name}: ${typeof site.proxy === "string" ? site.proxy : typeof site.static === "string" ? staticWord : "?"}`;
+      const target = typeof site.proxy === "string" ? site.proxy : typeof site.static === "string" ? w.staticFolder : "?";
+      const details: string[] = [];
+      if (site.hsts !== undefined) details.push(w.hsts(String(site.hsts)));
+      if (site.forwardQuery === false) details.push(w.noQuery);
+      if (Array.isArray(site.frameAncestors)) details.push(w.framedBy(site.frameAncestors.map(String).join(" ")));
+      if (isObject(site.headers)) for (const [h, v] of Object.entries(site.headers)) details.push(`${h}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
+      const known = ["proxy", "static", "hsts", "forwardQuery", "frameAncestors", "headers"];
+      for (const [k, v] of Object.entries(site)) if (!known.includes(k)) details.push(`${k}: ${JSON.stringify(v)}`);
+      return `${name}: ${target}${details.length > 0 ? ` (${details.join(", ")})` : ""}`;
     })
-    .join(", ");
+    .join("; ");
 }
 
 /** The routes of a value in one line: `calendar (/adapter/calendar/, ...)`; null when it is not an object. */
@@ -211,18 +256,20 @@ export function routesText(value: unknown): string | null {
 /**
  * What a core's list says of a merged key, by name: the row's entries, the
  * entries of the core's own files (what it reads that the row does not name;
- * all it reads when the row does not apply there), and for the routes, the
- * row's routes the core does not serve (no upstream in its files).
+ * all it reads when the row does not apply there; a route the row names that
+ * its files give the upstream of too), and for the routes, the row's routes
+ * the core does not serve (no upstream in its files).
  */
 export function mergedParts(entry: { key: string; value?: unknown; effective: unknown; source: string }): { row: string[]; files: string[]; notServed: string[] } {
   const row = namesOf(entry.value);
   const applied = entry.source === "platform-db";
-  const files = namesOf(entry.effective).filter((n) => !applied || !row.includes(n));
   const effective = isObject(entry.effective) ? entry.effective : {};
   const upstream = (n: string) => {
     const route = effective[n];
     return isObject(route) && typeof route.upstream === "string" && route.upstream !== "";
   };
+  // A site of the row is never one of the files' (such a row is not applied); a route of the row keeps the files' upstream.
+  const files = namesOf(entry.effective).filter((n) => !applied || !row.includes(n) || (entry.key === "adapterRoutes" && upstream(n)));
   const notServed = entry.key === "adapterRoutes" && applied ? row.filter((n) => !upstream(n)) : [];
   return { row, files, notServed };
 }

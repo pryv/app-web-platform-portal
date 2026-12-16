@@ -198,7 +198,9 @@ export default function ConfigPage() {
     if (f.kind === "in-use") return t("error.in-use", { message: f.message });
     if (f.kind === "names-in-use") {
       if (f.names.length === 0) return t("error.other", { message: f.message });
-      const held = f.names.map((n) => t("namesInUse.name", { name: n.name, holder: t(`namesInUse.${n.heldBy}`, { defaultValue: n.heldBy }) }));
+      // A holder this release does not know (or none) is said generically.
+      const holderOf = (by: string) => (["account", "core", "dns-name"].includes(by) ? t(`namesInUse.${by}`) : t("namesInUse.other"));
+      const held = f.names.map((n) => t("namesInUse.name", { name: n.name, holder: holderOf(n.heldBy) }));
       return t("error.names-in-use", { names: held.join(", ") });
     }
     if (f.kind === "wrong-core" || f.kind === "hosting-unknown" || f.kind === "boot-required") return t("error.other", { message: f.message });
@@ -254,8 +256,9 @@ export default function ConfigPage() {
     setBusy(true);
     setLockout(null);
     setInUse(null);
-    // A portal key may lock this portal out of another core; a sign-in policy value may not apply on another core.
-    const everyCore = PORTAL_ORIGIN_KEYS.includes(entry.key) || floorOf(entry) != null || entry.key === TRUSTED_APPS_KEY;
+    // A portal key may lock this portal out of another core; a sign-in policy value may not apply on another core;
+    // a row merged with each core's files is judged against each core's files (a site of its files, a route's upstream).
+    const everyCore = PORTAL_ORIGIN_KEYS.includes(entry.key) || floorOf(entry) != null || entry.key === TRUSTED_APPS_KEY || MERGED_ROW_KEYS.includes(entry.key);
     let answers: Array<CoreAnswer<DryRun>>;
     try {
       answers = await validateOnCores([here, ...(everyCore ? others : [])], entry.key, value, list.rev);
