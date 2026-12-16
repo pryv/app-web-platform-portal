@@ -3,10 +3,14 @@ import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button, Modal, Notice, Table, useConfirm, usePortal, type Column } from "../../contract";
 import {
+  fingerprintOf,
+  fingerprintText,
   floorOf,
   keyPath,
   parseList,
+  parseWriteAnswer,
   readOnCores,
+  secretView,
   shownValue,
   validateOnCores,
   valueAfterRemoval,
@@ -52,6 +56,8 @@ import { ValueField } from "./ValueField";
 import PerCoreTab from "./PerCore";
 import { EarlyBadge } from "./BootCache";
 import { MERGED_ROW_KEYS, mergedParts } from "./sites";
+import { Fingerprint, NewFingerprint, SecretDialog, SecretState, type SecretSubmit } from "./SecretField";
+import { secretFormOf, secretReasonKey } from "./secrets";
 
 /** The text of `config:appliesAt.*` for a key. */
 const appliesKey = (e: Pick<ConfigEntry, "appliesAt">) =>
@@ -83,6 +89,8 @@ export default function ConfigPage() {
   const [round, setRound] = useState(0);
   const [result, setResult] = useState<{ round: number; core: string | undefined; list?: ConfigList; error?: string } | null>(null);
   const [editing, setEditing] = useState<{ key: string; draft: string | string[]; error: string | null } | null>(null);
+  // The secret being set or replaced (its dialog holds what is typed, never this page).
+  const [secretEditing, setSecretEditing] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [message, setMessage] = useState<{ tone: "success" | "danger"; text: ReactNode } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -167,7 +175,7 @@ export default function ConfigPage() {
   const [lockout, setLockout] = useState<{ kind: "origin" | "trustedApps" | "secondFactor"; origin: string; appId?: string; cores: string[]; message: string } | null>(null);
   // A hostings hierarchy refused because it would leave out cores or administrator grants in use.
   const [inUse, setInUse] = useState<Extract<WriteFailure, { kind: "in-use" }> | null>(null);
-  const [takeOver, setTakeOver] = useState<{ section: string; keys: ConfigEntry[] } | null>(null);
+  const [takeOver, setTakeOver] = useState<{ section: string; keys: ConfigEntry[]; secrets: string[] } | null>(null);
   const tr: Translate = (k, o) => t(k, o ?? {});
   const show = (e: Pick<ConfigEntry, "key" | "sensitive">, v: unknown) => shownValue(e, v, (x) => keyValueText(e.key, x, tr), t("state.hidden"));
 
@@ -204,7 +212,71 @@ export default function ConfigPage() {
       return t("error.names-in-use", { names: held.join(", ") });
     }
     if (f.kind === "wrong-core" || f.kind === "hosting-unknown" || f.kind === "boot-required") return t("error.other", { message: f.message });
+    if (f.kind === "secret-bound") return t("error.secret-bound", { key: f.key, secrets: f.secrets.join(", ") });
+    if (f.kind === "secret-invalid") return f.paths.length > 0 ? t("error.secret-invalid-at", { paths: f.paths.join(", ") }) : t("error.secret-invalid");
+    if (f.kind === "key-root-unset" || f.kind === "secrets-key-missing" || f.kind === "secrets-off") return t(`error.${f.kind}`, { core: coreId ?? "" });
     return t(`error.${f.kind}`);
+  }
+
+  /**
+   * Set or replace a secret: one write with the typed value (no dry run, and
+   * the second factor asked for before it, so the value is sent once), with
+   * the revision read; the core answers its fingerprint, never the value. The
+   * dialog drops what was typed.
+   */
+  async function saveSecret(entry: ConfigEntry, value: unknown): Promise<SecretSubmit> {
+    if (list == null) return { error: t("stale") };
+    setMessage(null);
+    setLockout(null);
+    setInUse(null);
+    try {
+      if (entry.stepUp === true) await api.stepUp?.();
+      const answer = parseWriteAnswer(
+        await api.admin(keyPath(entry.key), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value, ifRev: list.rev }) }, { once: true }),
+      );
+      setSecretEditing(null);
+      setMessage({
+        tone: "success",
+        text: (
+          <span data-testid="secret-done">
+            {t("secret.done.set", { key: entry.key })}
+            <NewFingerprint fp={answer.fingerprint} /> {t(appliesKey(entry))}
+          </span>
+        ),
+      });
+      setRound((r) => r + 1);
+      return { done: true };
+    } catch (err) {
+      const f = writeFailure(err);
+      if (f.kind === "stale") {
+        setSecretEditing(null);
+        setStale(true);
+        return { done: true };
+      }
+      return { error: failureText(f) };
+    }
+  }
+
+  /** Remove a stored secret, confirmed first: each core uses its files' one again, or none. */
+  async function unsetSecret(entry: ConfigEntry) {
+    const v = secretView(entry);
+    if (v == null) return;
+    setLockout(null);
+    setInUse(null);
+    const ok = await confirm({
+      title: t("secret.confirm.unsetTitle", { key: entry.key }),
+      message: (
+        <div className="text-sm" data-testid="secret-removal">
+          <p className="mb-2">
+            {t("secret.confirm.unsetBody")} {v.fingerprint != null && <Fingerprint fp={v.fingerprint} />}
+          </p>
+          <p>{v.local != null ? t("secret.confirm.thenFiles", { core: coreId ?? "" }) : t("secret.confirm.thenNone", { core: coreId ?? "" })}</p>
+        </div>
+      ),
+      confirmLabel: t("secret.action.remove"),
+      tone: "danger",
+    });
+    if (ok) await write("DELETE", entry);
   }
 
   const lockoutOf = (f: Extract<WriteFailure, { kind: "would-lock-out" }>, cores: string[]) => ({
@@ -540,15 +612,18 @@ export default function ConfigPage() {
       key: "value",
       header: t("col.value"),
       className: "w-full",
-      render: (e) =>
-        MERGED_ROW_KEYS.includes(e.key) ? (
+      render: (e) => {
+        const secret = secretView(e);
+        if (secret != null) return <SecretState view={secret} family="platform" />;
+        return MERGED_ROW_KEYS.includes(e.key) ? (
           <MergedValue entry={e} show={(v) => show(e, v)} />
         ) : (
           <>
             <span className="break-all">{show(e, e.effective)}</span>
             {e.localOverride != null && <span className="block text-sm text-muted">{t("state.localOverride", { value: show(e, e.localOverride.value) })}</span>}
           </>
-        ),
+        );
+      },
     },
     {
       key: "source",
@@ -582,6 +657,23 @@ export default function ConfigPage() {
       render: (e) => {
         const why = blocked(e);
         if (why != null) return <span className="text-sm text-muted">{why}</span>;
+        const secret = secretView(e);
+        if (secret != null) {
+          // A secret this portal has no form for is set from a core's shell.
+          if (secretFormOf(e.key) == null) return <span className="text-sm text-muted">{t("secret.shellOnly")}</span>;
+          return (
+            <span className="flex flex-wrap gap-2">
+              <Button variant="secondary" disabled={busy || stale} aria-label={t(secret.set ? "secret.action.replaceKey" : "secret.action.setKey", { key: e.key })} onClick={() => setSecretEditing(e.key)}>
+                {t(secret.set ? "secret.action.replace" : "secret.action.set")}
+              </Button>
+              {secret.set && (
+                <Button variant="secondary" disabled={busy || stale} aria-label={t("secret.action.removeKey", { key: e.key })} onClick={() => void unsetSecret(e)}>
+                  {t("secret.action.remove")}
+                </Button>
+              )}
+            </span>
+          );
+        }
         return (
           <span className="flex flex-wrap gap-2">
             <Button
@@ -617,7 +709,13 @@ export default function ConfigPage() {
    * sites or routes would name entries of its files, which the core does not apply).
    */
   const takeOverKeys = (rows: ConfigEntry[]) =>
-    rows.filter((e) => e.value === undefined && e.source === "local" && blocked(e) == null && e.effective != null && e.effective !== "" && !MERGED_ROW_KEYS.includes(e.key));
+    rows.filter(
+      (e) =>
+        // A secret is never copied out of a core's files through the API (set it again, or seed it from that core's shell).
+        e.secret !== true && e.value === undefined && e.source === "local" && blocked(e) == null && e.effective != null && e.effective !== "" && !MERGED_ROW_KEYS.includes(e.key),
+    );
+  const secretEntry = secretEditing == null ? null : (entries.find((e) => e.key === secretEditing && e.secret === true) ?? null);
+  const secretForm = secretEntry == null ? null : secretFormOf(secretEntry.key);
 
   function tookOver(result: SeedResult) {
     setTakeOver(null);
@@ -758,7 +856,7 @@ export default function ConfigPage() {
                   className="mb-2"
                   disabled={busy || stale}
                   aria-label={t("takeOver.openSection", { section: t(`section.${s}`) })}
-                  onClick={() => setTakeOver({ section: s, keys: copyable })}
+                  onClick={() => setTakeOver({ section: s, keys: copyable, secrets: rows.filter((e) => e.set !== true && secretView(e)?.local != null).map((e) => e.key) })}
                 >
                   {t("takeOver.open")}
                 </Button>
@@ -810,6 +908,24 @@ export default function ConfigPage() {
         </form>
       )}
       </Modal>
+      {secretEntry != null && secretForm != null && (
+        <SecretDialog
+          title={t(secretEntry.set === true ? "secret.dialog.replaceTitle" : "secret.dialog.setTitle", { key: secretEntry.key })}
+          keyName={secretEntry.key}
+          form={secretForm}
+          replacing={secretEntry.set === true}
+          busy={stale}
+          notes={
+            <ul className="mb-2 text-sm text-muted">
+              <li>{t("secret.dialog.everyCore")}</li>
+              {secretEntry.perCore === true && <li>{t("secret.dialog.perCore")}</li>}
+              <li>{t("state.stepUp")}</li>
+            </ul>
+          }
+          onSubmit={(value) => saveSecret(secretEntry, value)}
+          onClose={() => setSecretEditing(null)}
+        />
+      )}
       <Modal wide open={historyOpen} title={t("history.title")} onClose={() => setHistoryOpen(false)}>
         <p className="mb-3 text-sm text-muted">{t("history.intro")}</p>
         {stale && (
@@ -832,6 +948,7 @@ export default function ConfigPage() {
         <TakeOver
           section={takeOver.section}
           keys={takeOver.keys}
+          secrets={takeOver.secrets}
           others={others}
           show={show}
           failureText={failureText}
@@ -925,18 +1042,25 @@ function KeyState(props: {
 }) {
   const { t } = useTranslation("config");
   const e = props.entry;
+  const secret = e.secret === true;
   const lines: ReactNode[] = [];
+  // What a core's own row is, as shown: its value, or for a secret its fingerprint (never a value).
+  const overrideText = (o: NonNullable<ConfigEntry["coreOverride"]>) => {
+    if ("value" in o) return props.show(o.value);
+    const fp = fingerprintOf(o);
+    return fp != null ? t("secret.fingerprintShort", { fingerprint: fingerprintText(fp) }) : t("secret.set").toLowerCase();
+  };
   // A key that also takes a row of one core: the cores whose own row hides the platform value.
   if (e.perCore === true) {
     const overridden = [
-      ...(e.coreOverride != null ? [{ coreId: props.here, value: e.coreOverride.value }] : []),
-      ...props.elsewhere.flatMap((o) => (o.entry.coreOverride != null ? [{ coreId: o.coreId, value: o.entry.coreOverride.value }] : [])),
+      ...(e.coreOverride != null ? [{ coreId: props.here, text: overrideText(e.coreOverride) }] : []),
+      ...props.elsewhere.flatMap((o) => (o.entry.coreOverride != null ? [{ coreId: o.coreId, text: overrideText(o.entry.coreOverride) }] : [])),
     ];
     lines.push(
       <span key="perCore" data-testid="per-core-override">
         {overridden.length === 0
           ? t("perCore.platformKey")
-          : t("perCore.overriddenOn", { cores: overridden.map((o) => t("perCore.overriddenCore", { core: o.coreId, value: props.show(o.value) })).join(", ") })}
+          : t("perCore.overriddenOn", { cores: overridden.map((o) => t("perCore.overriddenCore", { core: o.coreId, value: o.text })).join(", ") })}
         {props.perCoreTab && (
           <>
             {" "}
@@ -962,6 +1086,24 @@ function KeyState(props: {
   }
   for (const o of props.elsewhere) {
     const there = o.entry;
+    if (secret) {
+      // A secret: the cores that keep their own (pinned to their files), and those where the stored one does not apply.
+      if (there.pinnedLocal === true) {
+        lines.push(
+          <span key={`pin-${o.coreId}`} data-testid={`secret-pinned-${o.coreId}`}>
+            {t("secret.pinnedOn", { core: o.coreId })}
+          </span>,
+        );
+      } else if (there.set === true && typeof there.notAppliedReason === "string") {
+        const reason = secretReasonKey(there.notAppliedReason, "platform");
+        lines.push(
+          <span key={`na-${o.coreId}`} className="text-danger">
+            {t("secret.notAppliedOn", { core: o.coreId, reason: reason != null ? t(reason) : (there.notApplied ?? there.notAppliedReason) })}
+          </span>,
+        );
+      }
+      continue;
+    }
     if (there.clampedBy != null) {
       lines.push(
         <span key={`na-${o.coreId}`} data-testid={`clamped-${o.coreId}`}>
@@ -983,8 +1125,10 @@ function KeyState(props: {
     );
   }
   if (e.pinnedLocal === true) lines.push(<span key="pinned">{t("state.pinned")}</span>);
-  if (e.notApplied != null && e.clampedBy == null) lines.push(<span key="notApplied">{t("state.notApplied", { reason: e.notApplied })}</span>);
-  if (e.sensitive === true) lines.push(<span key="sensitive">{t("state.sensitive")}</span>);
+  // A secret's reason is said beside its state (the value column).
+  if (!secret && e.notApplied != null && e.clampedBy == null) lines.push(<span key="notApplied">{t("state.notApplied", { reason: e.notApplied })}</span>);
+  if (secret) lines.push(<span key="secret">{t("state.secret")}</span>);
+  else if (e.sensitive === true) lines.push(<span key="sensitive">{t("state.sensitive")}</span>);
   if (e.stepUp === true) lines.push(<span key="stepUp">{t("state.stepUp")}</span>);
   if (e.ownerOnly === true) lines.push(<span key="ownerOnly">{t("state.ownerOnly")}</span>);
   if (e.early === true) lines.push(<EarlyBadge key="early" />);

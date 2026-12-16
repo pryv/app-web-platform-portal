@@ -277,6 +277,10 @@ export const SIGN_IN_FLOOR_KEYS: readonly string[] = [
   "services.mfa.methods.totp.active",
   "services.mfa.allowLoginWhenMethodInactive",
   ...["perSession", "perAccountWindowSeconds", "backoff.freeFailures", "backoff.baseSeconds", "backoff.maxSeconds"].map((k) => `services.mfa.attempts.${k}`),
+  // The second factor by SMS: a longer code, a shorter lifetime, fewer sends are stricter.
+  "services.mfa.methods.sms.codeLength",
+  "services.mfa.methods.sms.codeTtlSeconds",
+  ...["minIntervalSeconds", "perUserPerHour", "perCorePerHour", "perDestinationPerDay"].map((k) => `services.mfa.methods.sms.sendLimits.${k}`),
 ];
 
 /**
@@ -505,6 +509,17 @@ const SIGN_IN_POLICY: Record<string, Editor> = {
   "services.mfa.attempts.backoff.freeFailures": limitInt(0, 3),
   "services.mfa.attempts.backoff.baseSeconds": limitSecs(2, 300),
   "services.mfa.attempts.backoff.maxSeconds": limitSecs(300, DAY_S),
+  // The second factor by SMS (its provider's endpoints are a secret, set in their own form).
+  "services.mfa.defaultMethod": { kind: "enum", options: ["totp", "sms"] },
+  "services.mfa.methods.sms.active": BOOL,
+  "services.mfa.methods.sms.mode": { kind: "enum", options: ["single", "challenge-verify"] },
+  "services.mfa.methods.sms.contentKeys": { kind: "list" },
+  "services.mfa.methods.sms.codeLength": int(6, 10),
+  "services.mfa.methods.sms.codeTtlSeconds": secs(30, 3600),
+  "services.mfa.methods.sms.sendLimits.minIntervalSeconds": secs(1, 3600),
+  "services.mfa.methods.sms.sendLimits.perUserPerHour": int(1, 1000),
+  "services.mfa.methods.sms.sendLimits.perCorePerHour": int(1, 1000000),
+  "services.mfa.methods.sms.sendLimits.perDestinationPerDay": int(1, 1000),
 };
 
 /**
@@ -559,6 +574,11 @@ const PER_CORE: Record<string, Editor> = {
   // hides the warnings (the core refuses it in a row).
   "logs.console.level": { kind: "enum", options: ["warn", "info", "debug"] },
   "logs.file.level": { kind: "enum", options: ["warn", "info", "debug"] },
+  // Where this core's mails go (owner only): the stored credentials are bound to them. The credentials are secrets.
+  "services.email.smtp.host": { kind: "text" },
+  "services.email.smtp.port": int(1, 65535),
+  "services.email.smtp.secure": BOOL,
+  "services.email.url": { kind: "url" },
 };
 
 /** The integrity checks a row may turn on (the strict value only: turning one off stays a file line); read at boot (`early`). */

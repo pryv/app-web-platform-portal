@@ -264,6 +264,12 @@
     "services.email.templateLinkHosts": "Hosts a mail carrying a secret may link to",
     "services.email.from.name": "Sender name",
     "services.email.from.address": "Sender address",
+    "services.email.smtp.host": "SMTP host",
+    "services.email.smtp.port": "SMTP port",
+    "services.email.smtp.secure": "TLS from the start of the connection (port 465)",
+    "services.email.smtp.auth": "SMTP credential",
+    "services.email.url": "Mail service address",
+    "services.email.key": "Mail service key",
     "letsEncrypt.enabled": "Certificates from Let's Encrypt",
     "letsEncrypt.email": "Contact of the Let's Encrypt account",
     "letsEncrypt.renewBeforeDays": "Renew this long before expiry",
@@ -342,7 +348,18 @@
     "services.mfa.attempts.perAccountWindowSeconds": "Wrong codes are counted over",
     "services.mfa.attempts.backoff.freeFailures": "Wrong codes before a delay",
     "services.mfa.attempts.backoff.baseSeconds": "First delay after a wrong code",
-    "services.mfa.attempts.backoff.maxSeconds": "Longest delay after a wrong code"
+    "services.mfa.attempts.backoff.maxSeconds": "Longest delay after a wrong code",
+    "services.mfa.defaultMethod": "Second factor offered first",
+    "services.mfa.methods.sms.active": "Second factor by SMS",
+    "services.mfa.methods.sms.mode": "SMS provider mode",
+    "services.mfa.methods.sms.contentKeys": "Fields passed to the SMS templates",
+    "services.mfa.methods.sms.codeLength": "SMS code length",
+    "services.mfa.methods.sms.codeTtlSeconds": "SMS code lifetime",
+    "services.mfa.methods.sms.sendLimits.minIntervalSeconds": "Shortest delay between two SMS to an account",
+    "services.mfa.methods.sms.sendLimits.perUserPerHour": "SMS per account per hour",
+    "services.mfa.methods.sms.sendLimits.perCorePerHour": "SMS per core per hour",
+    "services.mfa.methods.sms.sendLimits.perDestinationPerDay": "SMS per phone number per day",
+    "services.mfa.methods.sms.endpoints": "SMS provider endpoints"
   },
   "value": {
     "none": "(none)",
@@ -493,7 +510,8 @@
     "host-restart": "Applies after the service restarts on each core's host",
     "live": "Applies at once",
     "ownerOnly": "A change needs the owner's permission config:security",
-    "localOverride": "This core's files say {{value}} (replaced by the platform store)"
+    "localOverride": "This core's files say {{value}} (replaced by the platform store)",
+    "secret": "Secret: written only, never shown (a fingerprint identifies it)"
   },
   "floor": {
     "higher": "A higher value is stricter",
@@ -688,7 +706,13 @@
     "not-here": "Your roles do not let you change this on this core.",
     "in-use": "Refused: the hostings hierarchy would leave out what is in use. {{message}}",
     "names-in-use": "Refused: a site would take a name the platform already uses: {{names}}. Pick another site name, or rename the account first.",
-    "other": "The change failed: {{message}}"
+    "other": "The change failed: {{message}}",
+    "key-root-unset": "Refused by {{core}}: its files do not set auth.keyRoot, so it cannot seal a platform secret (the admin key it would derive from is also sent as a credential). Set auth.keyRoot on the cores first (see the guide), or write it through a core that sets it.",
+    "secrets-key-missing": "Refused by {{core}}: its files do not set core.secretsKey, the key that seals its own secrets. Add a generated core.secretsKey line to its files and restart it (see the guide), then set the secret again.",
+    "secrets-off": "Refused by {{core}}: it takes no secret from the platform store (platform.configStore.secrets: false in its files). Write it through another core, or set it in that core's files.",
+    "secret-bound": "Refused: {{key}} says where the stored {{secrets}} is sent. Changing it removes that stored secret; confirm to do so, then set it again for the new destination.",
+    "secret-invalid": "The core refused this value (a secret: the core does not quote it back).",
+    "secret-invalid-at": "The core refused this value at: {{paths}} (a secret: the core does not quote it back)."
   },
   "inUse": {
     "title": "The core refuses this hierarchy: it would leave out what is in use.",
@@ -897,7 +921,8 @@
     "notHere": "This core does not take over values from its files (an older release), or your roles do not let you here.",
     "written": "Copied to the platform store: {{keys}}.",
     "none": "Nothing was copied.",
-    "skipped": "{{key}} not copied: {{reason}}"
+    "skipped": "{{key}} not copied: {{reason}}",
+    "secrets": "Not copied, as secrets never are through the portal: {{keys}}. Set them again here, or copy them from a core's shell (node bin/platform-config.js seed --with-secrets)."
   },
   "restartBanner": {
     "title": "Restart needed",
@@ -979,7 +1004,7 @@
       "processes": "Processes",
       "limits": "Limits and access requests",
       "network": "Network and DNS",
-      "mail": "Mail sender",
+      "mail": "Mail delivery and sender",
       "other": "Sessions and records"
     },
     "source": {
@@ -1081,6 +1106,182 @@
     "platformKey": "Also set per core: a core's own row replaces this value there.",
     "overriddenOn": "Overridden on {{cores}}.",
     "overriddenCore": "{{core}} ({{value}})",
-    "openTab": "Open the per-core values"
+    "openTab": "Open the per-core values",
+    "secret": {
+      "setOn": "Set {{key}} on {{core}}",
+      "replaceOn": "Replace {{key}} on {{core}}",
+      "removeOn": "Remove the stored {{key}} on {{core}}",
+      "setTitle": "Set {{key}} on {{core}}",
+      "replaceTitle": "Replace {{key}} on {{core}}",
+      "sealedCore": "Sealed under the own key of {{core}} (core.secretsKey): only {{core}} can open it.",
+      "sealedOverride": "A row of {{core}} only: it replaces the platform value there, sealed under the own key of {{core}}.",
+      "boundTo": "Sent only where {{keys}} say on {{core}}: a later change of them removes this stored secret.",
+      "done": "{{key}} is set on {{core}}.",
+      "removeTitle": "Remove the stored {{key}} on {{core}}?",
+      "removeBody": "The stored secret of {{core}} is removed:",
+      "thenPlatform": "{{core}} then uses the platform value.",
+      "thenFiles": "{{core}} then uses the value of its files.",
+      "thenNone": "{{core}} then has none (its files hold none).",
+      "off": "Takes no secret from the platform store (platform.configStore.secrets: false)"
+    },
+    "secretBound": {
+      "clears": "{{key}} says where the stored {{secrets}} of {{core}} is sent: this change removes that stored secret in the same write. Set it again for the new destination afterwards.",
+      "cleared": "The stored {{secrets}} of {{core}} was removed with it: set it again for the new destination.",
+      "notCleared": "The stored {{secrets}} of {{core}} could not be removed with it: it stays stored, entered for the former destination, so {{core}} does not apply it. Remove it from its cell, or set it again for the new destination.",
+      "removeTitle": "Remove the row of {{key}} on {{core}} and its stored secret?",
+      "removeBody": "{{key}} says where the stored {{secrets}} of {{core}} is sent. Removing its row moves the destination to the value of the files of {{core}}, so the stored secret is removed in the same call.",
+      "removeConfirm": "Remove both"
+    }
+  },
+  "secret": {
+    "set": "Set",
+    "withFingerprint": ", fingerprint",
+    "fingerprintWord": "Fingerprint",
+    "notSet": "Not set in the platform store",
+    "noFingerprint": "(no fingerprint)",
+    "fingerprintTip": "Identifies the value without revealing it; equal on every core that holds the key it is sealed under",
+    "fingerprintShort": "fingerprint {{fingerprint}}",
+    "uses": {
+      "platformRow": "This core uses the stored value",
+      "coreRow": "This core uses its own stored value",
+      "files": "This core uses the value of its files,",
+      "none": "This core has none (its files hold none)",
+      "pinned": "Pinned: this core uses the value of its files,",
+      "pinnedNone": "Pinned to its files, which hold none"
+    },
+    "reason": {
+      "secretKeyCore": "This core cannot open it: core.secretsKey is not set in its files, or is not the key it was sealed under. Add the key (see the guide) or set the secret again.",
+      "secretKeyPlatform": "This core cannot open it: it was sealed under another key root. Set it again.",
+      "secret-destination": "Not applied: it was entered for another destination than the one this core sends to now. Set it again for this destination.",
+      "secret-damaged": "Not applied: the stored value does not open (damaged or edited). Set it again.",
+      "secrets-off": "Not applied: this core takes no secret from the platform store (platform.configStore.secrets: false).",
+      "other": "Not applied: {{reason}}"
+    },
+    "filesOther": "Its files hold another one, replaced by the stored one:",
+    "notCopied": "Its files hold one: set it here, or copy it from this core's shell (node bin/platform-config.js seed --with-secrets).",
+    "pinnedOn": "{{core}} keeps the value of its own files (pinned): a stored value does not reach it.",
+    "notAppliedOn": "Not applied on {{core}}: {{reason}}",
+    "shellOnly": "Set from a core's shell (node bin/platform-config.js set --secret)",
+    "action": {
+      "set": "Set",
+      "replace": "Replace",
+      "remove": "Remove",
+      "setKey": "Set {{key}}",
+      "replaceKey": "Replace {{key}}",
+      "removeKey": "Remove the stored {{key}}",
+      "setSave": "Set it",
+      "replaceSave": "Replace it"
+    },
+    "dialog": {
+      "setTitle": "Set {{key}}",
+      "replaceTitle": "Replace {{key}}",
+      "setIntro": "Type the value. It is sent once, sealed by the core, and never shown again: a fingerprint identifies it.",
+      "replaceIntro": "Type the new value: it replaces the stored one, which is never shown. It is sent once, sealed by the core; a fingerprint identifies it.",
+      "show": "Show what I type",
+      "everyCore": "Applies on every core of the platform, except a core that pins the key to its files or has its own row.",
+      "perCore": "A core may keep its own value: set it in the per-core tab."
+    },
+    "field": {
+      "value": "Value",
+      "services.email.key": "Mail service key",
+      "smtpUser": "SMTP user",
+      "smtpPass": "SMTP password"
+    },
+    "sms": {
+      "intro": "The requests the core sends to the SMS provider: one request (single mode), or a challenge then a check of the code. Put the provider's credentials in a header. The addresses, the bodies and the header values are hidden as you type.",
+      "endpoint": {
+        "single": "single",
+        "challenge": "challenge",
+        "verify": "verify"
+      },
+      "use": "Endpoint {{endpoint}}",
+      "url": "Address of the {{endpoint}} endpoint (https)",
+      "method": "Method of the {{endpoint}} endpoint",
+      "body": "Body template of the {{endpoint}} endpoint",
+      "bodyHint": "The core fills in the code and the phone number, as its documentation of the SMS templates says. Empty: no body.",
+      "headers": "Headers",
+      "headerName": "Name of header {{n}} of the {{endpoint}} endpoint",
+      "headerValue": "Value of header {{n}} of the {{endpoint}} endpoint",
+      "headerRemove": "Remove header {{n}} of the {{endpoint}} endpoint",
+      "headerAdd": "Add a header",
+      "headerAddTo": "Add a header to the {{endpoint}} endpoint",
+      "successPath": "Success: JSON path in the answer",
+      "successHint": "The check of a code succeeds when the value at this path equals the value below. Empty: the provider's status code decides.",
+      "successType": "Success: type of the expected value",
+      "successTypeHint": "The core compares the value exactly: true (yes or no) is not the text \"true\", the number 0 is not the text \"0\". Pick what the provider's answer holds.",
+      "successTypes": {
+        "text": "text",
+        "number": "number",
+        "true": "true (yes or no)",
+        "false": "false (yes or no)"
+      },
+      "successEquals": "Success: expected value"
+    },
+    "invalid": {
+      "empty": "Type the value.",
+      "smtpAuth": "Type both the SMTP user and its password.",
+      "endpointUrl": "The address of the {{endpoint}} endpoint must be an https URL, without a user or password in it (credentials go in a header).",
+      "successNumber": "The expected value of the success rule is a number: digits, with a dot for decimals.",
+      "successText": "The expected value of the success rule holds 1000 characters at most.",
+      "headerName": "\"{{name}}\" is not a header name (endpoint {{endpoint}}).",
+      "headerTwice": "The header {{name}} is given twice (endpoint {{endpoint}}).",
+      "headerValue": "The value of header {{name}} holds a line break or a control character (endpoint {{endpoint}}).",
+      "successPath": "Give the JSON path of the success rule, or leave both success fields empty.",
+      "noEndpoint": "Use at least one endpoint.",
+      "challengeVerify": "The challenge and verify endpoints go together."
+    },
+    "done": {
+      "set": "{{key}} is set."
+    },
+    "confirm": {
+      "unsetTitle": "Remove the stored {{key}}?",
+      "unsetBody": "The stored secret is removed from the platform store:",
+      "thenFiles": "{{core}} then uses the value of its files; each other core uses its own row of this key, else its files' value, or none.",
+      "thenNone": "{{core}} then has none (its files hold none); each other core uses its own row of this key, else its files' value, or none."
+    }
+  },
+  "mailDelivery": {
+    "open": "Mail delivery...",
+    "openOn": "Mail delivery of {{core}}",
+    "title": "Mail delivery of {{core}}",
+    "intro": "Where {{core}} sends its mails and the credential it sends there. Saved through {{core}} in this order: host, port, TLS, then the credential. Owner only, with a recent second factor.",
+    "now": "Now: host {{host}}, port {{port}}, {{tls}}.",
+    "tlsOn": "TLS from the start",
+    "tlsOff": "STARTTLS or none",
+    "credential": "Stored credential:",
+    "newCredential": "Credential",
+    "credentialSet": "Type the SMTP user and password to store them (sealed under the own key of this core). Leave both empty to keep what this core uses now.",
+    "credentialReplace": "Type a new SMTP user and password to replace the stored ones, which are never shown. Leave both empty to keep them.",
+    "invalid": {
+      "host": "Give the SMTP host.",
+      "port": "The port is a whole number from 1 to 65535.",
+      "newCredential": "The stored credential was entered for {{host}}: type the credential for {{newHost}} (a change of the host, the port or TLS removes the stored one).",
+      "nothing": "Nothing to save: change a value, or type a credential."
+    },
+    "step": {
+      "host": "the SMTP host: {{value}}",
+      "port": "the SMTP port: {{value}}",
+      "tlsOn": "TLS from the start: on",
+      "tlsOff": "TLS from the start: off",
+      "credential": "the credential (user and password, never shown)"
+    },
+    "confirmTitle": "Save the mail delivery of {{core}}?",
+    "confirmBody": "Written through {{core}}, in this order:",
+    "clears": "The stored credential of {{core}} is removed with the change of its destination, then the new one is written.",
+    "confirm": "Save",
+    "written": "Written: {{step}}.",
+    "refused": "Refused: {{step}}. {{reason}}",
+    "notWritten": "Not written (a step before was refused): {{step}}.",
+    "credentialKept": "The credential typed was not written: it stays in the form. Save again once the refusal is solved.",
+    "close": "Close",
+    "test": {
+      "title": "Send a test mail through {{core}}",
+      "intro": "A welcome mail, in English, sent at once through the mail delivery this core uses now (a stored credential included).",
+      "recipient": "Send to",
+      "send": "Send a test mail",
+      "sent": "A test mail was sent to {{recipient}} through {{core}}: check that it arrived.",
+      "notSent": "{{core}} could not send the test mail: check its mail delivery.",
+      "failed": "The test mail through {{core}} failed: {{message}}"
+    }
   }
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import type { CoreRef, ModuleApi, PortalContext, PortalModule, PublisherContext, SetupSessionState } from "../contract";
+import type { AdminCallOptions, CoreRef, ModuleApi, PortalContext, PortalModule, PublisherContext, SetupSessionState } from "../contract";
 import {
   actingBodyAllowed,
   actingPathAllowed,
@@ -526,13 +526,13 @@ export function ShellProvider(props: {
     };
   }, [api, session, prompt, stepUpMfa, stepUpError, finishStepUp, closePrompt]);
 
-  /** One call, repeated once after a step-up when the core asks for one. */
+  /** One call, repeated once after a step-up when the core asks for one (never with `once`: its refusal is thrown). */
   const withStepUp = useCallback(
-    async <T,>(run: () => Promise<T>): Promise<T> => {
+    async <T,>(run: () => Promise<T>, once = false): Promise<T> => {
       try {
         return await run();
       } catch (err) {
-        if (!(err instanceof ApiError) || !err.stepUpRequired) throw err;
+        if (once || !(err instanceof ApiError) || !err.stepUpRequired) throw err;
         await requestStepUp(err);
         return await run();
       }
@@ -573,17 +573,18 @@ export function ShellProvider(props: {
 
   const moduleApi = useMemo<ModuleApi>(
     () => ({
-      admin: <T,>(path: string, init?: RequestInit) => {
+      admin: <T,>(path: string, init?: RequestInit, options?: AdminCallOptions) => {
         if (opened == null || core == null) return Promise.reject(new ApiError(0, "signed-out", "no admin session"));
-        return withStepUp(() => api.adminCall<T>(opened, core, path, init));
+        return withStepUp(() => api.adminCall<T>(opened, core, path, init), options?.once === true);
       },
-      adminOn: <T,>(target: CoreRef, path: string, init?: RequestInit) => {
+      adminOn: <T,>(target: CoreRef, path: string, init?: RequestInit, options?: AdminCallOptions) => {
         if (opened == null) return Promise.reject(new ApiError(0, "signed-out", "no admin session"));
         // Only a core of the list, at its listed URL: a module never picks where the admin token goes.
         const listed = cores.find((c) => c.id === target.id);
         if (listed == null) return Promise.reject(new ApiError(0, "foreign-core", `not a listed core: ${target.id}`));
-        return withStepUp(() => api.adminCall<T>(opened, listed, path, init));
+        return withStepUp(() => api.adminCall<T>(opened, listed, path, init), options?.once === true);
       },
+      stepUp: () => (opened == null ? Promise.reject(new ApiError(0, "signed-out", "no admin session")) : requestStepUp()),
       account: <T,>(path: string, init?: RequestInit) => {
         if (account == null) return Promise.reject(new ApiError(0, "signed-out", "not signed in"));
         // A module never sees a token: `access-info` answers it, the shell drops it.
@@ -599,7 +600,7 @@ export function ShellProvider(props: {
         return api.setupFirstAdmin<T>(setupSession, account);
       },
     }),
-    [api, opened, core, cores, account, setupSession, withStepUp],
+    [api, opened, core, cores, account, setupSession, withStepUp, requestStepUp],
   );
 
   // --- acting for a publisher account (developer space) --- //

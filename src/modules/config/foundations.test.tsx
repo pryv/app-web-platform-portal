@@ -328,7 +328,7 @@ describe("[PBHI] history of changes, revert", () => {
     });
     renderModulePage(<ConfigPage />, { mock: configMock, permissions: ["config:read"], state: state as unknown as Record<string, unknown> });
     const history = await openHistory();
-    expect(await within(history).findByText("(the configuration files) → (hidden: sensitive, fingerprint ab12cd34)")).toBeTruthy();
+    expect(await within(history).findByText("(the configuration files) → (hidden: sensitive, fingerprint ab12 cd34)")).toBeTruthy();
     expect(within(history).getByText("Cannot be reverted: a sensitive value: its history keeps a fingerprint only")).toBeTruthy();
     expect(within(history).getByText("on the command line of core-b")).toBeTruthy();
     expect(within(history).getByText("Read-only")).toBeTruthy();

@@ -89,6 +89,9 @@ export default defineMock({
             userCount: 10 * (i + 1),
             release: "2.0.0-mock",
             secretFingerprints: fingerprints,
+            // Every core of the mock seals its own secrets with its own key (the owner sees no shared key).
+            secretsKey: true,
+            secretsKeySharedWith: [],
           })),
         };
       },

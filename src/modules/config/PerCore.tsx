@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Modal, Notice, useConfirm, useFanOut, usePortal, type CoreRef, type FanOutResult } from "../../contract";
-import { shownValue, writeFailure, type DryRun, type SeedResult, type WriteFailure } from "./api";
+import { parseWriteAnswer, secretView, shownValue, writeFailure, type DryRun, type SeedResult, type WriteFailure } from "./api";
 import {
   coreBlocked,
   coreListPath,
@@ -11,10 +11,14 @@ import {
   validateCoreWrite,
   valueAfterCoreRemoval,
   writeCoreRow,
+  writeCoreRowAnswer,
   wrongCoreOf,
   type CoreConfigEntry,
   type CoreConfigList,
 } from "./coreConfig";
+import { Fingerprint, NewFingerprint, SecretDialog, SecretState, type SecretSubmit } from "./SecretField";
+import { MAIL_DELIVERY_KEYS, secretFormOf } from "./secrets";
+import MailDelivery from "./MailDelivery";
 import { CORE_GROUPS, coreGroupOf, draftErrorText, editorFor, fromDraft, hostingEditor, keyValueText, toDraft, type Editor, type Translate } from "./keys";
 import { hostingKeys } from "./hostings";
 import RestartBanner from "./RestartBanner";
@@ -50,6 +54,9 @@ export default function PerCoreTab() {
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [takeOver, setTakeOver] = useState<{ core: CoreRef; keys: CoreConfigEntry[] } | null>(null);
+  // The secret being set on a core (its dialog holds what is typed), and the core whose mail delivery is open.
+  const [secretEditing, setSecretEditing] = useState<{ key: string; coreId: string } | null>(null);
+  const [mailOn, setMailOn] = useState<string | null>(null);
   const [dialog, confirm] = useConfirm();
 
   // The hostings the hierarchy lists (as the current core reads it): `core.hosting` is chosen among them.
@@ -78,6 +85,8 @@ export default function PerCoreTab() {
   }, [lists]);
 
   const admin = (c: CoreRef): Admin => (path, init) => api.adminOn(c, path, init);
+  /** Calls sent once, never repeated after a step-up (a secret's value): the second factor is asked for first. */
+  const once = (c: CoreRef): Admin => (path, init) => api.adminOn(c, path, init, { once: true });
   const show = (e: Pick<CoreConfigEntry, "key" | "sensitive">, v: unknown) => shownValue(e, v, (x) => keyValueText(e.key, x, tr), t("state.hidden"));
   const permissionsOn = (coreId: string): string[] | null => {
     const s = sessions.find((r) => r.core.id === coreId);
@@ -130,6 +139,14 @@ export default function PerCoreTab() {
         return t("perCore.error.notHere", { core: coreId });
       case "in-use":
         return t("error.in-use", { message: f.message });
+      case "secrets-key-missing":
+      case "key-root-unset":
+      case "secrets-off":
+        return t(`error.${f.kind}`, { core: coreId });
+      case "secret-bound":
+        return t("error.secret-bound", { key: f.key, secrets: f.secrets.join(", ") });
+      case "secret-invalid":
+        return f.paths.length > 0 ? t("error.secret-invalid-at", { paths: f.paths.join(", ") }) : t("error.secret-invalid");
       default:
         return t("error.other", { message: "message" in f ? f.message : "" });
     }
@@ -159,22 +176,41 @@ export default function PerCoreTab() {
     const v = parsed(entry);
     if (v == null || editing == null) return;
     setBusy(true);
-    const check = await validateCoreWrite(admin(c), c.id, entry.key, v.value, list.rev).finally(() => setBusy(false));
+    let check = await validateCoreWrite(admin(c), c.id, entry.key, v.value, list.rev).finally(() => setBusy(false));
+    // A destination of stored secrets (the SMTP host...): the change removes them, said in the confirmation.
+    let clearSecrets = false;
+    if ("failure" in check && check.failure.kind === "secret-bound") {
+      clearSecrets = true;
+      setBusy(true);
+      check = await validateCoreWrite(admin(c), c.id, entry.key, v.value, list.rev, true).finally(() => setBusy(false));
+    }
     if ("failure" in check) {
       if (check.failure.kind === "stale") failed(check.failure, c.id);
       else setEditing({ ...editing, error: failureText(check.failure, c.id) });
       return;
     }
+    const cleared = check.ok.wouldClearSecrets ?? [];
     const ok = await confirm({
       title: t("perCore.confirm.setTitle", { key: entry.key, core: c.id }),
-      message: <CoreSummary entry={entry} after={{ value: v.value }} lines={[...dryRunLines(c.id, entry, v.value, check.ok), t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })]} />,
+      message: (
+        <>
+          <CoreSummary entry={entry} after={{ value: v.value }} lines={[...dryRunLines(c.id, entry, v.value, check.ok), t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })]} />
+          {cleared.length > 0 && (
+            <p className="mt-2 text-sm text-danger" data-testid="clears-secrets">
+              {t("perCore.secretBound.clears", { key: entry.key, core: c.id, secrets: cleared.join(", ") })}
+            </p>
+          )}
+        </>
+      ),
       confirmLabel: t("confirm.set"),
+      tone: cleared.length > 0 ? "danger" : "primary",
     });
     if (!ok) return;
     setBusy(true);
     try {
-      await writeCoreRow(admin(c), c.id, entry.key, v.value, list.rev);
-      setMessage({ tone: "success", text: `${t("perCore.done.set", { key: entry.key, core: c.id })} ${t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })}` });
+      const answer = await writeCoreRowAnswer(admin(c), c.id, entry.key, v.value, list.rev, clearSecrets);
+      const done = `${t("perCore.done.set", { key: entry.key, core: c.id })} ${t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })}`;
+      setMessage({ tone: answer.notClearedSecrets.length > 0 ? "danger" : "success", text: withCleared(done, c.id, answer) });
       reload();
     } catch (err) {
       // Said where the administrator looks: in the open form; a revision that moved closes it (the page's notice reloads).
@@ -198,6 +234,14 @@ export default function PerCoreTab() {
     }
     for (const w of d.warnings) out.push(t("warnings.onCores", { cores: coreId, warning: w }));
     return out;
+  }
+
+  /** A write's notice, with the stored secrets a change of their destination removed, and the ones it failed to remove. */
+  function withCleared(done: string, coreId: string, answer: { clearedSecrets: string[]; notClearedSecrets: string[] }): string {
+    const out = [done];
+    if (answer.clearedSecrets.length > 0) out.push(t("perCore.secretBound.cleared", { core: coreId, secrets: answer.clearedSecrets.join(", ") }));
+    if (answer.notClearedSecrets.length > 0) out.push(t("perCore.secretBound.notCleared", { core: coreId, secrets: answer.notClearedSecrets.join(", ") }));
+    return out.join(" ");
   }
 
   function failed(f: WriteFailure, coreId: string) {
@@ -323,15 +367,34 @@ export default function PerCoreTab() {
     await removeRow(c, list, entry, false);
   }
 
-  /** The removal itself; a key the boot checks require is removed only once the core's refusal is confirmed (`force`). */
-  async function removeRow(c: CoreRef, list: CoreConfigList, entry: CoreConfigEntry, force: boolean) {
+  /**
+   * The removal itself; a key the boot checks require is removed only once the core's refusal is confirmed (`force`),
+   * a destination of stored secrets only once their removal is confirmed (`clearSecrets`).
+   */
+  async function removeRow(c: CoreRef, list: CoreConfigList, entry: CoreConfigEntry, force: boolean, clearSecrets = false) {
     setBusy(true);
     try {
-      await removeCoreRow(admin(c), c.id, entry.key, list.rev, force);
-      setMessage({ tone: "success", text: `${t("perCore.done.unset", { key: entry.key, core: c.id })} ${t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })}` });
+      const answer = parseWriteAnswer(await removeCoreRow(admin(c), c.id, entry.key, list.rev, force, clearSecrets));
+      const done = `${t("perCore.done.unset", { key: entry.key, core: c.id })} ${t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })}`;
+      setMessage({ tone: answer.notClearedSecrets.length > 0 ? "danger" : "success", text: withCleared(done, c.id, answer) });
       reload();
     } catch (err) {
       const f = writeFailure(err);
+      if (f.kind === "secret-bound" && !clearSecrets) {
+        setBusy(false);
+        const anyway = await confirm({
+          title: t("perCore.secretBound.removeTitle", { key: entry.key, core: c.id }),
+          message: (
+            <p className="text-sm" data-testid="secret-bound">
+              {t("perCore.secretBound.removeBody", { key: entry.key, core: c.id, secrets: f.secrets.join(", ") })}
+            </p>
+          ),
+          confirmLabel: t("perCore.secretBound.removeConfirm"),
+          tone: "danger",
+        });
+        if (anyway) await removeRow(c, list, entry, force, true);
+        return;
+      }
       if (f.kind === "boot-required" && !force) {
         setBusy(false);
         const anyway = await confirm({
@@ -352,6 +415,60 @@ export default function PerCoreTab() {
     } finally {
       setBusy(false);
     }
+  }
+
+  /**
+   * Set or replace a secret of a core, through that core: one write (no dry run, and the second factor asked for
+   * before it: the value is sent once); the core answers its fingerprint.
+   */
+  async function saveSecretOn(c: CoreRef, list: CoreConfigList, entry: CoreConfigEntry, value: unknown): Promise<SecretSubmit> {
+    setMessage(null);
+    try {
+      if (entry.stepUp === true) await api.stepUp?.();
+      const answer = await writeCoreRowAnswer(once(c), c.id, entry.key, value, list.rev);
+      setSecretEditing(null);
+      setMessage({
+        tone: "success",
+        text: (
+          <span data-testid="secret-done">
+            {t("perCore.secret.done", { key: entry.key, core: c.id })}
+            <NewFingerprint fp={answer.fingerprint} /> {t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })}
+          </span>
+        ),
+      });
+      reload();
+      return { done: true };
+    } catch (err) {
+      const f = writeFailure(err);
+      if (f.kind === "stale") {
+        setSecretEditing(null);
+        failed(f, c.id);
+        return { done: true };
+      }
+      return { error: failureText(f, c.id) };
+    }
+  }
+
+  /** Remove a core's stored secret, confirmed first: the core uses the platform's, its files' one, or none. */
+  async function removeSecretOn(c: CoreRef, list: CoreConfigList, entry: CoreConfigEntry) {
+    const v = secretView(entry);
+    if (v == null) return;
+    setMessage(null);
+    const then = entry.platformRow != null ? "perCore.secret.thenPlatform" : v.local != null ? "perCore.secret.thenFiles" : "perCore.secret.thenNone";
+    const ok = await confirm({
+      title: t("perCore.secret.removeTitle", { key: entry.key, core: c.id }),
+      message: (
+        <div className="text-sm" data-testid="secret-removal">
+          <p className="mb-2">
+            {t("perCore.secret.removeBody", { core: c.id })} {v.fingerprint != null && <Fingerprint fp={v.fingerprint} />}
+          </p>
+          <p>{t(then, { core: c.id })}</p>
+        </div>
+      ),
+      confirmLabel: t("secret.action.remove"),
+      tone: "danger",
+    });
+    if (ok) await removeRow(c, list, entry, false);
   }
 
   function tookOver(c: CoreRef, result: SeedResult) {
@@ -378,6 +495,8 @@ export default function PerCoreTab() {
   const copyable = (c: CoreRef, list: CoreConfigList) =>
     list.entries.filter(
       (e) =>
+        // A secret is never copied out of a core's files through the API.
+        e.secret !== true &&
         e.value === undefined &&
         e.source === "local" &&
         blockedOn(c.id, e) == null &&
@@ -395,6 +514,11 @@ export default function PerCoreTab() {
         {list?.restartPending === true && <span className="block text-sm font-normal text-danger">{t("perCore.restart.workers")}</span>}
         {list?.hostRestartPending === true && <span className="block text-sm font-normal text-danger">{t("perCore.restart.host")}</span>}
         {list?.bootCache != null && <BootCacheState cache={list.bootCache} />}
+        {list?.secretsOff === true && (
+          <span className="block text-sm font-normal text-muted" data-testid="secrets-off">
+            {t("perCore.secret.off")}
+          </span>
+        )}
         {list != null && keysToCopy.length > 0 && (
           <Button
             variant="secondary"
@@ -427,6 +551,41 @@ export default function PerCoreTab() {
     const e = list.entries.find((x) => x.key === key);
     if (e == null) return td(<span className="text-muted">{t("perCore.notInRelease")}</span>);
     const why = blockedOn(r.core.id, e);
+    const secret = secretView(e);
+    if (secret != null) {
+      return td(
+        <>
+          <SecretState view={secret} family={e.family} core={r.core.id} />
+          {why != null ? (
+            <span className="block text-sm text-muted" data-testid="blocked">
+              <LockIcon label={t("state.lockedIcon")} />
+              {t(`perCore.blocked.${why.reason}`, { core: r.core.id, permission: why.permission ?? "" })}
+            </span>
+          ) : secretFormOf(key) == null ? (
+            <span className="block text-sm text-muted">{t("secret.shellOnly")}</span>
+          ) : (
+            <span className="mt-1 flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                disabled={busy || stale}
+                aria-label={t(secret.set ? "perCore.secret.replaceOn" : "perCore.secret.setOn", { key, core: r.core.id })}
+                onClick={() => {
+                  setMessage(null);
+                  setSecretEditing({ key, coreId: r.core.id });
+                }}
+              >
+                {t(secret.set ? "secret.action.replace" : "secret.action.set")}
+              </Button>
+              {secret.set && (
+                <Button variant="secondary" disabled={busy || stale} aria-label={t("perCore.secret.removeOn", { key, core: r.core.id })} onClick={() => void removeSecretOn(r.core, list, e)}>
+                  {t("secret.action.remove")}
+                </Button>
+              )}
+            </span>
+          )}
+        </>,
+      );
+    }
     return td(
       <>
         <span className="break-all">{show(e, e.effective)}</span>
@@ -468,6 +627,17 @@ export default function PerCoreTab() {
   const editedList = editedCore != null ? (lists.get(editedCore.id) ?? null) : null;
   const edited = editing == null ? null : editedList != null ? (editedList.entries.find((e) => e.key === editing.key) ?? null) : (keys.find((e) => e.key === editing.key) ?? null);
   const everyTargets = (key: string) => writableOn(key).length;
+  /** Whether a core's mail delivery may be written here: its SMTP keys listed and none blocked for this administrator. */
+  function mailDeliveryOpen(coreId: string, list: CoreConfigList): boolean {
+    const smtp = MAIL_DELIVERY_KEYS.map((k) => list.entries.find((e) => e.key === k));
+    return smtp.every((e) => e != null && blockedOn(coreId, e) == null);
+  }
+  const secretCore = secretEditing != null ? (cores.find((c) => c.id === secretEditing.coreId) ?? null) : null;
+  const secretList = secretCore != null ? (lists.get(secretCore.id) ?? null) : null;
+  const secretEntry = secretEditing != null && secretList != null ? (secretList.entries.find((e) => e.key === secretEditing.key && e.secret === true) ?? null) : null;
+  const secretForm = secretEntry != null ? secretFormOf(secretEntry.key) : null;
+  const mailCore = mailOn != null ? (cores.find((c) => c.id === mailOn) ?? null) : null;
+  const mailList = mailCore != null ? (lists.get(mailCore.id) ?? null) : null;
 
   return (
     <div data-testid="per-core">
@@ -493,11 +663,29 @@ export default function PerCoreTab() {
           </thead>
           <tbody>
             {groups.map((g) => [
-              <tr key={`g-${g.id}`} className="border-b border-divider">
-                <th colSpan={results.length + 1} scope="colgroup" className="pt-3 pb-1 text-lg font-medium">
-                  {t(`perCore.group.${g.id}`)}
-                </th>
-              </tr>,
+              g.id === "mail" && g.rows.some((e) => MAIL_DELIVERY_KEYS.includes(e.key)) ? (
+                // The mail group: each core's mail delivery (host, port, TLS and credential written together, then a test mail).
+                <tr key={`g-${g.id}`} className="border-b border-divider">
+                  <th scope="colgroup" className="pt-3 pb-1 text-lg font-medium">
+                    {t(`perCore.group.${g.id}`)}
+                  </th>
+                  {results.map((r) => (
+                    <td key={r.core.id} className="pt-3 pb-1 pr-3 align-bottom">
+                      {r.status === "ok" && mailDeliveryOpen(r.core.id, r.data) && (
+                        <Button variant="secondary" disabled={busy || stale} aria-label={t("mailDelivery.openOn", { core: r.core.id })} onClick={() => setMailOn(r.core.id)}>
+                          {t("mailDelivery.open")}
+                        </Button>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ) : (
+                <tr key={`g-${g.id}`} className="border-b border-divider">
+                  <th colSpan={results.length + 1} scope="colgroup" className="pt-3 pb-1 text-lg font-medium">
+                    {t(`perCore.group.${g.id}`)}
+                  </th>
+                </tr>
+              ),
               ...g.rows.map((e) => (
                 <tr key={e.key} className="border-b border-divider" data-key={e.key}>
                   <th scope="row" className="py-1 pr-3 align-top font-normal whitespace-nowrap">
@@ -512,7 +700,9 @@ export default function PerCoreTab() {
                         <EarlyBadge />
                       </span>
                     )}
-                    {cores.length > 1 && everyTargets(e.key) > 0 && (
+                    {e.secret === true && <span className="block text-sm text-muted">{t("state.secret")}</span>}
+                    {/* A secret is set core by core (each sealed under its core's own key). */}
+                    {cores.length > 1 && e.secret !== true && everyTargets(e.key) > 0 && (
                       <Button variant="secondary" className="mt-1 block" disabled={busy || stale} aria-label={t("perCore.action.everyKey", { key: e.key })} onClick={() => open(e.key, null)}>
                         {t("perCore.action.every")}
                       </Button>
@@ -561,6 +751,38 @@ export default function PerCoreTab() {
           </form>
         )}
       </Modal>
+      {secretCore != null && secretList != null && secretEntry != null && secretForm != null && (
+        <SecretDialog
+          title={t(secretEntry.set === true ? "perCore.secret.replaceTitle" : "perCore.secret.setTitle", { key: secretEntry.key, core: secretCore.id })}
+          keyName={secretEntry.key}
+          form={secretForm}
+          replacing={secretEntry.set === true}
+          busy={stale}
+          notes={
+            <ul className="mb-2 text-sm text-muted">
+              <li>{t(secretEntry.family === "core" ? "perCore.secret.sealedCore" : "perCore.secret.sealedOverride", { core: secretCore.id })}</li>
+              {(secretEntry.boundTo ?? []).length > 0 && <li>{t("perCore.secret.boundTo", { keys: (secretEntry.boundTo ?? []).join(", "), core: secretCore.id })}</li>}
+              <li>{t("state.stepUp")}</li>
+            </ul>
+          }
+          onSubmit={(value) => saveSecretOn(secretCore, secretList, secretEntry, value)}
+          onClose={() => setSecretEditing(null)}
+        />
+      )}
+      {mailCore != null && mailList != null && (
+        <MailDelivery
+          core={mailCore}
+          list={mailList}
+          admin={admin(mailCore)}
+          writeOnce={once(mailCore)}
+          stepUp={() => api.stepUp?.() ?? Promise.resolve()}
+          failureText={(f) => failureText(f, mailCore.id)}
+          onClose={(wrote) => {
+            setMailOn(null);
+            if (wrote) setRound((r) => r + 1);
+          }}
+        />
+      )}
       {takeOver != null && (
         <TakeOver
           section="per-core"

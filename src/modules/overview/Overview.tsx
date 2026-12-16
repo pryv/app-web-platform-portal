@@ -23,6 +23,18 @@ interface CoreRow extends CoreAvailability {
   place?: { region: string; zone: string } | null;
   /** Whether there is a hierarchy at all (absent: a core of an earlier release). */
   hierarchy?: boolean;
+  /** The core can seal its own secrets: its files set `core.secretsKey` (absent: a core of an earlier release). */
+  secretsKey?: unknown;
+  /** The other cores holding the same `core.secretsKey` (the owner's `config:security` only; `[]` for others). */
+  secretsKeySharedWith?: unknown;
+}
+
+/** What a row says of the core's own secrets key: set, not set, shared with other cores, or not said. */
+function coreKeyState(r: CoreRow): { state: "set" | "notSet" | "unknown" } | { state: "shared"; cores: string[] } {
+  if (typeof r.secretsKey !== "boolean") return { state: "unknown" };
+  if (!r.secretsKey) return { state: "notSet" };
+  const shared = Array.isArray(r.secretsKeySharedWith) ? r.secretsKeySharedWith.filter((c): c is string => typeof c === "string") : [];
+  return shared.length > 0 ? { state: "shared", cores: shared } : { state: "set" };
 }
 
 /** The place of a row, when the answer gives one of the right shape. */
@@ -270,6 +282,23 @@ export default function Overview() {
           ) : (
             <SecretDrift rows={secretDrift(rows)} />
           )}
+        </section>
+      )}
+      {rows && (
+        <section aria-label={t("coreKey.title")} className="mt-6">
+          <h2 className="mb-1 text-lg font-medium">{t("coreKey.title")}</h2>
+          <p className="mb-2 text-sm text-muted">{t("coreKey.intro")}</p>
+          <ul className="text-sm">
+            {rows.map((r) => {
+              const k = coreKeyState(r);
+              return (
+                <li key={r.id} data-testid={`core-key-${r.id}`} className={k.state === "notSet" || k.state === "shared" ? "text-danger" : k.state === "unknown" ? "text-muted" : undefined}>
+                  {k.state === "shared" ? t("coreKey.shared", { core: r.id, cores: k.cores.join(", ") }) : t(`coreKey.${k.state}`, { core: r.id })}
+                </li>
+              );
+            })}
+          </ul>
+          {!owner && <p className="mt-1 text-sm text-muted">{t("coreKey.ownerOnly")}</p>}
         </section>
       )}
       {dialog}

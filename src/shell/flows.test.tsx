@@ -223,6 +223,50 @@ describe("[FLOW] shell flows against the mock API", () => {
     expect(api.calls.filter((c) => c === "admin core-a admin/x-probe/delete")).toHaveLength(3);
   });
 
+  it("[FLOW12] a body sent once: the step-up asked for before the call (`stepUp`), and a call marked `once` never repeated after one", async () => {
+    function Probe() {
+      const { api } = usePortal();
+      const [out, setOut] = useState("");
+      const run = (first: boolean) => {
+        const call = () => api.admin<{ ok: boolean }>("admin/x-probe/delete", { method: "POST" }, { once: true });
+        (first ? (api.stepUp?.() ?? Promise.resolve()).then(call) : call()).then(
+          (r) => setOut(`done ${String(r.ok)}`),
+          (e: unknown) => setOut(`refused ${e instanceof ApiError ? `${e.status} ${e.id} ${e.stepUpRequired}` : String(e)}`),
+        );
+      };
+      return (
+        <>
+          <button type="button" onClick={() => run(true)}>
+            Step up then run
+          </button>
+          <button type="button" onClick={() => run(false)}>
+            Run once
+          </button>
+          <p data-testid="probe-out">{out}</p>
+        </>
+      );
+    }
+    const probe = defineModule({ id: "x-probe", space: "admin", routes: [{ path: "probe", element: <Probe /> }], requires: {} });
+    const api = renderShell({ path: "/probe", modules: [probe], mocks: [probeMock], scenario: { mfa: [] } });
+    await signIn("owner");
+    await screen.findByRole("button", { name: "Run once" });
+    const sent = () => api.calls.filter((c) => c === "admin core-a admin/x-probe/delete").length;
+    // Not recent: the call marked `once` is refused and not repeated (no prompt).
+    api.expireStepUp();
+    fireEvent.click(screen.getByRole("button", { name: "Run once" }));
+    await waitFor(() => expect(screen.getByTestId("probe-out").textContent).toBe("refused 403 forbidden true"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sent()).toBe(1);
+    // The step-up first: the prompt before any call, then the call, sent once.
+    fireEvent.click(screen.getByRole("button", { name: "Step up then run" }));
+    const dialog = await screen.findByRole("dialog", { name: "Confirm your sign-in" });
+    expect(sent()).toBe(1);
+    fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: "any-password" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(screen.getByTestId("probe-out").textContent).toBe("done true"));
+    expect(sent()).toBe(2);
+  });
+
   it("[FLOW3] an account without a role redeems an administrator code and gets its admin session", async () => {
     const api = renderShell({ path: "/" });
     await signIn("developer");

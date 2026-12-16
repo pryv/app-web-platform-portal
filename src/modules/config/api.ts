@@ -43,14 +43,98 @@ export interface ConfigEntry {
   clampedBy?: { local: unknown };
   /** The key may also have a row of one core (the per-core tab), which hides the platform row on that core. */
   perCore?: boolean;
-  /** This core's own row of a `perCore` key, applied here over the platform row. */
-  coreOverride?: { value: unknown };
+  /** This core's own row of a `perCore` key, applied here over the platform row (a secret: `{ set, fingerprint }`, never its value). */
+  coreOverride?: { value: unknown } | { set: true; fingerprint?: string };
   /**
    * Read at boot from the core's boot cache, before the platform store answers
    * (absent on a core of an earlier release). A core without a boot cache does
    * not apply its row (`notApplied` says so).
    */
   early?: boolean;
+  /**
+   * A secret: stored sealed, written only, never answered. The entry then has
+   * no `value`; `effective` is `{ set, fingerprint, source }` and the other
+   * fields below say the rest (`secretView` reads them).
+   */
+  secret?: true;
+  /** A secret: a row exists in the store. */
+  set?: boolean;
+  /** A secret: the fingerprint of the row (equal on every core that holds the key it is sealed under). */
+  fingerprint?: string | null;
+  /** A secret: this core holds the key that opens the row. */
+  opensHere?: boolean;
+  /** A secret not applied here: `secret-key`, `secret-destination`, `secret-damaged`, `secrets-off`, or another reason of the core. */
+  notAppliedReason?: string;
+  /** A secret: this core's files hold one (its fingerprint, under the key of the row's family, when the core has it). */
+  local?: { set: boolean; fingerprint?: string };
+  /** A secret: the keys that say where it is sent (a change of one of them clears the stored secret). */
+  boundTo?: string[];
+}
+
+/** What the page knows of a secret key: never a value. */
+export interface SecretView {
+  /** A row exists in the store. */
+  set: boolean;
+  fingerprint: string | null;
+  /** This core holds the key that opens it (null: the core does not say, or no row). */
+  opensHere: boolean | null;
+  /** Why the row is not applied on this core (`notAppliedReason`), and the core's words. */
+  reason: string | null;
+  detail: string | null;
+  /** What this core uses: `set` false when it has none; `source` `platform-db`, `core-db` or `local`. */
+  effective: { set: boolean; fingerprint: string | null; source: string };
+  /** This core's files hold one. */
+  local: { set: boolean; fingerprint: string | null } | null;
+  boundTo: string[];
+  pinnedLocal: boolean;
+  updatedAt?: number;
+  updatedBy?: { kind: string; userId?: string; coreId: string };
+}
+
+const fpOf = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
+
+/** The secret part of an entry, or null for a key that is not a secret. */
+export function secretView(e: Pick<ConfigEntry, "secret" | "effective" | "set" | "fingerprint" | "opensHere" | "notAppliedReason" | "notApplied" | "local" | "boundTo" | "pinnedLocal" | "updatedAt" | "updatedBy">): SecretView | null {
+  if (e.secret !== true) return null;
+  const eff = (e.effective ?? {}) as { set?: unknown; fingerprint?: unknown; source?: unknown };
+  const local = e.local as { set?: unknown; fingerprint?: unknown } | undefined;
+  return {
+    set: e.set === true,
+    fingerprint: fpOf(e.fingerprint),
+    opensHere: typeof e.opensHere === "boolean" ? e.opensHere : null,
+    reason: typeof e.notAppliedReason === "string" ? e.notAppliedReason : null,
+    detail: typeof e.notApplied === "string" ? e.notApplied : null,
+    effective: { set: eff.set === true, fingerprint: fpOf(eff.fingerprint), source: typeof eff.source === "string" ? eff.source : "local" },
+    local: local != null && local.set === true ? { set: true, fingerprint: fpOf(local.fingerprint) } : null,
+    boundTo: Array.isArray(e.boundTo) ? e.boundTo.filter((k): k is string => typeof k === "string") : [],
+    pinnedLocal: e.pinnedLocal === true,
+    ...(typeof e.updatedAt === "number" ? { updatedAt: e.updatedAt } : {}),
+    ...(e.updatedBy != null && typeof e.updatedBy.kind === "string" ? { updatedBy: e.updatedBy } : {}),
+  };
+}
+
+/** A fingerprint as the page shows it: two groups of four (`0f1e 2d3c`). */
+export const fingerprintText = (fp: string) => (/^[0-9a-f]{8}$/i.test(fp) ? `${fp.slice(0, 4)} ${fp.slice(4)}` : fp);
+
+/** The fingerprint of a `{ set, fingerprint }` view (a secret's `coreOverride` or `platformRow`), or null. */
+export function fingerprintOf(v: unknown): string | null {
+  return v != null && typeof v === "object" && (v as { set?: unknown }).set === true ? fpOf((v as { fingerprint?: unknown }).fingerprint) : null;
+}
+
+/**
+ * What the core answers to a write: the revision after the whole operation (the removals of `clearSecrets`
+ * included), a secret's new fingerprint (never the value), the secrets a change of destination removed, and the
+ * ones whose removal failed (`notClearedSecrets`: still stored, sealed for the former destination, so not applied).
+ */
+export function parseWriteAnswer(body: unknown): { rev: number | null; fingerprint: string | null; clearedSecrets: string[]; notClearedSecrets: string[] } {
+  const b = (body ?? {}) as { rev?: unknown; fingerprint?: unknown; clearedSecrets?: unknown; notClearedSecrets?: unknown };
+  const keys = (v: unknown) => (Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : []);
+  return {
+    rev: typeof b.rev === "number" ? b.rev : null,
+    fingerprint: fpOf(b.fingerprint),
+    clearedSecrets: keys(b.clearedSecrets),
+    notClearedSecrets: keys(b.notClearedSecrets),
+  };
 }
 
 export type FloorOrder = { stricter: "higher" } | { stricter: "lower"; zeroIsOff?: true } | { stricter: true } | { stricter: false };
@@ -162,6 +246,8 @@ export interface DryRun {
   notApplied?: string;
   clampedBy?: { local: unknown };
   warnings: string[];
+  /** The stored secrets the write would remove (`clearSecrets`: a change of the destination they are sent to). */
+  wouldClearSecrets?: string[];
 }
 
 /** `warnings` of an answer: its strings, or none. */
@@ -177,6 +263,7 @@ export function parseDryRun(body: unknown): DryRun {
   if (typeof b.notApplied === "string") out.notApplied = b.notApplied;
   const clamp = b.clampedBy as { local?: unknown } | null | undefined;
   if (clamp != null && typeof clamp === "object" && "local" in clamp) out.clampedBy = { local: clamp.local };
+  if (Array.isArray(b.wouldClearSecrets)) out.wouldClearSecrets = b.wouldClearSecrets.filter((k): k is string => typeof k === "string");
   return out;
 }
 
@@ -324,6 +411,24 @@ export type WriteFailure =
    * `core`, `dns-name`).
    */
   | { kind: "names-in-use"; key: string; names: HeldName[]; message: string }
+  /**
+   * A platform secret written through a core whose own key root is not set
+   * (409 `platform-config-key-root-unset`): it still derives from the admin
+   * key, which is also sent as a credential.
+   */
+  | { kind: "key-root-unset"; message: string }
+  /** A secret of a core written where `core.secretsKey` is not set (409 `core-secrets-key-missing`). */
+  | { kind: "secrets-key-missing"; message: string }
+  /** The core takes no secret from the store (403 `platform-config-secrets-off`, `platform.configStore.secrets: false`). */
+  | { kind: "secrets-off"; message: string }
+  /**
+   * The key says where stored secrets are sent (409 `platform-config-secret-bound`):
+   * changing it would send them elsewhere. The same write with `clearSecrets`
+   * removes those secrets in the same call.
+   */
+  | { kind: "secret-bound"; key: string; secrets: string[]; message: string }
+  /** A secret refused by its schema: the places refused only (the core never quotes a secret back). */
+  | { kind: "secret-invalid"; paths: string[]; message: string }
   | { kind: "invalid"; messages: string[] }
   | { kind: "cross-check"; messages: string[] }
   | { kind: "owner-only" }
@@ -416,6 +521,14 @@ export function writeFailure(err: unknown): WriteFailure {
       : [];
     return { kind: "names-in-use", key: typeof data.key === "string" ? data.key : "hostedSites", names, message: err.message };
   }
+  if (err.status === 409 && err.id === "platform-config-key-root-unset") return { kind: "key-root-unset", message: err.message };
+  if (err.status === 409 && err.id === "core-secrets-key-missing") return { kind: "secrets-key-missing", message: err.message };
+  if (err.status === 409 && err.id === "platform-config-secret-bound") {
+    const data = (err.data ?? {}) as { key?: unknown; secrets?: unknown };
+    const secrets = Array.isArray(data.secrets) ? data.secrets.filter((k): k is string => typeof k === "string") : [];
+    return { kind: "secret-bound", key: typeof data.key === "string" ? data.key : "", secrets, message: err.message };
+  }
+  if (err.status === 403 && err.id === "platform-config-secrets-off") return { kind: "secrets-off", message: err.message };
   if (err.status === 409) return { kind: "stale" };
   if (err.status === 404) return { kind: "not-here" };
   if (err.stepUpRequired || err.id === "step-up-cancelled") return { kind: "step-up" };
@@ -430,6 +543,11 @@ export function writeFailure(err: unknown): WriteFailure {
     const problems = (err.data as { problems?: unknown } | null)?.problems;
     const messages = Array.isArray(problems) ? problems.map((p) => (typeof p === "string" ? p : JSON.stringify(p))) : [];
     return { kind: "cross-check", messages: messages.length > 0 ? messages : [err.message] };
+  }
+  if (err.status === 400 && (err.data as { secret?: unknown } | null)?.secret === true) {
+    const paths = (err.data as { paths?: unknown }).paths;
+    const where = Array.isArray(paths) ? paths.filter((p): p is string => typeof p === "string").map((p) => p.replace(/^#\/?/, "").replace(/\/$/, "")) : [];
+    return { kind: "secret-invalid", paths: where.filter((p) => p !== ""), message: err.message };
   }
   if (err.status === 400) {
     // The reason of a refusal of the key's own check is also in the message ("The value of ... is refused: <reason>.").
