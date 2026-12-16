@@ -64,7 +64,7 @@ describe("[PBPC] per-core configuration", () => {
     expect(await screen.findByRole("link", { name: "Per core" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Platform-wide" }).getAttribute("href")).toBe("/page");
     const table = await screen.findByTestId("per-core");
-    for (const group of ["Placement", "Processes", "Limits and access requests", "Network and DNS", "Mail sender", "Sessions and records"]) {
+    for (const group of ["Placement", "Processes", "Limits and access requests", "Network and DNS", "Mail delivery and sender", "Sessions and records"]) {
       expect(within(table).getByRole("columnheader", { name: group })).toBeTruthy();
     }
     expect(table.querySelector('[data-core="core-a"]')).not.toBeNull();

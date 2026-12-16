@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+Secrets in the platform store, for the open-pryv.io release that seals them (not released yet: the server snapshot and
+the key descriptions are taken from that work's branch and are regenerated from the tagged core at release). Against a
+core of an earlier release nothing changes: it lists no secret key.
+
+### Added
+
+- A secret field for the keys the core marks `secret` (written only, never answered): "Not set" or "Set" with its
+  fingerprint (two groups of four, monospace, a tooltip saying it identifies the value without revealing it) and who
+  set it when; Set / Replace and Remove. The value is typed in password fields (`autocomplete="new-password"`, never
+  prefilled, a "show what I type" switch for the new value only), sent once in the body of the write (no dry run
+  before it), never put in a URL, the page's state outside the dialog, the storage or a message, and dropped when the
+  dialog closes; after the write the page shows the fingerprint the core answers. A removal is confirmed and says what
+  the core then uses (the platform value, its files' value, or none). The history shows a secret's changes by
+  fingerprint, never revertible; "Take over from the files" never copies a secret and names the ones a core's files
+  hold (set them again, or copy them from that core's shell).
+- What each core does with a secret: uses the stored one, its own row, its files' one (by fingerprint) or none; pinned
+  to its files; and why a stored one does not apply there (it cannot open it: `core.secretsKey` not set, or another
+  key root; sealed for another destination; damaged; the core takes no secret, `platform.configStore.secrets: false`).
+  The platform tab names the other cores that keep their own value (pinned) and a core's own row by its fingerprint.
+- Second factor by SMS (platform section "Second factor"): the method's switch, mode, default method, template fields,
+  code length and lifetime, send limits, and the provider's endpoints as a form (per endpoint its https address,
+  method, body template, headers whose values are hidden, and the success rule of the code check); a core's own
+  endpoints in the per-core tab.
+- Per-core tab, "Mail delivery and sender": the SMTP host, port and TLS and the mail service's address (owner only, a
+  recent second factor), the SMTP credential (user and password) and the mail service key as secrets sealed under that
+  core's own key. "Mail delivery..." of each core writes host, port, TLS and the credential through that core in this
+  order, then sends a test mail through it to an address the administrator types. A change of the host or the port
+  while a credential is stored removes it in the same write (`clearSecrets`), after a confirmation that says so (and a
+  new credential is asked for); the removal of such a row is confirmed the same way. A core that takes no secret is
+  marked in its column.
+- The refusals of the core said in the portal's words: `platform-config-key-root-unset`, `core-secrets-key-missing`,
+  `platform-config-secrets-off`, `platform-config-secret-bound`, and a secret's schema refusal by the places refused
+  (the core never quotes a secret back).
+
+### Changed
+
+- The server snapshot's reading of the methods that ask for a second factor themselves takes a refusal's data
+  (`{ stepUp: true }` alone), not a view that says a key needs one.
+
 ### Security
 
 - Publish workflow: the release job no longer restores an npm dependency cache (`package-manager-cache: false`), so a

@@ -1,5 +1,5 @@
 import { ApiError } from "../../contract";
-import { parseDryRun, writeFailure, type ConfigEntry, type DryRun, type WriteFailure } from "./api";
+import { parseDryRun, parseWriteAnswer, writeFailure, type ConfigEntry, type DryRun, type WriteFailure } from "./api";
 
 /**
  * The rows of one core in the platform store (`GET|PUT|DELETE
@@ -16,8 +16,8 @@ export interface CoreConfigEntry extends Omit<ConfigEntry, "source"> {
   family: "core" | "platform";
   /** Where the value this core reads comes from: its own row, the platform row (a `perCore` key), or its files. */
   source: "core-db" | "platform-db" | "local";
-  /** The platform row this core applies (a `perCore` key): what it reads once its own row is removed. */
-  platformRow?: { value: unknown };
+  /** The platform row this core applies (a `perCore` key): what it reads once its own row is removed (a secret: `{ set, fingerprint }`). */
+  platformRow?: { value: unknown } | { set: true; fingerprint?: string };
   /** A write needs `config:security` from a role granted at scope platform (`core.hosting`), and a recent second factor. */
   platformScope?: boolean;
 }
@@ -32,6 +32,8 @@ export interface CoreConfigList {
   hostRestartPending: boolean;
   /** This core's boot cache (null: a core of an earlier release does not say). */
   bootCache: BootCache | null;
+  /** This core takes no secret from the store (`platform.configStore.secrets: false` in its files). */
+  secretsOff: boolean;
 }
 
 /**
@@ -86,6 +88,7 @@ export function parseCoreList(body: unknown): CoreConfigList {
     restartPending: b.restartPending === true,
     hostRestartPending: b.hostRestartPending === true,
     bootCache: parseBootCache(b.bootCache),
+    secretsOff: (b.configStore as { secrets?: unknown } | null | undefined)?.secrets === false,
   };
 }
 
@@ -94,13 +97,17 @@ export const coreKeyPath = (coreId: string, key: string) => `${coreListPath(core
 
 type Admin = (path: string, init?: RequestInit) => Promise<unknown>;
 
-/** The checks of a row's write on its core, without the write (`validateOnly` in the body): what the core says of it, or its refusal. */
-export async function validateCoreWrite(admin: Admin, coreId: string, key: string, value: unknown, ifRev: number): Promise<{ ok: DryRun } | { failure: WriteFailure }> {
+/**
+ * The checks of a row's write on its core, without the write (`validateOnly` in the body): what the core says of it,
+ * or its refusal. `clearSecrets`: the stored secrets sent to the destination this key gives are removed with the write
+ * (the dry run names them, `wouldClearSecrets`).
+ */
+export async function validateCoreWrite(admin: Admin, coreId: string, key: string, value: unknown, ifRev: number, clearSecrets = false): Promise<{ ok: DryRun } | { failure: WriteFailure }> {
   try {
     const body = await admin(coreKeyPath(coreId, key), {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ value, ifRev, validateOnly: true }),
+      body: JSON.stringify({ value, ifRev, validateOnly: true, ...(clearSecrets ? { clearSecrets: true } : {}) }),
     });
     return { ok: parseDryRun(body) };
   } catch (err) {
@@ -108,23 +115,35 @@ export async function validateCoreWrite(admin: Admin, coreId: string, key: strin
   }
 }
 
+/**
+ * Write a row on its core (`ifRev`: the revision read; `clearSecrets` as for the dry run). Answers the revision after
+ * the write, a secret's new fingerprint and the secrets the write removed. A secret's value is in the request body
+ * only: never in the URL, never kept.
+ */
+export async function writeCoreRowAnswer(admin: Admin, coreId: string, key: string, value: unknown, ifRev: number, clearSecrets = false) {
+  return parseWriteAnswer(
+    await admin(coreKeyPath(coreId, key), {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ value, ifRev, ...(clearSecrets ? { clearSecrets: true } : {}) }),
+    }),
+  );
+}
+
 /** Write a row on its core (`ifRev`: the revision read); answers the revision after the write. */
 export async function writeCoreRow(admin: Admin, coreId: string, key: string, value: unknown, ifRev: number): Promise<number | null> {
-  const body = (await admin(coreKeyPath(coreId, key), {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ value, ifRev }),
-  })) as { rev?: unknown } | null;
-  return typeof body?.rev === "number" ? body.rev : null;
+  return (await writeCoreRowAnswer(admin, coreId, key, value, ifRev)).rev;
 }
 
 /**
  * Remove a row of a core (`ifRev`: the revision read). `force`: the removal of
  * a key the boot checks require, confirmed after the core's 409
- * `core-config-boot-required`.
+ * `core-config-boot-required`. `clearSecrets`: the removal of a destination's
+ * row, confirmed after the core's 409 `platform-config-secret-bound`, removes
+ * the secrets sent there too.
  */
-export async function removeCoreRow(admin: Admin, coreId: string, key: string, ifRev: number, force = false): Promise<unknown> {
-  return admin(`${coreKeyPath(coreId, key)}?ifRev=${ifRev}${force ? "&force=true" : ""}`, { method: "DELETE" });
+export async function removeCoreRow(admin: Admin, coreId: string, key: string, ifRev: number, force = false, clearSecrets = false): Promise<unknown> {
+  return admin(`${coreKeyPath(coreId, key)}?ifRev=${ifRev}${force ? "&force=true" : ""}${clearSecrets ? "&clearSecrets=true" : ""}`, { method: "DELETE" });
 }
 
 /**
@@ -135,7 +154,7 @@ export async function removeCoreRow(admin: Admin, coreId: string, key: string, i
  */
 export function valueAfterCoreRemoval(e: CoreConfigEntry): { value: unknown; from: "platform" | "files" } | "same" {
   if (e.source !== "core-db") return "same";
-  if (e.platformRow != null) return { value: e.platformRow.value, from: "platform" };
+  if (e.platformRow != null && "value" in e.platformRow) return { value: e.platformRow.value, from: "platform" };
   if (e.localOverride != null) return { value: e.localOverride.value, from: "files" };
   return "same";
 }

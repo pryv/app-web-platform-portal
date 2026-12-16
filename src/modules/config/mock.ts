@@ -162,6 +162,13 @@ export interface MockKeyDef {
   lengthenOnlyLocal?: true;
   /** Read at boot from the core's boot cache (`early`): not applied on a core without one. */
   early?: true;
+  /**
+   * A secret: its row holds a sealed object (`{ sealed, fp, ... }`, never the
+   * value), no route answers the value (a fingerprint instead), owner only
+   * with a recent second factor. `boundTo`: the keys of the same core that say
+   * where it is sent (a change of one of them is refused unless `clearSecrets`).
+   */
+  secret?: true | { boundTo: string[] };
 }
 
 /** A core's boot cache, as `bootCache` of its list answers it. */
@@ -292,6 +299,67 @@ export interface ConfigMockState {
   bootCacheByCore: Record<string, Partial<MockBootCache>>;
   /** Names the platform holds besides the cores' ids (a hosted site of a row may not take them): the name, in lower case, and its holder. */
   siteNamesHeld: Record<string, "account" | "core" | "dns-name">;
+  /** The cores' `auth.keyRoot` is set (false: a platform secret is refused, 409 `platform-config-key-root-unset`). */
+  keyRootSet: boolean;
+  /** A core whose files lack `core.secretsKey` (false): its secrets are refused (409 `core-secrets-key-missing`) and its rows do not open. */
+  secretsKeyByCore: Record<string, boolean>;
+  /** Cores that take no secret from the store (`platform.configStore.secrets: false`). */
+  secretsOffByCore: string[];
+}
+
+/** A sealed secret as the mock store holds it: a fingerprint and the destination it was sealed for, never the value. */
+interface MockSealed {
+  sealed: "v1";
+  fp: string;
+  /** The core whose key seals it (`platform`: the key root every core holds). */
+  sealedFor: string;
+  /** The destination values (`boundTo`) at write, as JSON. */
+  dest?: string;
+}
+
+const isSealed = (v: unknown): v is MockSealed => isObj(v) && v.sealed === "v1" && typeof v.fp === "string";
+const boundToOf = (def: MockKeyDef): string[] => (typeof def.secret === "object" ? def.secret.boundTo : []);
+
+/** A keyed-hash stand-in (FNV-1a, 8 hex): equal for the same scope, key and value, of no use to recover the value. */
+export function mockFingerprint(scope: string, key: string, value: unknown): string {
+  let h = 0x811c9dc5;
+  for (const c of `${scope}\u0000${key}\u0000${JSON.stringify(value)}`) {
+    h ^= c.charCodeAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+/** The view of a sealed row: presence and fingerprint, never the value. */
+const sealedView = (v: unknown) => (isSealed(v) ? { set: true, fingerprint: v.fp } : { set: true });
+
+/** The view of a clear value of a core's files: presence and its fingerprint under the family's key. */
+const localSecretView = (scope: string, key: string, value: unknown) => (value == null || value === "" ? { set: false } : { set: true, fingerprint: mockFingerprint(scope, key, value) });
+
+/** As the core's `secretWriteRefusal`: no secret written through a core that takes none, nor without the key that seals it. */
+function secretWriteCheck(s: ConfigMockState, coreId: string, key: string, family: "platform" | "core"): void {
+  if (s.secretsOffByCore.includes(coreId)) {
+    throw new ApiError(
+      403,
+      "platform-config-secrets-off",
+      `This core takes no secret from the platform store (platform.configStore.secrets: false): "${key}" is not written through it. Write it through another core, or set it in this core's files.`,
+      { key },
+    );
+  }
+  if (family === "platform" && !s.keyRootSet) {
+    throw new ApiError(409, "platform-config-key-root-unset", "auth.keyRoot is not set on this core: a platform secret is sealed under the key root only (set auth.keyRoot first).", { key });
+  }
+  if (family === "core" && s.secretsKeyByCore[coreId] === false) {
+    throw new ApiError(409, "core-secrets-key-missing", "core.secretsKey is not set on this core: add a generated line core.secretsKey to its files, restart it, then set the secret again.", { key });
+  }
+}
+
+/** As the core's `valueRefusal` of a secret: the places refused only, never the value. */
+function checkSecretValue(key: string, def: MockKeyDef, value: unknown): void {
+  const problem = def.check?.(value) ?? null;
+  if (problem == null) return;
+  const path = problem.startsWith("/") ? `#${problem.split(" ")[0]}` : "#";
+  throw new ApiError(400, "invalid-parameters-format", `The value of "${key}" does not match its schema (a secret: the value is not quoted).`, { key, secret: true, paths: [path] });
 }
 
 const URL_RE = /^https?:\/\/[^\s"'<>\\@/]+(\/[^\s"'<>\\]*)?$/;
@@ -788,8 +856,41 @@ function signInKeys(): Record<string, MockKeyDef> {
     "services.mfa.attempts.backoff.freeFailures": { ...POLICY, local: 3, floor: LOWER, check: intIn(0, 3) },
     "services.mfa.attempts.backoff.baseSeconds": { ...POLICY, local: 2, floor: HIGHER, check: intIn(2, 300) },
     "services.mfa.attempts.backoff.maxSeconds": { ...POLICY, local: 300, floor: HIGHER, check: intIn(300, 86400) },
+    // The second factor by SMS: its policy, and the provider's endpoints (a secret, a row of one core may replace it there).
+    "services.mfa.defaultMethod": { ...POLICY, local: "totp", check: oneOf(["totp", "sms"]) },
+    "services.mfa.methods.sms.active": { ...POLICY, local: false, check: bool },
+    "services.mfa.methods.sms.mode": { ...POLICY, local: "single", check: oneOf(["single", "challenge-verify"]) },
+    "services.mfa.methods.sms.contentKeys": { ...POLICY, local: [], check: listWith(matching(/^[A-Za-z][A-Za-z0-9_-]*$/, 64), 20) },
+    "services.mfa.methods.sms.codeLength": { ...POLICY, local: 6, floor: HIGHER, check: intIn(6, 10) },
+    "services.mfa.methods.sms.codeTtlSeconds": { ...POLICY, local: 300, floor: LOWER, check: intIn(30, 3600) },
+    "services.mfa.methods.sms.sendLimits.minIntervalSeconds": { ...POLICY, local: 30, floor: HIGHER, check: intIn(1, 3600) },
+    "services.mfa.methods.sms.sendLimits.perUserPerHour": { ...POLICY, local: 5, floor: LOWER_ZERO_OFF, check: intIn(1, 1000) },
+    "services.mfa.methods.sms.sendLimits.perCorePerHour": { ...POLICY, local: 1000, floor: LOWER_ZERO_OFF, check: intIn(1, 1000000) },
+    "services.mfa.methods.sms.sendLimits.perDestinationPerDay": { ...POLICY, local: 10, floor: LOWER_ZERO_OFF, check: intIn(1, 1000) },
+    "services.mfa.methods.sms.endpoints": { ...POLICY, localIsDefault: false, local: null, sensitive: true, secret: true, perCore: true, check: smsEndpointsCheck },
   };
   return keys;
+}
+
+/** As the core's schema of the SMS endpoints (the problem starts with the place refused, never the value). */
+function smsEndpointsCheck(v: unknown): string | null {
+  if (!isObj(v) || Object.keys(v).length === 0) return "/ must be an object with at least one endpoint";
+  for (const [id, e] of Object.entries(v)) {
+    if (!["single", "challenge", "verify"].includes(id)) return `/${id} is not an endpoint`;
+    if (!isObj(e)) return `/${id} must be an object`;
+    if (typeof e.url !== "string" || !/^https:\/\/\S+$/.test(e.url)) return `/${id}/url must be an https URL`;
+    if (e.method != null && e.method !== "POST" && e.method !== "GET") return `/${id}/method must be POST or GET`;
+    if (e.headers != null && (!isObj(e.headers) || Object.values(e.headers).some((h) => typeof h !== "string" || hasControl(h)))) return `/${id}/headers must hold text values`;
+  }
+  return null;
+}
+
+/** As the core's schema of the SMTP credential: a user and a password, written together. */
+function smtpAuthCheck(v: unknown): string | null {
+  if (!isObj(v) || Object.keys(v).some((k) => k !== "user" && k !== "pass")) return "/ must be { user, pass }";
+  if (typeof v.user !== "string" || v.user === "" || v.user.length > 320) return "/user must be 1 to 320 characters";
+  if (typeof v.pass !== "string" || v.pass === "" || v.pass.length > 1024) return "/pass must be 1 to 1024 characters";
+  return null;
 }
 
 /** As the core's `floorRank`: a higher rank is stricter; null, no place in the order. */
@@ -982,6 +1083,9 @@ export function seedConfig(): ConfigMockState {
     coreConfigLocked: [],
     bootCacheByCore: {},
     siteNamesHeld: {},
+    keyRootSet: true,
+    secretsKeyByCore: {},
+    secretsOffByCore: [],
     history: [
       {
         rev: 3,
@@ -1009,6 +1113,7 @@ function restartPending(s: ConfigMockState, cores: string[]): { workers: string[
 
 function historyValue(def: MockKeyDef, row: MockRow | undefined): MockHistoryValue {
   if (row == null) return null;
+  if (isSealed(row.value)) return { set: true, fingerprint: row.value.fp };
   return def.sensitive === true ? { set: true, fingerprint: "0f1e2d3c" } : { value: row.value };
 }
 
@@ -1062,6 +1167,9 @@ function stateOf(call: MockCall): ConfigMockState {
   s.coreConfigLocked ??= [];
   s.bootCacheByCore ??= {};
   s.siteNamesHeld ??= {};
+  s.keyRootSet ??= true;
+  s.secretsKeyByCore ??= {};
+  s.secretsOffByCore ??= [];
   return s as ConfigMockState;
 }
 
@@ -1404,10 +1512,64 @@ function lockoutCheck(call: MockCall, s: ConfigMockState, key: string, after: un
   );
 }
 
+/**
+ * Why a secret row is not applied on a core (`notAppliedReason` and the core's words), or null: the core takes no
+ * secret, has not the key that opens it (another core's row, or no `core.secretsKey`), or the row was sealed for
+ * another destination than this core's.
+ */
+function secretNotApplied(s: ConfigMockState, coreId: string, row: MockRow, destNow: string | undefined): { reason: string; detail: string } | null {
+  if (s.secretsOffByCore.includes(coreId)) return { reason: "secrets-off", detail: "this core takes no secret from the platform store (platform.configStore.secrets: false): the local value stays" };
+  if (!isSealed(row.value)) return { reason: "secret-damaged", detail: "the row does not hold a sealed value: never applied" };
+  const opens = row.value.sealedFor === "platform" || (row.value.sealedFor === coreId && s.secretsKeyByCore[coreId] !== false);
+  if (!opens) return { reason: "secret-key", detail: "this core has not the key this row is sealed under: the local value stays" };
+  if (row.value.dest !== undefined && destNow !== undefined && row.value.dest !== destNow) {
+    return { reason: "secret-destination", detail: "sealed for another destination than this core's: the local value stays" };
+  }
+  return null;
+}
+
+/** As the core's `secretEntryView` of a platform secret: never a value. */
+function secretEntryView(s: ConfigMockState, coreId: string, key: string, def: MockKeyDef, row: MockRow | undefined, base: Record<string, unknown>): Record<string, unknown> {
+  const pinned = base.pinnedLocal === true;
+  const na = row != null ? secretNotApplied(s, coreId, row, undefined) : null;
+  const applied = row != null && na == null && !pinned;
+  const local = localSecretView("platform", key, localOf(s, key, def, coreId));
+  const out: Record<string, unknown> = {
+    ...base,
+    stepUp: true,
+    secret: true,
+    set: row != null,
+    boundTo: boundToOf(def),
+    source: applied ? "platform-db" : "local",
+    effective: applied ? { ...sealedView(row.value), source: "platform-db" } : { ...local, source: "local" },
+  };
+  if (local.set) out.local = local;
+  if (row != null) {
+    out.fingerprint = isSealed(row.value) ? row.value.fp : null;
+    out.updatedAt = row.updatedAt;
+    out.updatedBy = row.updatedBy;
+    out.opensHere = na?.reason !== "secret-key" && na?.reason !== "secret-damaged";
+    if (na != null) Object.assign(out, { notApplied: na.detail, notAppliedReason: na.reason });
+  }
+  return out;
+}
+
 function entryView(s: ConfigMockState, coreId: string, key: string, def: MockKeyDef, row: MockRow | undefined): Record<string, unknown> {
   const notApplied = notAppliedOn(s, key, def, coreId);
   const local = localOf(s, key, def, coreId);
   const pinned = def.pinnedLocal === true || (s.pinnedByCore[coreId] ?? []).includes(key);
+  if (def.secret != null) {
+    return secretEntryView(s, coreId, key, def, row, {
+      key,
+      appliesAt: def.appliesAt,
+      sensitive: true,
+      capability: def.capability,
+      locked: def.locked === true,
+      ownerOnly: true,
+      early: def.early === true,
+      ...(pinned ? { pinnedLocal: true } : {}),
+    });
+  }
   const fromStore = row != null && notApplied == null && !pinned;
   const out: Record<string, unknown> = {
     key,
@@ -1570,6 +1732,32 @@ function coreKeysSeed(): Record<string, MockKeyDef> {
     // Read at boot from the boot cache (the logger is set up before any row). `error` stays a line of the files: refused in a row.
     "logs.console.level": { ...RESTART, ...STEP, early: true, local: "info", check: logLevel, valueCheck: rowLogLevel },
     "logs.file.level": { ...RESTART, ...STEP, early: true, local: "info", check: logLevel, valueCheck: rowLogLevel },
+    // Where this core's mails go (owner only, a second factor) and the credentials sent there (secrets bound to them).
+    // No host in the mock cores' files (a test gives one in `localByCore`).
+    "services.email.smtp.host": { ...LIVE, ...STEP, ownerOnly: true, local: null, check: matching(/^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/, 255) },
+    "services.email.smtp.port": { ...LIVE, ...STEP, ownerOnly: true, local: 587, check: intIn(1, 65535) },
+    "services.email.smtp.secure": { ...LIVE, ...STEP, ownerOnly: true, local: false, check: bool },
+    "services.email.smtp.auth": {
+      ...LIVE,
+      ...STEP,
+      ownerOnly: true,
+      sensitive: true,
+      local: null,
+      localIsDefault: false,
+      check: smtpAuthCheck,
+      secret: { boundTo: ["services.email.smtp.host", "services.email.smtp.port"] },
+    },
+    "services.email.url": { ...LIVE, ...STEP, ownerOnly: true, local: null, check: (v) => (typeof v === "string" && /^https:\/\/\S+$/.test(v) ? null : "must be an https URL") },
+    "services.email.key": {
+      ...LIVE,
+      ...STEP,
+      ownerOnly: true,
+      sensitive: true,
+      local: null,
+      localIsDefault: false,
+      check: (v) => (typeof v === "string" && v !== "" && v.length <= 1024 ? null : "/ must be 1 to 1024 characters"),
+      secret: { boundTo: ["services.email.url"] },
+    },
   };
 }
 
@@ -1617,7 +1805,64 @@ function coreNotApplied(s: ConfigMockState, call: MockCall, key: string, def: Mo
 }
 
 /** One key as a core lists it (`GET admin/core-config/<coreId>`), as the core's `entryView`. */
+/** What a core reads of a key of its own rows (its row, else its files'). */
+function coreValueOn(s: ConfigMockState, call: MockCall, coreId: string, key: string): unknown {
+  const def = coreDefOf(s, key);
+  if (def == null) return undefined;
+  const row = s.coreRows[coreId]?.[key];
+  return row != null && coreNotApplied(s, call, key, def, coreId, row.value) == null ? row.value : coreLocalOf(s, call, key, def, coreId);
+}
+
+/** The destination a core's secret is sent to now (its `boundTo` keys as this core reads them), as JSON, or undefined. */
+function destinationOn(s: ConfigMockState, call: MockCall, coreId: string, def: MockKeyDef, candidate?: { key: string; value: unknown }): string | undefined {
+  const bound = boundToOf(def);
+  if (bound.length === 0) return undefined;
+  return JSON.stringify(bound.map((k) => (candidate?.key === k ? candidate.value : coreValueOn(s, call, coreId, k)) ?? null));
+}
+
+/** As the core's `secretEntryView` of a key of a core's rows: never a value. */
+function coreSecretEntryView(s: ConfigMockState, call: MockCall, coreId: string, key: string, def: MockKeyDef): Record<string, unknown> {
+  const isCore = s.coreKeys[key] != null;
+  const row = s.coreRows[coreId]?.[key];
+  const pinned = corePinned(s, key, def, coreId);
+  const na = row != null ? secretNotApplied(s, coreId, row, destinationOn(s, call, coreId, def)) : null;
+  const coreApplied = row != null && na == null && !pinned;
+  const platformRow = isCore ? undefined : s.rows[key];
+  const platformApplied = platformRow != null && !pinned && secretNotApplied(s, coreId, platformRow, undefined) == null;
+  const local = localSecretView(isCore ? coreId : "platform", key, coreLocalOf(s, call, key, def, coreId));
+  const source = coreApplied ? "core-db" : platformApplied ? "platform-db" : "local";
+  const out: Record<string, unknown> = {
+    key,
+    family: isCore ? "core" : "platform",
+    source,
+    appliesAt: def.appliesAt,
+    sensitive: true,
+    stepUp: true,
+    capability: def.capability,
+    ownerOnly: true,
+    platformScope: def.platformScope === true,
+    early: def.early === true,
+    locked: def.locked === true || s.coreConfigLocked.includes(coreId),
+    pinnedLocal: pinned,
+    secret: true,
+    set: row != null,
+    boundTo: boundToOf(def),
+    effective: coreApplied ? { ...sealedView(row.value), source } : platformApplied ? { ...sealedView(platformRow.value), source } : { ...local, source },
+  };
+  if (local.set) out.local = local;
+  if (platformApplied) out.platformRow = sealedView(platformRow.value);
+  if (row != null) {
+    out.fingerprint = isSealed(row.value) ? row.value.fp : null;
+    out.updatedAt = row.updatedAt;
+    out.updatedBy = row.updatedBy;
+    out.opensHere = na?.reason !== "secret-key" && na?.reason !== "secret-damaged";
+    if (na != null) Object.assign(out, { notApplied: na.detail, notAppliedReason: na.reason });
+  }
+  return out;
+}
+
 function coreEntryView(s: ConfigMockState, call: MockCall, coreId: string, key: string, def: MockKeyDef): Record<string, unknown> {
+  if (def.secret != null) return coreSecretEntryView(s, call, coreId, key, def);
   const isCore = s.coreKeys[key] != null;
   const row = s.coreRows[coreId]?.[key];
   const notApplied = row != null ? coreNotApplied(s, call, key, def, coreId, row.value) : null;
@@ -1659,6 +1904,11 @@ function withCoreOverride(s: ConfigMockState, coreId: string, key: string, view:
   const def = s.keys[key];
   if (def?.perCore !== true) return view;
   const own = s.coreRows[coreId]?.[key];
+  if (def.secret != null) {
+    // A secret: the core's own row by its fingerprint, never its value.
+    const opens = own != null && !corePinned(s, key, def, coreId) && secretNotApplied(s, coreId, own, undefined) == null;
+    return { ...view, perCore: true, ...(opens ? { coreOverride: sealedView(own.value) } : {}) };
+  }
   const ownApplied = own != null && !corePinned(s, key, def, coreId) && def.check?.(own.value) == null && def.valueCheck?.(own.value) == null;
   return { ...view, perCore: true, ...(ownApplied ? { coreOverride: { value: own.value }, effective: own.value } : {}) };
 }
@@ -1743,6 +1993,60 @@ function coreWritten(s: ConfigMockState, coreId: string, appliesAt: MockKeyDef["
 const needsStepUp = (def: MockKeyDef) => def.sensitive === true || def.stepUp === true || def.platformScope === true;
 const STEP_UP_REFUSAL = () => new ApiError(403, "forbidden", "This act needs a recent second factor: renew it with POST /system/admin/session/step-up, then repeat the request.", { stepUp: true });
 
+/** The reason a take-over gives for a secret (as the core's API seed: never copied out of a core's files). */
+export const SECRET_SEED_SKIP = "secret: set it again, or seed it from this core's shell (bin/platform-config.js seed --with-secrets)";
+
+/**
+ * As the core's write of a platform secret: refused through a core that takes none or without the key root, the
+ * schema's refusal names places only, a dry run never echoes, the write seals it (the mock keeps a fingerprint only)
+ * and answers its fingerprint.
+ */
+function putPlatformSecret(call: MockCall, s: ConfigMockState, key: string, def: MockKeyDef, body: Record<string, unknown>, validateOnly: boolean): unknown {
+  const coreId = coreIdOf(call);
+  secretWriteCheck(s, coreId, key, "platform");
+  checkSecretValue(key, def, body.value);
+  if (validateOnly) {
+    checkRev(s, body.ifRev);
+    return { valid: true, key, appliesAt: def.appliesAt, stepUp: true, secret: true, wouldApplyHere: true };
+  }
+  if (!call.stepUpFresh) throw STEP_UP_REFUSAL();
+  checkRev(s, body.ifRev);
+  const before = s.rows[key];
+  const updatedBy = updatedByOf(call);
+  const sealed: MockSealed = { sealed: "v1", fp: mockFingerprint("platform", key, body.value), sealedFor: "platform" };
+  s.rows[key] = { value: sealed, updatedAt: Date.now(), updatedBy };
+  written(call, s, key, def, before, updatedBy);
+  const row = s.rows[key];
+  return { entry: entryView(s, coreId, key, def, row), appliesAt: def.appliesAt, rev: s.rev, key, secret: true, set: true, fingerprint: sealed.fp, updatedAt: row.updatedAt, updatedBy };
+}
+
+/**
+ * As the core's guard of a destination of a core's secrets: a change of `key` (undefined: its row removed) that moves
+ * where a stored secret of this core is sent is refused 409 `platform-config-secret-bound` unless `clearSecrets`;
+ * answers the secrets to remove.
+ */
+function boundSecretsCheck(s: ConfigMockState, call: MockCall, coreId: string, key: string, value: unknown, clearSecrets: boolean): string[] {
+  const bound = Object.entries(s.coreKeys).filter(([k, d]) => boundToOf(d).includes(key) && s.coreRows[coreId]?.[k] != null).map(([k]) => k);
+  if (bound.length === 0) return [];
+  const now = coreValueOn(s, call, coreId, key);
+  const after = value === undefined ? coreLocalOf(s, call, key, s.coreKeys[key], coreId) : value;
+  if (JSON.stringify(now) === JSON.stringify(after)) return [];
+  if (clearSecrets) return bound;
+  throw new ApiError(
+    409,
+    "platform-config-secret-bound",
+    `"${key}" says where the stored credential of ${bound.map((k) => `"${k}"`).join(", ")} is sent: changing it would send that credential elsewhere. Repeat with \`clearSecrets: true\` (the stored credential is removed in the same call), then set the credential for the new destination.`,
+    { key, secrets: bound },
+  );
+}
+
+/** `clearSecrets` of a write or a removal: false when absent; a malformed value answers 400, as the core. */
+function clearSecretsOf(raw: unknown, key: string): boolean {
+  if (raw == null || raw === false || raw === "false") return false;
+  if (raw === true || raw === "true") return true;
+  throw new ApiError(400, "invalid-parameters-format", "`clearSecrets` must be `true` or `false`.", { key });
+}
+
 /** Mock routes of the rows of one core (`admin/core-config/:coreId...`), with the core's checks in its order. */
 const CORE_ROUTES: MockRoute[] = [
   {
@@ -1760,7 +2064,7 @@ const CORE_ROUTES: MockRoute[] = [
         entries: coreRowKeys(s).map((k) => coreEntryView(s, call, coreId, k, coreDefOf(s, k) as MockKeyDef)),
         restartPending: pending.workers.includes(coreId),
         hostRestartPending: pending.host.includes(coreId),
-        configStore: { ignore: false, localOnly: s.pinnedByCore[coreId] ?? [] },
+        configStore: { ignore: false, localOnly: s.pinnedByCore[coreId] ?? [], secrets: !s.secretsOffByCore.includes(coreId) },
         bootCache: bootCacheOf(s, coreId),
       };
     },
@@ -1788,13 +2092,42 @@ const CORE_ROUTES: MockRoute[] = [
       const def = coreKeyOf(s, key);
       const coreId = coreRoute(call, s);
       const body = (call.body ?? {}) as Record<string, unknown>;
-      const extra = Object.keys(body).filter((k) => k !== "value" && k !== "ifRev" && k !== "validateOnly");
+      const extra = Object.keys(body).filter((k) => k !== "value" && k !== "ifRev" && k !== "validateOnly" && k !== "clearSecrets");
       if (extra.length > 0) throw new ApiError(400, "invalid-parameters-format", `Unknown parameter(s): ${extra.join(", ")}.`, { parameters: extra });
       if (!("value" in body)) throw new ApiError(400, "invalid-parameters-format", 'The body must be `{ "value": ... }`.', { key });
       const validateOnly = body.validateOnly === true || call.query.get("validateOnly") === "true";
       coreAllowed(call, s, coreId, key, def, true);
+      const clearSecrets = clearSecretsOf(body.clearSecrets, key);
+      if (def.secret != null) {
+        // A secret of this core (or a core's own row of a platform secret): sealed under this core's key.
+        secretWriteCheck(s, coreId, key, "core");
+        checkSecretValue(key, def, body.value);
+        if (validateOnly) {
+          checkRev(s, body.ifRev);
+          return { valid: true, key, coreId, appliesAt: def.appliesAt, stepUp: true, secret: true, wouldApplyHere: !corePinned(s, key, def, coreId) };
+        }
+        if (!call.stepUpFresh) throw STEP_UP_REFUSAL();
+        checkRev(s, body.ifRev);
+        const dest = destinationOn(s, call, coreId, def);
+        const sealed: MockSealed = { sealed: "v1", fp: mockFingerprint(coreId, key, body.value), sealedFor: coreId, ...(dest !== undefined ? { dest } : {}) };
+        const rows = (s.coreRows[coreId] ??= {});
+        rows[key] = { value: sealed, updatedAt: Date.now(), updatedBy: updatedByOf(call) };
+        coreWritten(s, coreId, [def.appliesAt]);
+        return {
+          entry: coreEntryView(s, call, coreId, key, def),
+          appliesAt: def.appliesAt,
+          rev: s.rev,
+          key,
+          secret: true,
+          set: true,
+          fingerprint: sealed.fp,
+          updatedAt: rows[key].updatedAt,
+          updatedBy: rows[key].updatedBy,
+        };
+      }
       checkValue(key, def, body.value);
       coreHostingCheck(s, coreId, key, body.value);
+      const toClear = boundSecretsCheck(s, call, coreId, key, body.value, clearSecrets);
       if (def.lengthenOnlyLocal === true) {
         const local = coreLocalOf(s, call, key, def, coreId);
         const why = def.localCheck?.(local, body.value, (k) => s.localByCore[coreId]?.[k]) ?? null;
@@ -1813,14 +2146,16 @@ const CORE_ROUTES: MockRoute[] = [
           stepUp: needsStepUp(def),
           wouldApplyHere: notHere == null,
           ...(notHere != null ? { notApplied: notHere } : {}),
+          ...(toClear.length > 0 ? { wouldClearSecrets: toClear } : {}),
         };
       }
       if (needsStepUp(def) && !call.stepUpFresh) throw STEP_UP_REFUSAL();
       checkRev(s, body.ifRev);
       const rows = (s.coreRows[coreId] ??= {});
       rows[key] = { value: body.value, updatedAt: Date.now(), updatedBy: updatedByOf(call) };
+      for (const k of toClear) delete rows[k];
       coreWritten(s, coreId, [def.appliesAt]);
-      return { entry: coreEntryView(s, call, coreId, key, def), appliesAt: def.appliesAt, rev: s.rev };
+      return { entry: coreEntryView(s, call, coreId, key, def), appliesAt: def.appliesAt, rev: s.rev, ...(toClear.length > 0 ? { clearedSecrets: toClear } : {}) };
     },
   },
   {
@@ -1840,15 +2175,25 @@ const CORE_ROUTES: MockRoute[] = [
       coreAllowed(call, s, coreId, key, def, false);
       // A platform key the boot checks require that also takes a row of a core (`perCore`): as the platform row.
       bootRequiredCheck(key, force, s.coreRows[coreId]?.[key] != null);
+      // The removal of a destination's row moves the destination to the files' value.
+      const toClear = known != null && s.coreRows[coreId]?.[key] != null ? boundSecretsCheck(s, call, coreId, key, undefined, clearSecretsOf(call.query.get("clearSecrets"), key)) : [];
       if (needsStepUp(def) && !call.stepUpFresh) throw STEP_UP_REFUSAL();
       const raw = call.query.get("ifRev");
       checkRev(s, raw == null ? null : Number(raw));
       const before = s.coreRows[coreId]?.[key];
       if (before != null) {
         delete s.coreRows[coreId][key];
+        for (const k of toClear) delete s.coreRows[coreId][k];
         coreWritten(s, coreId, [def.appliesAt]);
       }
-      return { key, coreId, deleted: before != null, ...(known != null ? { entry: coreEntryView(s, call, coreId, key, known) } : {}), rev: s.rev };
+      return {
+        key,
+        coreId,
+        deleted: before != null,
+        ...(known != null ? { entry: coreEntryView(s, call, coreId, key, known) } : {}),
+        rev: s.rev,
+        ...(toClear.length > 0 ? { clearedSecrets: toClear } : {}),
+      };
     },
   },
   {
@@ -1880,7 +2225,8 @@ const CORE_ROUTES: MockRoute[] = [
       for (const key of keys as string[]) {
         const def = coreKeyOf(s, key);
         const local = coreLocalOf(s, call, key, def, coreId);
-        if (local == null || local === "") skipped.push({ key, reason: "no local value" });
+        if (def.secret != null) skipped.push({ key, reason: SECRET_SEED_SKIP });
+        else if (local == null || local === "") skipped.push({ key, reason: "no local value" });
         else if (def.localIsDefault === true && !Object.prototype.hasOwnProperty.call(s.localByCore[coreId] ?? {}, key)) skipped.push({ key, reason: "default value: nothing to take over" });
         else if (refusedValue(def, local) != null) skipped.push({ key, reason: "the local value does not match the schema" });
         else if (rows[key] != null) skipped.push({ key, reason: "already in the store" });
@@ -2043,6 +2389,7 @@ export default defineMock({
         const query = call.query.get("validateOnly");
         const validateOnly = body.validateOnly === true || query === "true";
         checkAllowed(call, key, def, true);
+        if (def.secret != null) return putPlatformSecret(call, s, key, def, body, validateOnly);
         checkValue(key, def, body.value);
         // `@mail`: whether the called core's mail is configured (not a key); a key the store
         // cannot hold is read from the called core's files (`localByCore`).
@@ -2163,7 +2510,8 @@ export default defineMock({
         for (const key of keys as string[]) {
           const def = s.keys[key];
           const local = localOf(s, key, def, coreId);
-          if (local == null || local === "") skipped.push({ key, reason: "no local value" });
+          if (def.secret != null) skipped.push({ key, reason: SECRET_SEED_SKIP });
+          else if (local == null || local === "") skipped.push({ key, reason: "no local value" });
           else if (def.localIsDefault === true && !Object.prototype.hasOwnProperty.call(s.localByCore[coreId] ?? {}, key)) {
             skipped.push({ key, reason: "default value: nothing to take over" });
           } else if (refusedValue(def, local) != null) skipped.push({ key, reason: "the local value does not match the schema" });

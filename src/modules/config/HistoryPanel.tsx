@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Notice, usePortal } from "../../contract";
-import { parseHistory, type ConfigEntry, type HistoryChange, type HistoryEntry, type HistoryValue } from "./api";
+import { fingerprintText, parseHistory, type ConfigEntry, type HistoryChange, type HistoryEntry, type HistoryValue } from "./api";
 import { keyValueText } from "./keys";
 
 /**
@@ -50,7 +50,7 @@ export default function HistoryPanel(props: {
   const byKey = new Map(props.entries.map((e) => [e.key, e]));
   const shown = (v: HistoryValue, entry: ConfigEntry | undefined): string => {
     if (v == null) return t("history.files");
-    if (!("value" in v)) return v.fingerprint != null ? t("history.hiddenFingerprint", { fingerprint: v.fingerprint }) : t(entry == null ? "history.hiddenUnknown" : "state.hidden");
+    if (!("value" in v)) return v.fingerprint != null ? t("history.hiddenFingerprint", { fingerprint: fingerprintText(v.fingerprint) }) : t(entry == null ? "history.hiddenUnknown" : "state.hidden");
     return entry?.sensitive === true ? t("state.hidden") : keyValueText(entry?.key ?? "", v.value, (k, o) => t(k, o ?? {}));
   };
 

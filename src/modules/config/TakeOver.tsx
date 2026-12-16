@@ -40,6 +40,8 @@ export default function TakeOver(props: {
   /** After the copy (the page reloads), with what the core answered. */
   onDone: (result: SeedResult) => void;
   onStale: () => void;
+  /** Secrets of the section that the files hold and the store does not: never copied through the API, named so. */
+  secrets?: string[];
 }) {
   const { t } = useTranslation("config");
   const { api } = usePortal();
@@ -119,6 +121,11 @@ export default function TakeOver(props: {
           })}
         </ul>
       </fieldset>
+      {(props.secrets ?? []).length > 0 && (
+        <Notice>
+          <span data-testid="take-over-secrets">{t("takeOver.secrets", { keys: (props.secrets ?? []).join(", ") })}</span>
+        </Notice>
+      )}
       {unread.length > 0 && (
         <Notice tone="warning">
           {unread.map((a) => (

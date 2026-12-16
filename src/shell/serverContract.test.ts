@@ -215,7 +215,15 @@ export default async function (systemAPI) {
     other);
   systemAPI.register('system.b.list', other);
 }`;
-    expect(methodStepUps({ "m/ops.ts": ops, "m/erase.ts": erase })).toEqual(["system.a.set", "system.b.erase"]);
+    // A view that says a key needs a second factor is not a refusal (a secret's entry in a list).
+    const views = `export default function (systemAPI) {
+  function entryView (key) {
+    return { key, stepUp: true, secret: true };
+  }
+  systemAPI.register('system.c.list',
+    wrap(async (_context, params, result) => { result.entries = [entryView('k')]; }));
+}`;
+    expect(methodStepUps({ "m/ops.ts": ops, "m/erase.ts": erase, "m/views.ts": views })).toEqual(["system.a.set", "system.b.erase"]);
   });
 
   it("[SRV2] the snapshot is consistent: route permissions, step-up and role bundles are known names", () => {

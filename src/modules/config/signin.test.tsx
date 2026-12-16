@@ -17,7 +17,7 @@ const BY = { kind: "session", userId: "id-owner", coreId: "core-a" };
 const MIN_LENGTH = "auth.passwordComplexityMinLength";
 
 /** The sign-in policy sections and how many keys of the core's release each lists. */
-const SECTIONS: Record<string, number> = { passwords: 5, "signin-attempts": 6, sessions: 2, "trusted-apps": 1, "admin-sessions": 3, "second-factor": 8 };
+const SECTIONS: Record<string, number> = { passwords: 5, "signin-attempts": 6, sessions: 2, "trusted-apps": 1, "admin-sessions": 3, "second-factor": 19 };
 
 const asState = (s: ConfigMockState) => s as unknown as Record<string, unknown>;
 const stateOf = (h: { state: Record<string, unknown> }) => h.state as unknown as ConfigMockState;
@@ -80,6 +80,8 @@ describe("[PBSI] sign-in policy: sections", () => {
   it("[PBSI2] a core of an earlier release (no sign-in key in its list): the sign-in policy is shown read-only from its files", async () => {
     const state = seedConfig();
     for (const key of [...SIGN_IN_FLOOR_KEYS, TRUSTED_APPS_KEY]) delete state.keys[key];
+    // Nor the second factor's keys without an order (the SMS method).
+    for (const key of Object.keys(state.keys)) if (key.startsWith("services.mfa.")) delete state.keys[key];
     const mock = defineMock({ ...configMock, admin: [...configMock.admin!, effectiveRoute] });
     renderModulePage(<ConfigPage />, { mock, state: asState(state), permissions: OWNER, path: "/page?section=account-policy" });
     const files = await waitFor(() => {

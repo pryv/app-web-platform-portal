@@ -17,8 +17,12 @@ export const SERVER_FILES = Object.freeze({
 
 /** A top-level definition or a registration of a method file: `function x`, `const x =`, `<api>.register('<id>'`. */
 const MARKER = /^ {0,2}(?:export )?(?:async )?function (\w+)|^ {0,2}(?:export )?const (\w+)\s*[=:]|^ {0,2}\w+\.register\(\s*'([\w.]+)'/gm;
-/** A refusal asking for a recent second factor (`errors.forbidden(..., { stepUp: true })`). */
-const STEP_UP = /\bstepUp:\s*true\b/;
+/**
+ * A refusal asking for a recent second factor (`errors.forbidden(..., { stepUp: true })`): the data object holds
+ * that field alone. A view or a key definition that says a key needs a second factor (`{ key, stepUp: true, ... }`)
+ * is not a refusal.
+ */
+const STEP_UP = /\{\s*stepUp:\s*true\s*\}/;
 
 /**
  * The method ids whose own code can refuse a call with `{ stepUp: true }`:
