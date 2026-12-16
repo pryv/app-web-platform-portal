@@ -121,13 +121,19 @@ export function fingerprintOf(v: unknown): string | null {
   return v != null && typeof v === "object" && (v as { set?: unknown }).set === true ? fpOf((v as { fingerprint?: unknown }).fingerprint) : null;
 }
 
-/** What the core answers to a secret write: the new fingerprint (never the value), and the secrets a change of destination removed. */
-export function parseWriteAnswer(body: unknown): { rev: number | null; fingerprint: string | null; clearedSecrets: string[] } {
-  const b = (body ?? {}) as { rev?: unknown; fingerprint?: unknown; clearedSecrets?: unknown };
+/**
+ * What the core answers to a write: the revision after the whole operation (the removals of `clearSecrets`
+ * included), a secret's new fingerprint (never the value), the secrets a change of destination removed, and the
+ * ones whose removal failed (`notClearedSecrets`: still stored, sealed for the former destination, so not applied).
+ */
+export function parseWriteAnswer(body: unknown): { rev: number | null; fingerprint: string | null; clearedSecrets: string[]; notClearedSecrets: string[] } {
+  const b = (body ?? {}) as { rev?: unknown; fingerprint?: unknown; clearedSecrets?: unknown; notClearedSecrets?: unknown };
+  const keys = (v: unknown) => (Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : []);
   return {
     rev: typeof b.rev === "number" ? b.rev : null,
     fingerprint: fpOf(b.fingerprint),
-    clearedSecrets: Array.isArray(b.clearedSecrets) ? b.clearedSecrets.filter((k): k is string => typeof k === "string") : [],
+    clearedSecrets: keys(b.clearedSecrets),
+    notClearedSecrets: keys(b.notClearedSecrets),
   };
 }
 

@@ -156,17 +156,36 @@ export interface PortalContext {
   localPolicy: LocalPolicyView | null;
 }
 
+/** Options of one admin call. */
+export interface AdminCallOptions {
+  /**
+   * The request is sent once, never repeated after a step-up (a body that
+   * must go out once, such as a secret): a refusal for a recent second factor
+   * is thrown as it is. Call `stepUp()` first instead.
+   */
+  once?: boolean;
+}
+
 /** What a module gets from the shell. A module never stores a credential: it calls through these. */
 export interface ModuleApi {
   /**
    * Admin call on the current core: `path` is relative to `<core>/system/`,
    * for example `admin/cores`. When the core asks for a recent second factor
    * (403 with data `{ stepUp: true }`), the shell asks the administrator to
-   * confirm with their password (and code), then repeats the call once.
+   * confirm with their password (and code), then repeats the call once
+   * (unless `options.once`).
    */
-  admin<T = unknown>(path: string, init?: RequestInit): Promise<T>;
+  admin<T = unknown>(path: string, init?: RequestInit, options?: AdminCallOptions): Promise<T>;
   /** Admin call on a given core (fan-out modules): one of `cores`, called at its listed URL, else refused. Same step-up handling. */
-  adminOn<T = unknown>(core: CoreRef, path: string, init?: RequestInit): Promise<T>;
+  adminOn<T = unknown>(core: CoreRef, path: string, init?: RequestInit, options?: AdminCallOptions): Promise<T>;
+  /**
+   * Admin space: get a recent second factor before an act, without a call
+   * that the core would refuse first (silent when the sign-in behind the
+   * session is recent enough, else the shell's prompt). Rejects with id
+   * `step-up-cancelled` when the administrator cancels. Absent outside the
+   * admin space.
+   */
+  stepUp?(): Promise<void>;
   /**
    * Call on an account's API: `path` is relative to its API endpoint, for
    * example `access-info`. In the admin space and the setup steps it is the

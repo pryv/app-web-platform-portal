@@ -305,6 +305,8 @@ export interface ConfigMockState {
   secretsKeyByCore: Record<string, boolean>;
   /** Cores that take no secret from the store (`platform.configStore.secrets: false`). */
   secretsOffByCore: string[];
+  /** Secret keys whose removal after a change of their destination fails (`clearSecrets`): the row stays, answered in `notClearedSecrets`. */
+  clearFails: string[];
 }
 
 /** A sealed secret as the mock store holds it: a fingerprint and the destination it was sealed for, never the value. */
@@ -878,11 +880,28 @@ function smsEndpointsCheck(v: unknown): string | null {
   for (const [id, e] of Object.entries(v)) {
     if (!["single", "challenge", "verify"].includes(id)) return `/${id} is not an endpoint`;
     if (!isObj(e)) return `/${id} must be an object`;
-    if (typeof e.url !== "string" || !/^https:\/\/\S+$/.test(e.url)) return `/${id}/url must be an https URL`;
+    if (typeof e.url !== "string" || !smsUrlOk(e.url)) return `/${id}/url must be an https URL (or http to this host), without credentials`;
     if (e.method != null && e.method !== "POST" && e.method !== "GET") return `/${id}/method must be POST or GET`;
     if (e.headers != null && (!isObj(e.headers) || Object.values(e.headers).some((h) => typeof h !== "string" || hasControl(h)))) return `/${id}/headers must hold text values`;
+    if (e.success != null) {
+      if (id !== "verify" || !isObj(e.success) || typeof e.success.jsonPath !== "string" || e.success.jsonPath === "") return `/${id}/success must be { jsonPath, equals }`;
+      const eq = e.success.equals;
+      if (!(typeof eq === "string" || typeof eq === "boolean" || (typeof eq === "number" && Number.isFinite(eq)))) return `/${id}/success/equals must be a string, a number or a boolean`;
+    }
   }
   return null;
+}
+
+/** As the core's check of a row's SMS endpoint URL: https, or http to this host only; no user or password in it. */
+function smsUrlOk(url: string): boolean {
+  if (!/^https?:\/\/\S+$/.test(url)) return false;
+  try {
+    const u = new URL(url);
+    if (u.username !== "" || u.password !== "") return false;
+    return u.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  } catch {
+    return false;
+  }
 }
 
 /** As the core's schema of the SMTP credential: a user and a password, written together. */
@@ -1086,6 +1105,7 @@ export function seedConfig(): ConfigMockState {
     keyRootSet: true,
     secretsKeyByCore: {},
     secretsOffByCore: [],
+    clearFails: [],
     history: [
       {
         rev: 3,
@@ -1170,6 +1190,7 @@ function stateOf(call: MockCall): ConfigMockState {
   s.keyRootSet ??= true;
   s.secretsKeyByCore ??= {};
   s.secretsOffByCore ??= [];
+  s.clearFails ??= [];
   return s as ConfigMockState;
 }
 
@@ -1745,7 +1766,7 @@ function coreKeysSeed(): Record<string, MockKeyDef> {
       local: null,
       localIsDefault: false,
       check: smtpAuthCheck,
-      secret: { boundTo: ["services.email.smtp.host", "services.email.smtp.port"] },
+      secret: { boundTo: ["services.email.smtp.host", "services.email.smtp.port", "services.email.smtp.secure"] },
     },
     "services.email.url": { ...LIVE, ...STEP, ownerOnly: true, local: null, check: (v) => (typeof v === "string" && /^https:\/\/\S+$/.test(v) ? null : "must be an https URL") },
     "services.email.key": {
@@ -1829,7 +1850,9 @@ function coreSecretEntryView(s: ConfigMockState, call: MockCall, coreId: string,
   const coreApplied = row != null && na == null && !pinned;
   const platformRow = isCore ? undefined : s.rows[key];
   const platformApplied = platformRow != null && !pinned && secretNotApplied(s, coreId, platformRow, undefined) == null;
-  const local = localSecretView(isCore ? coreId : "platform", key, coreLocalOf(s, call, key, def, coreId));
+  // As the core: the files' value by a fingerprint comparable with the row in effect (under the platform key when this
+  // core reads the inherited platform row, else under this core's own key).
+  const local = localSecretView(!coreApplied && platformApplied ? "platform" : coreId, key, coreLocalOf(s, call, key, def, coreId));
   const source = coreApplied ? "core-db" : platformApplied ? "platform-db" : "local";
   const out: Record<string, unknown> = {
     key,
@@ -2040,6 +2063,27 @@ function boundSecretsCheck(s: ConfigMockState, call: MockCall, coreId: string, k
   );
 }
 
+/**
+ * As the core's `clearBound`: after the write, each bound secret is removed as its own store write (a revision each);
+ * a removal that fails (`clearFails`) leaves the row. The answer's fields; `s.rev` is then the revision after the
+ * whole operation, which the write answers.
+ */
+function clearBound(s: ConfigMockState, coreId: string, keys: string[], def: MockKeyDef): Record<string, string[]> {
+  const cleared: string[] = [];
+  const notCleared: string[] = [];
+  for (const k of keys) {
+    if (s.clearFails.includes(k)) {
+      notCleared.push(k);
+      continue;
+    }
+    if (s.coreRows[coreId]?.[k] == null) continue;
+    delete s.coreRows[coreId][k];
+    coreWritten(s, coreId, [s.coreKeys[k]?.appliesAt ?? def.appliesAt]);
+    cleared.push(k);
+  }
+  return { ...(cleared.length > 0 ? { clearedSecrets: cleared } : {}), ...(notCleared.length > 0 ? { notClearedSecrets: notCleared } : {}) };
+}
+
 /** `clearSecrets` of a write or a removal: false when absent; a malformed value answers 400, as the core. */
 function clearSecretsOf(raw: unknown, key: string): boolean {
   if (raw == null || raw === false || raw === "false") return false;
@@ -2153,9 +2197,9 @@ const CORE_ROUTES: MockRoute[] = [
       checkRev(s, body.ifRev);
       const rows = (s.coreRows[coreId] ??= {});
       rows[key] = { value: body.value, updatedAt: Date.now(), updatedBy: updatedByOf(call) };
-      for (const k of toClear) delete rows[k];
       coreWritten(s, coreId, [def.appliesAt]);
-      return { entry: coreEntryView(s, call, coreId, key, def), appliesAt: def.appliesAt, rev: s.rev, ...(toClear.length > 0 ? { clearedSecrets: toClear } : {}) };
+      const cleared = clearBound(s, coreId, toClear, def);
+      return { entry: coreEntryView(s, call, coreId, key, def), appliesAt: def.appliesAt, rev: s.rev, ...cleared };
     },
   },
   {
@@ -2181,10 +2225,11 @@ const CORE_ROUTES: MockRoute[] = [
       const raw = call.query.get("ifRev");
       checkRev(s, raw == null ? null : Number(raw));
       const before = s.coreRows[coreId]?.[key];
+      let cleared: Record<string, string[]> = {};
       if (before != null) {
         delete s.coreRows[coreId][key];
-        for (const k of toClear) delete s.coreRows[coreId][k];
         coreWritten(s, coreId, [def.appliesAt]);
+        cleared = clearBound(s, coreId, toClear, def);
       }
       return {
         key,
@@ -2192,7 +2237,7 @@ const CORE_ROUTES: MockRoute[] = [
         deleted: before != null,
         ...(known != null ? { entry: coreEntryView(s, call, coreId, key, known) } : {}),
         rev: s.rev,
-        ...(toClear.length > 0 ? { clearedSecrets: toClear } : {}),
+        ...cleared,
       };
     },
   },

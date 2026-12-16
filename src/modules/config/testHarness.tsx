@@ -29,6 +29,11 @@ export interface HarnessOptions {
   path?: string;
   /** Whether the administrator's second factor is recent, read at each call (default: always). */
   stepUpFresh?: () => boolean;
+  /**
+   * `api.stepUp()` (recorded as `stepUp` in the calls): the administrator confirms the sign-in (a test makes
+   * `stepUpFresh` true here). Default: resolves when `stepUpFresh` is true, else rejects as a cancelled prompt.
+   */
+  onStepUp?: () => void;
   /** The cores of the platform (default: the current core only, `core-a`); `api.adminOn(core)` calls the mock as that core. */
   cores?: CoreRef[];
 }
@@ -90,6 +95,14 @@ export function renderModulePage(page: ReactNode, opts: HarnessOptions): Harness
   const api: ModuleApi = {
     admin: <T,>(path: string, init?: RequestInit) => dispatch("admin", path, init) as Promise<T>,
     adminOn: <T,>(core: CoreRef, path: string, init?: RequestInit) => dispatch("admin", path, init, core) as Promise<T>,
+    stepUp: () => {
+      calls.push("stepUp");
+      if (opts.onStepUp != null) {
+        opts.onStepUp();
+        return Promise.resolve();
+      }
+      return (opts.stepUpFresh?.() ?? true) ? Promise.resolve() : Promise.reject(new ApiError(0, "step-up-cancelled", "step-up cancelled"));
+    },
     account: <T,>(path: string, init?: RequestInit) => dispatch("account", path, init) as Promise<T>,
     setup: <T,>(path: string, init?: RequestInit) => dispatch("setup", path, init) as Promise<T>,
     setupFirstAdmin: <T,>() => {

@@ -219,9 +219,10 @@ export default function ConfigPage() {
   }
 
   /**
-   * Set or replace a secret: one write with the typed value (no dry run, so
-   * the value is sent once), with the revision read; the core answers its
-   * fingerprint, never the value. The dialog drops what was typed.
+   * Set or replace a secret: one write with the typed value (no dry run, and
+   * the second factor asked for before it, so the value is sent once), with
+   * the revision read; the core answers its fingerprint, never the value. The
+   * dialog drops what was typed.
    */
   async function saveSecret(entry: ConfigEntry, value: unknown): Promise<SecretSubmit> {
     if (list == null) return { error: t("stale") };
@@ -229,8 +230,9 @@ export default function ConfigPage() {
     setLockout(null);
     setInUse(null);
     try {
+      if (entry.stepUp === true) await api.stepUp?.();
       const answer = parseWriteAnswer(
-        await api.admin(keyPath(entry.key), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value, ifRev: list.rev }) }),
+        await api.admin(keyPath(entry.key), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value, ifRev: list.rev }) }, { once: true }),
       );
       setSecretEditing(null);
       setMessage({

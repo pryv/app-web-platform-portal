@@ -1,8 +1,20 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, FormField, Modal, Select, TextArea, TextInput } from "../../contract";
 import { fingerprintText, type SecretView } from "./api";
-import { SMS_ENDPOINTS, emptyDraft, secretReasonKey, secretValue, type EndpointDraft, type SecretDraft, type SecretForm, type SmsEndpointId } from "./secrets";
+import {
+  NOT_A_LOGIN,
+  SMS_ENDPOINTS,
+  SUCCESS_TYPES,
+  emptyDraft,
+  secretReasonKey,
+  secretValue,
+  type EndpointDraft,
+  type SecretDraft,
+  type SecretForm,
+  type SmsEndpointId,
+  type SuccessType,
+} from "./secrets";
 
 /** "Fingerprint 0f1e 2d3c." after a write, or nothing when the core gave none. */
 export function NewFingerprint(props: { fp: string | null }) {
@@ -16,14 +28,14 @@ export function NewFingerprint(props: { fp: string | null }) {
   );
 }
 
-/** A fingerprint: monospace, its meaning as a tooltip and for screen readers. */
-export function Fingerprint(props: { fp: string }) {
+/** A fingerprint: monospace, its meaning as a tooltip, and for screen readers once per place (`explain` false: said before). */
+export function Fingerprint(props: { fp: string; explain?: boolean }) {
   const { t } = useTranslation("config");
   const tip = t("secret.fingerprintTip");
   return (
     <code className="font-mono" title={tip} data-testid="fingerprint">
       {fingerprintText(props.fp)}
-      <span className="sr-only"> ({tip})</span>
+      {props.explain !== false && <span className="sr-only"> ({tip})</span>}
     </code>
   );
 }
@@ -63,7 +75,9 @@ export function SecretState(props: { view: SecretView; family: "platform" | "cor
       }),
     });
   }
-  const fpOrNone = (fp: string | null) => (fp != null ? <Fingerprint fp={fp} /> : t("secret.noFingerprint"));
+  // What a fingerprint is, said once per cell to screen readers.
+  const explained = v.set && v.fingerprint != null;
+  const fpOrNone = (fp: string | null) => (fp != null ? <Fingerprint fp={fp} explain={!explained} /> : t("secret.noFingerprint"));
   // What this core uses.
   const src = v.effective.source;
   if (v.pinnedLocal) {
@@ -81,7 +95,8 @@ export function SecretState(props: { view: SecretView; family: "platform" | "cor
   } else if (v.set && v.opensHere === false && !v.pinnedLocal) {
     lines.push({ key: "reason", tone: "danger", node: t(secretReasonKey("secret-key", props.family) as string) });
   }
-  // The files hold another one than the store row this core applies.
+  // The files hold another one than the store row this core applies (the core gives the files' fingerprint under the
+  // key of that row, so equal values have equal fingerprints).
   if (v.set && v.local != null && (src === "platform-db" || src === "core-db") && v.local.fingerprint !== v.effective.fingerprint) {
     lines.push({ key: "local", tone: "muted", node: <>{t("secret.filesOther")} {fpOrNone(v.local.fingerprint)}</> });
   }
@@ -119,6 +134,7 @@ export function SecretDialog(props: {
   onClose: () => void;
 }) {
   const { t } = useTranslation("config");
+  const fields = useId();
   const [draft, setDraft] = useState<SecretDraft>(() => emptyDraft(props.form));
   const [show, setShow] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -143,9 +159,10 @@ export function SecretDialog(props: {
     }
   }
 
-  const secretInput = (label: string, value: string, onChange: (v: string) => void, extra: Record<string, string> = {}) => (
+  const secretInput = (label: string, name: string, value: string, onChange: (v: string) => void) => (
     <TextInput
       aria-label={label}
+      name={name}
       type={show ? "text" : "password"}
       autoComplete="new-password"
       autoCapitalize="off"
@@ -153,7 +170,7 @@ export function SecretDialog(props: {
       spellCheck={false}
       value={value}
       onChange={(ev) => onChange(ev.target.value)}
-      {...extra}
+      {...NOT_A_LOGIN}
     />
   );
 
@@ -162,28 +179,31 @@ export function SecretDialog(props: {
       <form
         aria-label={props.title}
         autoComplete="off"
+        {...NOT_A_LOGIN}
         onSubmit={(ev) => {
           ev.preventDefault();
           void submit();
         }}
       >
         <p className="mb-2 text-sm text-muted">{t(props.replacing ? "secret.dialog.replaceIntro" : "secret.dialog.setIntro")}</p>
-        {draft.form === "password" && (
-          <FormField label={t(`secret.field.${props.keyName}`, { defaultValue: t("secret.field.value") })}>
-            {secretInput(t(`secret.field.${props.keyName}`, { defaultValue: t("secret.field.value") }), draft.value, (value) => setDraft({ form: "password", value }))}
-          </FormField>
-        )}
-        {draft.form === "smtpAuth" && (
-          <>
-            <FormField label={t("secret.field.smtpUser")}>
-              <TextInput autoComplete="off" autoCapitalize="off" spellCheck={false} value={draft.user} onChange={(ev) => setDraft({ ...draft, user: ev.target.value })} />
+        <div id={fields}>
+          {draft.form === "password" && (
+            <FormField label={t(`secret.field.${props.keyName}`, { defaultValue: t("secret.field.value") })}>
+              {secretInput(t(`secret.field.${props.keyName}`, { defaultValue: t("secret.field.value") }), "secret-value", draft.value, (value) => setDraft({ form: "password", value }))}
             </FormField>
-            <FormField label={t("secret.field.smtpPass")}>{secretInput(t("secret.field.smtpPass"), draft.pass, (pass) => setDraft({ ...draft, pass }))}</FormField>
-          </>
-        )}
-        {draft.form === "smsEndpoints" && <SmsEndpointsForm draft={draft} show={show} onChange={setDraft} />}
+          )}
+          {draft.form === "smtpAuth" && (
+            <>
+              <FormField label={t("secret.field.smtpUser")}>
+                <TextInput name="smtp-relay-account" autoComplete="off" autoCapitalize="off" spellCheck={false} value={draft.user} onChange={(ev) => setDraft({ ...draft, user: ev.target.value })} {...NOT_A_LOGIN} />
+              </FormField>
+              <FormField label={t("secret.field.smtpPass")}>{secretInput(t("secret.field.smtpPass"), "smtp-relay-secret", draft.pass, (pass) => setDraft({ ...draft, pass }))}</FormField>
+            </>
+          )}
+          {draft.form === "smsEndpoints" && <SmsEndpointsForm draft={draft} show={show} onChange={setDraft} />}
+        </div>
         <label className="mb-3 inline-flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={show} onChange={(ev) => setShow(ev.target.checked)} />
+          <input type="checkbox" aria-controls={fields} checked={show} onChange={(ev) => setShow(ev.target.checked)} />
           {t("secret.dialog.show")}
         </label>
         {props.notes}
@@ -226,8 +246,18 @@ function SmsEndpointsForm(props: { draft: Extract<SecretDraft, { form: "smsEndpo
             </legend>
             {e.use && (
               <>
+                {/* The URL and the body may carry a provider's key too (a query parameter, a template): hidden as the header values are. */}
                 <FormField label={t("secret.sms.url", { endpoint: name })}>
-                  <TextInput type="text" inputMode="url" autoComplete="off" spellCheck={false} value={e.url} onChange={(ev) => set(id, { url: ev.target.value })} />
+                  <TextInput
+                    name={`sms-${id}-address`}
+                    type={props.show ? "text" : "password"}
+                    inputMode="url"
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    value={e.url}
+                    onChange={(ev) => set(id, { url: ev.target.value })}
+                    {...NOT_A_LOGIN}
+                  />
                 </FormField>
                 <FormField label={t("secret.sms.method", { endpoint: name })}>
                   <Select value={e.method} onChange={(ev) => set(id, { method: ev.target.value === "GET" ? "GET" : "POST" })}>
@@ -236,25 +266,40 @@ function SmsEndpointsForm(props: { draft: Extract<SecretDraft, { form: "smsEndpo
                   </Select>
                 </FormField>
                 <FormField label={t("secret.sms.body", { endpoint: name })} hint={t("secret.sms.bodyHint")}>
-                  <TextArea rows={3} spellCheck={false} value={e.body} onChange={(ev) => set(id, { body: ev.target.value })} />
+                  <TextArea
+                    name={`sms-${id}-template`}
+                    rows={3}
+                    spellCheck={false}
+                    autoComplete="off"
+                    // A text area has no password type: its characters are masked (the browsers that know this property).
+                    className={props.show ? "" : "[-webkit-text-security:disc]"}
+                    data-masked={props.show ? undefined : "true"}
+                    value={e.body}
+                    onChange={(ev) => set(id, { body: ev.target.value })}
+                    {...NOT_A_LOGIN}
+                  />
                 </FormField>
                 <p className="font-medium">{t("secret.sms.headers")}</p>
                 {e.headers.map((h, i) => (
                   <span key={i} className="mb-1 flex gap-2" data-testid="sms-header">
                     <TextInput
                       aria-label={t("secret.sms.headerName", { endpoint: name, n: i + 1 })}
+                      name={`sms-${id}-header-${i + 1}`}
                       autoComplete="off"
                       spellCheck={false}
                       value={h.name}
                       onChange={(ev) => set(id, { headers: e.headers.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)) })}
+                      {...NOT_A_LOGIN}
                     />
                     <TextInput
                       aria-label={t("secret.sms.headerValue", { endpoint: name, n: i + 1 })}
+                      name={`sms-${id}-header-${i + 1}-value`}
                       type={props.show ? "text" : "password"}
                       autoComplete="new-password"
                       spellCheck={false}
                       value={h.value}
                       onChange={(ev) => set(id, { headers: e.headers.map((x, j) => (j === i ? { ...x, value: ev.target.value } : x)) })}
+                      {...NOT_A_LOGIN}
                     />
                     <Button variant="secondary" aria-label={t("secret.sms.headerRemove", { endpoint: name, n: i + 1 })} onClick={() => set(id, { headers: e.headers.filter((_, j) => j !== i) })}>
                       {t("trustedApps.removeShort")}
@@ -267,11 +312,29 @@ function SmsEndpointsForm(props: { draft: Extract<SecretDraft, { form: "smsEndpo
                 {id === "verify" && (
                   <>
                     <FormField label={t("secret.sms.successPath")} hint={t("secret.sms.successHint")}>
-                      <TextInput autoComplete="off" spellCheck={false} value={e.successPath} onChange={(ev) => set(id, { successPath: ev.target.value })} />
+                      <TextInput autoComplete="off" spellCheck={false} value={e.successPath} onChange={(ev) => set(id, { successPath: ev.target.value })} {...NOT_A_LOGIN} />
                     </FormField>
-                    <FormField label={t("secret.sms.successEquals")}>
-                      <TextInput autoComplete="off" spellCheck={false} value={e.successEquals} onChange={(ev) => set(id, { successEquals: ev.target.value })} />
+                    <FormField label={t("secret.sms.successType")} hint={t("secret.sms.successTypeHint")}>
+                      <Select value={e.successType} onChange={(ev) => set(id, { successType: (SUCCESS_TYPES as readonly string[]).includes(ev.target.value) ? (ev.target.value as SuccessType) : "text" })}>
+                        {SUCCESS_TYPES.map((type) => (
+                          <option key={type} value={type}>
+                            {t(`secret.sms.successTypes.${type}`)}
+                          </option>
+                        ))}
+                      </Select>
                     </FormField>
+                    {(e.successType === "text" || e.successType === "number") && (
+                      <FormField label={t("secret.sms.successEquals")}>
+                        <TextInput
+                          inputMode={e.successType === "number" ? "decimal" : undefined}
+                          autoComplete="off"
+                          spellCheck={false}
+                          value={e.successEquals}
+                          onChange={(ev) => set(id, { successEquals: ev.target.value })}
+                          {...NOT_A_LOGIN}
+                        />
+                      </FormField>
+                    )}
                   </>
                 )}
               </>

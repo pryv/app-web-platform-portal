@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Modal, Notice, useConfirm, useFanOut, usePortal, type CoreRef, type FanOutResult } from "../../contract";
-import { secretView, shownValue, writeFailure, type DryRun, type SeedResult, type WriteFailure } from "./api";
+import { parseWriteAnswer, secretView, shownValue, writeFailure, type DryRun, type SeedResult, type WriteFailure } from "./api";
 import {
   coreBlocked,
   coreListPath,
@@ -85,6 +85,8 @@ export default function PerCoreTab() {
   }, [lists]);
 
   const admin = (c: CoreRef): Admin => (path, init) => api.adminOn(c, path, init);
+  /** Calls sent once, never repeated after a step-up (a secret's value): the second factor is asked for first. */
+  const once = (c: CoreRef): Admin => (path, init) => api.adminOn(c, path, init, { once: true });
   const show = (e: Pick<CoreConfigEntry, "key" | "sensitive">, v: unknown) => shownValue(e, v, (x) => keyValueText(e.key, x, tr), t("state.hidden"));
   const permissionsOn = (coreId: string): string[] | null => {
     const s = sessions.find((r) => r.core.id === coreId);
@@ -208,10 +210,7 @@ export default function PerCoreTab() {
     try {
       const answer = await writeCoreRowAnswer(admin(c), c.id, entry.key, v.value, list.rev, clearSecrets);
       const done = `${t("perCore.done.set", { key: entry.key, core: c.id })} ${t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })}`;
-      setMessage({
-        tone: "success",
-        text: answer.clearedSecrets.length > 0 ? `${done} ${t("perCore.secretBound.cleared", { core: c.id, secrets: answer.clearedSecrets.join(", ") })}` : done,
-      });
+      setMessage({ tone: answer.notClearedSecrets.length > 0 ? "danger" : "success", text: withCleared(done, c.id, answer) });
       reload();
     } catch (err) {
       // Said where the administrator looks: in the open form; a revision that moved closes it (the page's notice reloads).
@@ -235,6 +234,14 @@ export default function PerCoreTab() {
     }
     for (const w of d.warnings) out.push(t("warnings.onCores", { cores: coreId, warning: w }));
     return out;
+  }
+
+  /** A write's notice, with the stored secrets a change of their destination removed, and the ones it failed to remove. */
+  function withCleared(done: string, coreId: string, answer: { clearedSecrets: string[]; notClearedSecrets: string[] }): string {
+    const out = [done];
+    if (answer.clearedSecrets.length > 0) out.push(t("perCore.secretBound.cleared", { core: coreId, secrets: answer.clearedSecrets.join(", ") }));
+    if (answer.notClearedSecrets.length > 0) out.push(t("perCore.secretBound.notCleared", { core: coreId, secrets: answer.notClearedSecrets.join(", ") }));
+    return out.join(" ");
   }
 
   function failed(f: WriteFailure, coreId: string) {
@@ -367,13 +374,9 @@ export default function PerCoreTab() {
   async function removeRow(c: CoreRef, list: CoreConfigList, entry: CoreConfigEntry, force: boolean, clearSecrets = false) {
     setBusy(true);
     try {
-      const answer = await removeCoreRow(admin(c), c.id, entry.key, list.rev, force, clearSecrets);
-      const cleared = (answer as { clearedSecrets?: unknown } | null)?.clearedSecrets;
+      const answer = parseWriteAnswer(await removeCoreRow(admin(c), c.id, entry.key, list.rev, force, clearSecrets));
       const done = `${t("perCore.done.unset", { key: entry.key, core: c.id })} ${t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })}`;
-      setMessage({
-        tone: "success",
-        text: Array.isArray(cleared) && cleared.length > 0 ? `${done} ${t("perCore.secretBound.cleared", { core: c.id, secrets: cleared.join(", ") })}` : done,
-      });
+      setMessage({ tone: answer.notClearedSecrets.length > 0 ? "danger" : "success", text: withCleared(done, c.id, answer) });
       reload();
     } catch (err) {
       const f = writeFailure(err);
@@ -414,11 +417,15 @@ export default function PerCoreTab() {
     }
   }
 
-  /** Set or replace a secret of a core, through that core: one write (no dry run: the value is sent once); the core answers its fingerprint. */
+  /**
+   * Set or replace a secret of a core, through that core: one write (no dry run, and the second factor asked for
+   * before it: the value is sent once); the core answers its fingerprint.
+   */
   async function saveSecretOn(c: CoreRef, list: CoreConfigList, entry: CoreConfigEntry, value: unknown): Promise<SecretSubmit> {
     setMessage(null);
     try {
-      const answer = await writeCoreRowAnswer(admin(c), c.id, entry.key, value, list.rev);
+      if (entry.stepUp === true) await api.stepUp?.();
+      const answer = await writeCoreRowAnswer(once(c), c.id, entry.key, value, list.rev);
       setSecretEditing(null);
       setMessage({
         tone: "success",
@@ -767,6 +774,8 @@ export default function PerCoreTab() {
           core={mailCore}
           list={mailList}
           admin={admin(mailCore)}
+          writeOnce={once(mailCore)}
+          stepUp={() => api.stepUp?.() ?? Promise.resolve()}
           failureText={(f) => failureText(f, mailCore.id)}
           onClose={(wrote) => {
             setMailOn(null);

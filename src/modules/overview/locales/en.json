@@ -108,5 +108,14 @@
     },
     "group": "{{fingerprint}}: {{cores}}",
     "notPublished": "not published by {{cores}}"
+  },
+  "coreKey": {
+    "title": "Each core's own key (core.secretsKey)",
+    "intro": "It seals the secrets of one core in the platform store (its SMTP credential, a region's SMS provider): only that core opens them. Each core needs its own, generated at its install and never copied to another core.",
+    "ownerOnly": "Whether two cores hold the same key is visible to the owner (config:security).",
+    "set": "{{core}}: set",
+    "notSet": "{{core}}: not set. Its own secrets cannot be stored (refused); add a generated core.secretsKey line to its files and restart it.",
+    "shared": "{{core}}: the same key as {{cores}} (copied files?): each opens the other's secrets. Generate a new key for one of them, restart it, then set its secrets again.",
+    "unknown": "{{core}}: not said (a core of an earlier release)"
   }
 }

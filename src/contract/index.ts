@@ -4,6 +4,7 @@
  * Module mocks import `defineMock` from `./mock` (development and tests only).
  */
 export type {
+  AdminCallOptions,
   AfterSetupEntry,
   CoreRef,
   DeniedPermission,

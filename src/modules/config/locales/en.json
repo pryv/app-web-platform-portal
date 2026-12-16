@@ -1127,6 +1127,7 @@
     "secretBound": {
       "clears": "{{key}} says where the stored {{secrets}} of {{core}} is sent: this change removes that stored secret in the same write. Set it again for the new destination afterwards.",
       "cleared": "The stored {{secrets}} of {{core}} was removed with it: set it again for the new destination.",
+      "notCleared": "The stored {{secrets}} of {{core}} could not be removed with it: it stays stored, entered for the former destination, so {{core}} does not apply it. Remove it from its cell, or set it again for the new destination.",
       "removeTitle": "Remove the row of {{key}} on {{core}} and its stored secret?",
       "removeBody": "{{key}} says where the stored {{secrets}} of {{core}} is sent. Removing its row moves the destination to the value of the files of {{core}}, so the stored secret is removed in the same call.",
       "removeConfirm": "Remove both"
@@ -1187,7 +1188,7 @@
       "smtpPass": "SMTP password"
     },
     "sms": {
-      "intro": "The requests the core sends to the SMS provider: one request (single mode), or a challenge then a check of the code. The header values usually carry the provider's credentials: they are hidden as you type.",
+      "intro": "The requests the core sends to the SMS provider: one request (single mode), or a challenge then a check of the code. Put the provider's credentials in a header. The addresses, the bodies and the header values are hidden as you type.",
       "endpoint": {
         "single": "single",
         "challenge": "challenge",
@@ -1206,12 +1207,22 @@
       "headerAddTo": "Add a header to the {{endpoint}} endpoint",
       "successPath": "Success: JSON path in the answer",
       "successHint": "The check of a code succeeds when the value at this path equals the value below. Empty: the provider's status code decides.",
+      "successType": "Success: type of the expected value",
+      "successTypeHint": "The core compares the value exactly: true (yes or no) is not the text \"true\", the number 0 is not the text \"0\". Pick what the provider's answer holds.",
+      "successTypes": {
+        "text": "text",
+        "number": "number",
+        "true": "true (yes or no)",
+        "false": "false (yes or no)"
+      },
       "successEquals": "Success: expected value"
     },
     "invalid": {
       "empty": "Type the value.",
       "smtpAuth": "Type both the SMTP user and its password.",
-      "endpointUrl": "The address of the {{endpoint}} endpoint must be an https URL.",
+      "endpointUrl": "The address of the {{endpoint}} endpoint must be an https URL, without a user or password in it (credentials go in a header).",
+      "successNumber": "The expected value of the success rule is a number: digits, with a dot for decimals.",
+      "successText": "The expected value of the success rule holds 1000 characters at most.",
       "headerName": "\"{{name}}\" is not a header name (endpoint {{endpoint}}).",
       "headerTwice": "The header {{name}} is given twice (endpoint {{endpoint}}).",
       "headerValue": "The value of header {{name}} holds a line break or a control character (endpoint {{endpoint}}).",
@@ -1225,8 +1236,8 @@
     "confirm": {
       "unsetTitle": "Remove the stored {{key}}?",
       "unsetBody": "The stored secret is removed from the platform store:",
-      "thenFiles": "{{core}} then uses the value of its files; each other core uses its own files' value, or none.",
-      "thenNone": "{{core}} then has none (its files hold none); each other core uses its own files' value, or none."
+      "thenFiles": "{{core}} then uses the value of its files; each other core uses its own row of this key, else its files' value, or none.",
+      "thenNone": "{{core}} then has none (its files hold none); each other core uses its own row of this key, else its files' value, or none."
     }
   },
   "mailDelivery": {
@@ -1244,7 +1255,7 @@
     "invalid": {
       "host": "Give the SMTP host.",
       "port": "The port is a whole number from 1 to 65535.",
-      "newCredential": "The stored credential was entered for {{host}}: type the credential for {{newHost}} (a change of the host or the port removes the stored one).",
+      "newCredential": "The stored credential was entered for {{host}}: type the credential for {{newHost}} (a change of the host, the port or TLS removes the stored one).",
       "nothing": "Nothing to save: change a value, or type a credential."
     },
     "step": {
@@ -1261,6 +1272,7 @@
     "written": "Written: {{step}}.",
     "refused": "Refused: {{step}}. {{reason}}",
     "notWritten": "Not written (a step before was refused): {{step}}.",
+    "credentialKept": "The credential typed was not written: it stays in the form. Save again once the refusal is solved.",
     "close": "Close",
     "test": {
       "title": "Send a test mail through {{core}}",

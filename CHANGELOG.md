@@ -11,8 +11,10 @@ core of an earlier release nothing changes: it lists no secret key.
 - A secret field for the keys the core marks `secret` (written only, never answered): "Not set" or "Set" with its
   fingerprint (two groups of four, monospace, a tooltip saying it identifies the value without revealing it) and who
   set it when; Set / Replace and Remove. The value is typed in password fields (`autocomplete="new-password"`, never
-  prefilled, a "show what I type" switch for the new value only), sent once in the body of the write (no dry run
-  before it), never put in a URL, the page's state outside the dialog, the storage or a message, and dropped when the
+  prefilled, a "show what I type" switch for the new value only, the password managers' opt-outs and field names that
+  are not a sign-in's, so none offers to save the value or fills in the administrator's own), sent once in the body of
+  the write (no dry run before it, and the recent second factor asked for before the write rather than after its
+  refusal), never put in a URL, the page's state outside the dialog, the storage or a message, and dropped when the
   dialog closes; after the write the page shows the fingerprint the core answers. A removal is confirmed and says what
   the core then uses (the platform value, its files' value, or none). The history shows a secret's changes by
   fingerprint, never revertible; "Take over from the files" never copies a secret and names the ones a core's files
@@ -22,16 +24,23 @@ core of an earlier release nothing changes: it lists no secret key.
   key root; sealed for another destination; damaged; the core takes no secret, `platform.configStore.secrets: false`).
   The platform tab names the other cores that keep their own value (pinned) and a core's own row by its fingerprint.
 - Second factor by SMS (platform section "Second factor"): the method's switch, mode, default method, template fields,
-  code length and lifetime, send limits, and the provider's endpoints as a form (per endpoint its https address,
-  method, body template, headers whose values are hidden, and the success rule of the code check); a core's own
-  endpoints in the per-core tab.
+  code length and lifetime, send limits, and the provider's endpoints as a form (per endpoint its https address
+  without credentials in it, method, body template, headers, all hidden as typed, and the success rule of the code
+  check with the type of the expected value: text, number, true or false, as the core compares it strictly); a core's
+  own endpoints in the per-core tab.
 - Per-core tab, "Mail delivery and sender": the SMTP host, port and TLS and the mail service's address (owner only, a
   recent second factor), the SMTP credential (user and password) and the mail service key as secrets sealed under that
   core's own key. "Mail delivery..." of each core writes host, port, TLS and the credential through that core in this
-  order, then sends a test mail through it to an address the administrator types. A change of the host or the port
-  while a credential is stored removes it in the same write (`clearSecrets`), after a confirmation that says so (and a
-  new credential is asked for); the removal of such a row is confirmed the same way. A core that takes no secret is
-  marked in its column.
+  order (each write with the revision the previous one answered), then sends a test mail through it to an address the
+  administrator types; a step refused stops the run, says what was written and what was not, and keeps the typed
+  credential in the form when it was not written. A change of the host, the port or TLS while a credential is stored
+  removes it in the same write (`clearSecrets`), after a confirmation that says so (and a new credential is asked
+  for); the removal of such a row is confirmed the same way; a stored credential the core could not remove
+  (`notClearedSecrets`) is said, with what to do. A core that takes no secret is marked in its column.
+- Overview: each core's own key (`core.secretsKey`): set, not set (its own secrets are refused), or the same as
+  another core's (shown to the owner: copied files, each core opens the other's secrets).
+- Module contract: `api.stepUp()` asks for a recent second factor before an act, and an admin call may be marked
+  `{ once: true }` (never repeated after a step-up), for a request body that must go out once.
 - The refusals of the core said in the portal's words: `platform-config-key-root-unset`, `core-secrets-key-missing`,
   `platform-config-secrets-off`, `platform-config-secret-bound`, and a secret's schema refusal by the places refused
   (the core never quotes a secret back).

@@ -97,6 +97,29 @@ describe("[OVSD] cores: release and shared secrets", () => {
     expect(rows.map((r) => r.key)).toContain("x.other");
     expect(rows.map((r) => r.key)).not.toContain("bad");
   });
+
+  it("[OVSD8] each core's own key: set, not set (its secrets refused), the same as another core's (owner only), not said by an earlier release", async () => {
+    const mock = coresMock([
+      core("core-a", { secretsKey: true, secretsKeySharedWith: ["core-c"] }),
+      core("core-b", { secretsKey: false, secretsKeySharedWith: [] }),
+      core("core-c", { secretsKey: true, secretsKeySharedWith: ["core-a"] }),
+      core("core-d", { secretsKey: true, secretsKeySharedWith: [] }),
+      core("core-e"),
+    ]);
+    renderModulePage(<Overview />, { mock, permissions: ["cores:read", "config:security"] });
+    const keys = await screen.findByRole("region", { name: "Each core's own key (core.secretsKey)" });
+    expect(within(keys).getByTestId("core-key-core-a").textContent).toMatch(/^core-a: the same key as core-c \(copied files\?\)/);
+    expect(within(keys).getByTestId("core-key-core-b").textContent).toMatch(/^core-b: not set\. Its own secrets cannot be stored/);
+    expect(within(keys).getByTestId("core-key-core-d").textContent).toBe("core-d: set");
+    expect(within(keys).getByTestId("core-key-core-e").textContent).toBe("core-e: not said (a core of an earlier release)");
+    expect(within(keys).queryByText(/visible to the owner/)).toBeNull();
+    cleanup();
+    // Another administrator: the state, never which cores share a key (the core answers `[]`), and said whose it is.
+    renderModulePage(<Overview />, { mock: coresMock([core("core-a", { secretsKey: true, secretsKeySharedWith: [] })]), permissions: ["cores:read"] });
+    const other = await screen.findByRole("region", { name: "Each core's own key (core.secretsKey)" });
+    expect(within(other).getByTestId("core-key-core-a").textContent).toBe("core-a: set");
+    expect(within(other).getByText("Whether two cores hold the same key is visible to the owner (config:security).")).toBeTruthy();
+  });
 });
 
 const CORES = [

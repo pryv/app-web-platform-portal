@@ -5,6 +5,14 @@
  * this release of the portal has no form for is set from a core's shell.
  */
 
+/**
+ * On every field of a secret's form (and the form): not a sign-in. The password
+ * managers' opt-outs (1Password, LastPass, Bitwarden, Dashlane), so none offers
+ * to save what is typed beside the administrator's own sign-in, nor fills in
+ * the administrator's own user name or password.
+ */
+export const NOT_A_LOGIN = { "data-1p-ignore": "true", "data-lpignore": "true", "data-bwignore": "true", "data-form-type": "other" } as const;
+
 /** How a secret is typed in: one password, an SMTP user and password, the SMS endpoints. */
 export type SecretForm = "password" | "smtpAuth" | "smsEndpoints";
 
@@ -14,7 +22,10 @@ export const SECRET_FORMS: Readonly<Record<string, SecretForm>> = {
   "services.mfa.methods.sms.endpoints": "smsEndpoints",
 };
 
-/** The keys of a core's SMTP delivery, in the order they are written: where mails go, then the credential sent there. */
+/**
+ * The keys of a core's SMTP delivery, in the order they are written: where mails go (host, port, TLS: the
+ * destination the stored credential is bound to), then the credential sent there.
+ */
 export const MAIL_DELIVERY_KEYS: readonly string[] = ["services.email.smtp.host", "services.email.smtp.port", "services.email.smtp.secure", "services.email.smtp.auth"];
 
 /** The form of a secret key, or null: the portal does not set it (from a core's shell only). */
@@ -29,14 +40,23 @@ export interface HeaderDraft {
   value: string;
 }
 
+/**
+ * The type of the value a provider confirms a code with: the core compares it
+ * strictly (`true` the boolean is not `"true"` the text, `0` is not `"0"`).
+ */
+export const SUCCESS_TYPES = ["text", "number", "true", "false"] as const;
+export type SuccessType = (typeof SUCCESS_TYPES)[number];
+
 export interface EndpointDraft {
   use: boolean;
   url: string;
   method: "POST" | "GET";
   body: string;
   headers: HeaderDraft[];
-  /** `verify` only: the answer is a success when the value at this JSON path equals `successEquals`. */
+  /** `verify` only: the answer is a success when the value at this JSON path equals the expected value, of `successType`. */
   successPath: string;
+  successType: SuccessType;
+  /** The expected text or number (`successType` `text` or `number`; the booleans need none). */
   successEquals: string;
 }
 
@@ -48,7 +68,7 @@ export type SecretDraft =
   | { form: "smtpAuth"; user: string; pass: string }
   | { form: "smsEndpoints"; endpoints: SmsDraft };
 
-const emptyEndpoint = (use: boolean): EndpointDraft => ({ use, url: "", method: "POST", body: "", headers: [], successPath: "", successEquals: "" });
+const emptyEndpoint = (use: boolean): EndpointDraft => ({ use, url: "", method: "POST", body: "", headers: [], successPath: "", successType: "text", successEquals: "" });
 
 export function emptyDraft(form: SecretForm): SecretDraft {
   if (form === "smtpAuth") return { form, user: "", pass: "" };
@@ -60,9 +80,31 @@ export function emptyDraft(form: SecretForm): SecretDraft {
 export type SecretProblem = { error: string; params?: Record<string, string> };
 
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/;
-/** https only: the request carries the provider's credentials (the core refuses plain http too). */
-const ENDPOINT_URL = /^https:\/\/[^\s]+$/;
+/**
+ * https only, without a user or password in it: the request carries the provider's credentials, which go in the
+ * headers (the core refuses plain http but to the core's own host, and a URL with credentials).
+ */
+function endpointUrlOk(url: string): boolean {
+  if (!/^https:\/\/[^\s]+$/.test(url) || url.length > 2048) return false;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && u.username === "" && u.password === "";
+  } catch {
+    return false;
+  }
+}
 const hasControl = (s: string) => [...s].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f);
+const NUMBER = /^-?\d+(\.\d+)?$/;
+
+/** The expected value of a success rule, of its type, or why not. */
+function successValue(e: EndpointDraft): { value: string | number | boolean } | SecretProblem {
+  if (e.successType === "true" || e.successType === "false") return { value: e.successType === "true" };
+  if (e.successType === "number") {
+    const n = e.successEquals.trim();
+    return NUMBER.test(n) && Number.isFinite(Number(n)) ? { value: Number(n) } : { error: "secret.invalid.successNumber" };
+  }
+  return e.successEquals.length > 1000 ? { error: "secret.invalid.successText" } : { value: e.successEquals };
+}
 
 /**
  * The value to send, or why the form refuses it (the core checks it again,
@@ -80,7 +122,7 @@ export function secretValue(d: SecretDraft): { value: unknown } | SecretProblem 
     const e = d.endpoints[id];
     if (!e.use) continue;
     const url = e.url.trim();
-    if (!ENDPOINT_URL.test(url) || url.length > 2048) return { error: "secret.invalid.endpointUrl", params: { endpoint: id } };
+    if (!endpointUrlOk(url)) return { error: "secret.invalid.endpointUrl", params: { endpoint: id } };
     const value: Record<string, unknown> = { url, method: e.method };
     if (e.body !== "") value.body = e.body;
     const headers: Record<string, string> = {};
@@ -94,13 +136,17 @@ export function secretValue(d: SecretDraft): { value: unknown } | SecretProblem 
       headers[name] = h.value;
     }
     if (Object.keys(headers).length > 0) value.headers = headers;
-    if (id === "verify" && (e.successPath.trim() !== "" || e.successEquals !== "")) {
+    if (id === "verify" && (e.successPath.trim() !== "" || e.successEquals !== "" || e.successType !== "text")) {
       if (e.successPath.trim() === "") return { error: "secret.invalid.successPath" };
-      value.success = { jsonPath: e.successPath.trim(), equals: e.successEquals };
+      const equals = successValue(e);
+      if ("error" in equals) return equals;
+      value.success = { jsonPath: e.successPath.trim(), equals: equals.value };
     }
     out[id] = value;
   }
   if (Object.keys(out).length === 0) return { error: "secret.invalid.noEndpoint" };
+  // As the core's check of the SMS mode: `single` uses the single endpoint, `challenge-verify` needs both of the
+  // others; a challenge without its verify (or the reverse) serves no mode.
   if ((out.challenge == null) !== (out.verify == null)) return { error: "secret.invalid.challengeVerify" };
   return { value: out };
 }
