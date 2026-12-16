@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.13.0 - 2026-12-16
 
-The platform configuration's boot cache, and the hosted sites and adapter routes as platform rows, for the open-pryv.io
-release after 2.0.0-rc.107 (master `8455afaa`, then `49b8b3b7`). Every new field is optional: against a core of an
-earlier release nothing changes.
+The platform configuration's boot cache, and the hosted sites and adapter routes as platform rows, for open-pryv.io
+2.0.0-rc.108. Server snapshot from open-pryv.io `ae6f2345` (unchanged on the 2.0.0-rc.108 release line), key
+descriptions from that line (`9d6e3ed5`). Every new field is optional: against a core of an earlier release nothing
+changes.
 
 ### Added
 
