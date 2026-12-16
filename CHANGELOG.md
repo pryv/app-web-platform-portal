@@ -1,10 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.14.0 - 2026-12-16
 
-Secrets in the platform store, for the open-pryv.io release that seals them (not released yet: the server snapshot and
-the key descriptions are taken from that work's branch and are regenerated from the tagged core at release). Against a
-core of an earlier release nothing changes: it lists no secret key.
+Secrets in the platform store, for open-pryv.io 2.0.0-rc.109. Server snapshot and key descriptions from the
+2.0.0-rc.109 release line (`7f9f1fe2`). Against a core of an earlier release nothing changes: it lists no secret key.
 
 ### Added
 
