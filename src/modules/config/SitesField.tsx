@@ -45,7 +45,7 @@ export function HostedSitesField(props: FieldProps) {
   const model = parsed<SiteItem>(props.draft);
   const write = (next: SiteItem[]) => props.onChange(JSON.stringify(next));
   const set = (i: number, patch: Partial<SiteItem>) => write(model.map((s, k) => (k === i ? { ...s, ...patch } : s)));
-  const newSite: SiteItem = { name: "", proxy: "", headers: [], frameAncestors: [], hsts: "", forwardQuery: false };
+  const newSite: SiteItem = { name: "", proxy: "", headers: [], frameAncestors: [], hsts: "", forwardQuery: true };
   return (
     <fieldset className="mb-3" data-testid="sites-editor">
       <legend className="font-medium">{props.label}</legend>

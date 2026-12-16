@@ -42,14 +42,16 @@ function addSite(form: HTMLElement, n: number, name: string, proxy: string, head
   if (headers != null) type(form, `Response headers of ${name}`, headers);
 }
 
-const DOCS = { docs: { proxy: "https://docs.example.org/", headers: { "x-robots-tag": "noindex" }, frameAncestors: ["'self'"], hsts: "always" as const, forwardQuery: true } };
+const DOCS = { docs: { proxy: "https://docs.example.org/", headers: { "x-robots-tag": "noindex" }, frameAncestors: ["'self'"], hsts: "always" as const, forwardQuery: false } };
 
 describe("[PBHS] hosted sites and adapter routes as platform rows", () => {
   it("[PBHS1] the form's lists: a row round-trips, the core's value rules are checked", () => {
     const model = sitesToModel(DOCS);
-    expect(model).toEqual([{ name: "docs", proxy: "https://docs.example.org/", headers: ["x-robots-tag: noindex"], frameAncestors: ["'self'"], hsts: "always", forwardQuery: true }]);
+    expect(model).toEqual([{ name: "docs", proxy: "https://docs.example.org/", headers: ["x-robots-tag: noindex"], frameAncestors: ["'self'"], hsts: "always", forwardQuery: false }]);
     expect(sitesFromModel(model)).toEqual(DOCS);
     expect(sitesProblem(model)).toBeNull();
+    // The core forwards the query by default: only false is written (an explicit true reads the same, written without it).
+    expect(sitesFromModel(sitesToModel({ docs: { proxy: "https://docs.example.org/", forwardQuery: true } }))).toEqual({ docs: { proxy: "https://docs.example.org/" } });
     const bad = (edit: (m: ReturnType<typeof sitesToModel>) => void) => {
       const m = sitesToModel(DOCS);
       edit(m);
@@ -100,7 +102,7 @@ describe("[PBHS] hosted sites and adapter routes as platform rows", () => {
     expect((within(form).getByLabelText("Name of site 1") as HTMLInputElement).value).toBe("docs");
     expect((within(form).getByLabelText("Address docs is proxied to") as HTMLInputElement).value).toBe("https://docs.example.org/");
     expect((within(form).getByLabelText("Strict-Transport-Security of docs") as HTMLSelectElement).value).toBe("always");
-    expect((within(form).getByLabelText("Forward the query string of docs") as HTMLInputElement).checked).toBe(true);
+    expect((within(form).getByLabelText("Forward the query string of docs") as HTMLInputElement).checked).toBe(false);
     expect(within(form).getByTestId("files-entries").textContent).toBe("This core's files also serve admin: a row cannot name them (they are changed in the files).");
   });
 
@@ -114,6 +116,8 @@ describe("[PBHS] hosted sites and adapter routes as platform rows", () => {
     expect(within(form).queryAllByTestId("site")).toHaveLength(0);
     addSite(form, 1, "docs", "https://docs.example.org/", "x-robots-tag: noindex");
     fireEvent.change(within(form).getByLabelText("Strict-Transport-Security of docs"), { target: { value: "always" } });
+    // A new site forwards the query, as the core's default.
+    expect((within(form).getByLabelText("Forward the query string of docs") as HTMLInputElement).checked).toBe(true);
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     const dialog = await screen.findByRole("dialog", { name: "Change hostedSites?" });
     expect(within(dialog).getByText("No platform row")).toBeTruthy();

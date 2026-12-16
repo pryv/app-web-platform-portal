@@ -41,7 +41,11 @@ type Obj = Record<string, unknown>;
 const isObject = (v: unknown): v is Obj => v != null && typeof v === "object" && !Array.isArray(v);
 const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
-/** A site of the row; `headers`: one `name: value` line each; `hsts` "": not set (the core's default). */
+/**
+ * A site of the row; `headers`: one `name: value` line each; `hsts` "": not
+ * set (the core's default, `auto`); `forwardQuery`: the core's default is to
+ * forward the query string, so only `false` is written.
+ */
 export interface SiteItem {
   name: string;
   proxy: string;
@@ -74,7 +78,7 @@ export function sitesToModel(value: unknown): SiteItem[] {
       headers,
       frameAncestors: strings(site.frameAncestors),
       hsts: site.hsts === "auto" || site.hsts === "always" ? site.hsts : "",
-      forwardQuery: site.forwardQuery === true,
+      forwardQuery: site.forwardQuery !== false,
     };
   });
 }
@@ -97,7 +101,7 @@ export function sitesFromModel(model: readonly SiteItem[]): Obj {
     const ancestors = lines(s.frameAncestors);
     if (ancestors.length > 0) site.frameAncestors = ancestors;
     if (s.hsts !== "") site.hsts = s.hsts;
-    if (s.forwardQuery) site.forwardQuery = true;
+    if (!s.forwardQuery) site.forwardQuery = false;
     out[s.name.trim()] = site;
   }
   return out;
