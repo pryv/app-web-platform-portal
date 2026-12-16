@@ -5,6 +5,7 @@
  * current value (text, number, true / false, or JSON).
  */
 import { fromModel, hostingsText, modelProblem, toModel, type RegionItem } from "./hostings";
+import { routesFromModel, routesProblem, routesText, routesToModel, sitesFromModel, sitesProblem, sitesText, sitesToModel, type RouteItem, type SiteItem } from "./sites";
 
 /**
  * What each item of a list is: the hint of the editor (the core checks the
@@ -77,6 +78,10 @@ export type Editor =
   | { kind: "terms" }
   /** The hostings hierarchy (regions > zones > hostings), written as a whole; the draft is the form's lists in JSON (`hostings.ts`). */
   | { kind: "hostings" }
+  /** The proxied sites a platform row adds to each core's own (`hostedSites`); the draft is the form's list in JSON (`sites.ts`). */
+  | { kind: "hostedSites" }
+  /** The names and paths of the adapter routes a platform row gives (`adapterRoutes`); the draft is the form's list in JSON. */
+  | { kind: "adapterRoutes" }
   | { kind: "json" };
 
 /** The mail classes a switch turns on or off (`services.email.send<Kind>`), as the core lists them. */
@@ -119,6 +124,7 @@ export const STORE_SECTIONS: ReadonlyArray<{ id: string; keys?: readonly string[
   { id: "hostings", keys: ["hostings"], prefixes: [] },
   { id: "apps", keys: ["oauth.developerTerms"], prefixes: ["oauth.clientRegistration."] },
   { id: "portal", prefixes: ["portal."] },
+  { id: "sites", keys: ["hostedSites", "adapterRoutes"], prefixes: [] },
   // Data policy.
   { id: "deletions", keys: ["user-account.delete"], prefixes: ["versioning."] },
   { id: "uploads", prefixes: ["uploads."] },
@@ -193,6 +199,7 @@ export type SectionId =
   | "second-factor"
   | "apps"
   | "portal"
+  | "sites"
   | "deletions"
   | "uploads"
   | "webhooks"
@@ -220,6 +227,7 @@ export const ALL_SECTIONS: readonly SectionId[] = [
   ...ACCOUNT_POLICY_SECTIONS,
   "apps",
   "portal",
+  "sites",
   "deletions",
   "uploads",
   "webhooks",
@@ -607,6 +615,8 @@ const KNOWN: Record<string, Editor> = {
   "portal.cors.allowedOrigins": { kind: "list", item: "origin" },
   "portal.customCapabilities": { kind: "list" },
   hostings: { kind: "hostings" },
+  hostedSites: { kind: "hostedSites" },
+  adapterRoutes: { kind: "adapterRoutes" },
   ...DATA_POLICY,
   ...SERVICES,
   ...SIGN_IN_POLICY,
@@ -710,6 +720,8 @@ export function toDraft(editor: Editor, value: unknown): string | string[] {
   if (editor.kind === "list" || editor.kind === "numberList") return Array.isArray(value) ? value.map(String) : [];
   if (editor.kind === "json") return value === undefined ? "" : JSON.stringify(value, null, 2);
   if (editor.kind === "hostings") return JSON.stringify(toModel(value));
+  if (editor.kind === "hostedSites") return JSON.stringify(sitesToModel(value));
+  if (editor.kind === "adapterRoutes") return JSON.stringify(routesToModel(value));
   if (editor.kind === "duration") {
     const n = typeof value === "number" ? value * durationScale(editor) : null;
     const u = durationUnit(n);
@@ -726,14 +738,19 @@ export function toDraft(editor: Editor, value: unknown): string | string[] {
   return String(value);
 }
 
-/** The form's lists of a hostings draft (JSON of `RegionItem[]`), or null when it is not one. */
-export function hostingsDraft(draft: string | string[]): RegionItem[] | null {
+/** The form's list of a draft in JSON, or null when it is not one. */
+function listDraft<T>(draft: string | string[]): T[] | null {
   try {
     const parsed = JSON.parse(Array.isArray(draft) ? draft.join("") : draft) as unknown;
-    return Array.isArray(parsed) ? (parsed as RegionItem[]) : null;
+    return Array.isArray(parsed) ? (parsed as T[]) : null;
   } catch {
     return null;
   }
+}
+
+/** The form's lists of a hostings draft (JSON of `RegionItem[]`), or null when it is not one. */
+export function hostingsDraft(draft: string | string[]): RegionItem[] | null {
+  return listDraft<RegionItem>(draft);
 }
 
 /** The `{ host, api }` items of a peers value (others dropped). */
@@ -986,6 +1003,18 @@ export function fromDraft(editor: Editor, draft: string | string[]): { value: un
       const problem = modelProblem(model);
       return problem != null ? problem : { value: fromModel(model) };
     }
+    case "hostedSites": {
+      const model = listDraft<SiteItem>(draft);
+      if (model == null) return { error: "invalid.json" };
+      const problem = sitesProblem(model);
+      return problem != null ? problem : { value: sitesFromModel(model) };
+    }
+    case "adapterRoutes": {
+      const model = listDraft<RouteItem>(draft);
+      if (model == null) return { error: "invalid.json" };
+      const problem = routesProblem(model);
+      return problem != null ? problem : { value: routesFromModel(model) };
+    }
     case "json":
       try {
         return { value: JSON.parse(String(draft)) as unknown };
@@ -1064,6 +1093,10 @@ export function keyValueText(key: string, value: unknown, t: Translate): string 
     return v.url == null && v.version == null ? t("value.none") : t("value.terms", { url: String(v.url ?? ""), version: String(v.version ?? "") });
   }
   if (e.kind === "hostings") return value == null ? t("value.noHostings") : (hostingsText(value) ?? plain);
+  if (e.kind === "hostedSites" || e.kind === "adapterRoutes") {
+    const text = e.kind === "hostedSites" ? sitesText(value, t("value.staticFolder")) : routesText(value);
+    return text == null ? plain : text === "" ? t("value.none") : text;
+  }
   if (e.kind === "number" && e.zeroIsForever === true && value === 0) return t("value.forever");
   if (e.kind === "number" && e.zeroIsOff === true && value === 0) return t(`valueZero.${key}`, { defaultValue: t("value.off") });
   if (e.kind === "trustedApps" && typeof value === "string") {

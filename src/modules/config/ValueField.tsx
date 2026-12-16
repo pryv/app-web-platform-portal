@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Button, FormField, Select, TextArea, TextInput } from "../../contract";
 import { DURATION_UNITS, PORTAL_APP_ID, entryTrusts, hintKey, hintParams, rowParts, trustedRow, type Editor, type Translate } from "./keys";
 import HostingsField, { type HostingCore } from "./HostingsField";
+import { AdapterRoutesField, HostedSitesField } from "./SitesField";
 
 /**
  * The form field of a value, after its editor (keys.ts editorFor): the
@@ -19,6 +20,8 @@ export function ValueField(props: {
   portalOrigin?: string;
   /** The cores and the hosting each one names (the hostings editor). */
   cores?: readonly HostingCore[];
+  /** The entries of this core's own files beside a row merged with them by name (the sites and routes editors name them). */
+  files?: readonly string[];
   onChange: (draft: string | string[]) => void;
 }) {
   const { t } = useTranslation("config");
@@ -26,6 +29,10 @@ export function ValueField(props: {
   const { editor, draft, onChange } = props;
   if (editor.kind === "hostings") {
     return <HostingsField label={props.label} hint={t(hintKey(editor))} error={props.error} draft={Array.isArray(draft) ? draft.join("") : draft} cores={props.cores ?? []} onChange={onChange} />;
+  }
+  if (editor.kind === "hostedSites" || editor.kind === "adapterRoutes") {
+    const Field = editor.kind === "hostedSites" ? HostedSitesField : AdapterRoutesField;
+    return <Field label={props.label} hint={t(hintKey(editor))} error={props.error} draft={Array.isArray(draft) ? draft.join("") : draft} files={props.files ?? []} onChange={onChange} />;
   }
   const base = t(hintKey(editor), hintParams(editor, tr));
   // A key that only lengthens: the value in force is the floor of a write (the core refuses below it, no pre-check here).

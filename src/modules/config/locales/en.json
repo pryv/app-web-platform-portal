@@ -20,6 +20,7 @@
     "account-policy-files": "Account policy set in the files",
     "apps": "App registration",
     "portal": "Portal",
+    "sites": "Hosted sites and adapter routes",
     "deletions": "Deletions and history",
     "uploads": "Uploads",
     "webhooks": "Webhooks",
@@ -54,6 +55,7 @@
     "account-policy-files": "What each core keeps in its own files: the legacy SMS-only selector, the authenticator settings (a change breaks enrolments, or waits for a restart), the SMS provider, the pending second-factor sessions and the password check queue. A core of an earlier release shows its whole sign-in policy here: it is changed in its files.",
     "apps": "Whether accounts may register OAuth apps, what an app of each level may do, the developers' terms, how many apps an account may register and the audiences an app may name (owner only).",
     "portal": "Where this portal is, the addresses it may call the cores from, and the spaces and modules it shows on the platform.",
+    "sites": "Sites served under a name of the platform and sidecar routes, added for every core to what each core's files declare. A platform row only adds: proxied sites to a public https address (no static folder), and the names and paths of adapter routes whose upstream each core's files give. A site or route of a core's files is changed in those files. Owner only: a change needs config:security and a recent second factor; it applies after a restart of each core's workers.",
     "deletions": "What a deletion or an update keeps of an event's history, and who may delete an account. Owner only: a change needs config:security and a recent second factor; each key says when it applies.",
     "uploads": "The size and number of files of an upload (and the size of a request body). Applies after a restart of each core's workers.",
     "webhooks": "Limits of webhooks. The minimum interval and the retries apply to the webhooks created after the change. The private receivers webhooks may call stay in each core's files.",
@@ -178,6 +180,8 @@
     "portal.cors.allowedOrigins": "Other addresses the portal may be opened from",
     "portal.customCapabilities": "Custom capabilities",
     "hostings": "Hostings hierarchy",
+    "hostedSites": "Proxied sites of the platform",
+    "adapterRoutes": "Adapter routes (names and paths)",
     "versioning.forceKeepHistory": "Keep the history of every event",
     "versioning.deletionMode": "What a deletion keeps",
     "user-account.delete": "Who may delete an account",
@@ -347,7 +351,63 @@
     "noPeers": "(none)",
     "peer": "{{host}} ({{api}})",
     "terms": "version {{version}}: {{url}}",
-    "noHostings": "(no hierarchy)"
+    "noHostings": "(no hierarchy)",
+    "staticFolder": "static folder"
+  },
+  "merged": {
+    "noRow": "No platform row",
+    "row": "Platform row: {{value}}",
+    "files": {
+      "hostedSites": "This core's files also serve: {{names}}",
+      "adapterRoutes": "This core's files also declare: {{names}}"
+    },
+    "noFiles": {
+      "hostedSites": "No site in this core's files",
+      "adapterRoutes": "No route in this core's files"
+    },
+    "notServed": "Not served on this core (no upstream in its files): {{names}}",
+    "adds": {
+      "hostedSites": "The row's sites are added to each core's own (a core whose files define one of its names does not apply the row).",
+      "adapterRoutes": "The row gives the names and paths; a route is served on a core whose files give its upstream."
+    }
+  },
+  "sites": {
+    "siteN": "site {{n}}",
+    "siteLabel": "Site {{site}}",
+    "name": "Name",
+    "nameOf": "Name of site {{n}}",
+    "proxy": "Proxied to (https)",
+    "proxyOf": "Address {{site}} is proxied to",
+    "hsts": "Strict-Transport-Security",
+    "hstsOf": "Strict-Transport-Security of {{site}}",
+    "hstsDefault": "(the core's default)",
+    "forwardQuery": "Forward the query string",
+    "forwardQueryOf": "Forward the query string of {{site}}",
+    "headers": "Response headers, one name: value per line ({{names}})",
+    "headersOf": "Response headers of {{site}}",
+    "frameAncestors": "Who may frame it, one per line ('self', 'none', or an https:// origin)",
+    "frameAncestorsOf": "Frame ancestors of {{site}}",
+    "remove": "Remove {{site}}",
+    "removeShort": "Remove",
+    "add": "Add a site",
+    "files": "This core's files also serve {{names}}: a row cannot name them (they are changed in the files)."
+  },
+  "routes": {
+    "name": "Route",
+    "paths": "Paths it also claims, one per line",
+    "routeN": "route {{n}}",
+    "nameOf": "Name of route {{n}}",
+    "pathsOf": "Paths of {{route}}",
+    "remove": "Remove route {{route}}",
+    "removeShort": "Remove",
+    "add": "Add a route",
+    "files": "This core's files declare {{names}}: their upstream and limits stay there."
+  },
+  "namesInUse": {
+    "name": "\"{{name}}\" ({{holder}})",
+    "account": "an account",
+    "core": "a core id",
+    "dns-name": "a name the platform answers: a static DNS entry, an OAuth issuer label or a DNS record"
   },
   "valueNull": {
     "cmc.allowedPeerHosts": "(no restriction: any platform)",
@@ -520,7 +580,9 @@
     "numberList": "One whole number per line, from {{min}} to {{max}}, at most {{maxItems}}.",
     "numberList-decreasing": "One whole number per line, from {{min}} to {{max}}, at most {{maxItems}}, each smaller than the one before (60, 30, 7, 1).",
     "json": "A JSON value.",
-    "hostings": "Keys of 1 to 64 letters, digits, ., _ and -, starting with a letter or a digit; a zone key once in the whole hierarchy, a hosting key too. One region at least, 32 regions, zones per region and hostings per zone at most. Names and descriptions are optional (200 characters at most); an address starts with https:// (or http://). Translations already in the value are kept."
+    "hostedSites": "Names of 1 to 63 lower-case letters, digits and -, not starting or ending with -; reg, access, mfa and lsc are the distribution's. One site at least, 20 at most. Each proxies to an https:// address of a public host (no IP address, no private domain): the core refuses another one. No site is the removal of the store value (Back to the files).",
+    "adapterRoutes": "Names of 1 to 63 lower-case letters, digits and -, not adapter. A route is served at /adapter/<name>/; other paths it claims start with /adapter/<name>/ or /.well-known/<label>/adapter/<name>/ and end with /, 10 at most. One route at least, 50 at most. No route is the removal of the store value (Back to the files).",
+    "hostings":"Keys of 1 to 64 letters, digits, ., _ and -, starting with a letter or a digit; a zone key once in the whole hierarchy, a hosting key too. One region at least, 32 regions, zones per region and hostings per zone at most. Names and descriptions are optional (200 characters at most); an address starts with https:// (or http://). Translations already in the value are kept."
   },
   "invalid": {
     "number": "Enter a number.",
@@ -552,7 +614,25 @@
     "hostingsDuplicate-zone": "The zone key \"{{line}}\" is listed twice: a zone key is unique in the whole hierarchy (grants name a zone by its key).",
     "hostingsDuplicate-hosting": "The hosting key \"{{line}}\" is listed twice: a hosting key is unique in the whole hierarchy.",
     "hostingsLabel": "A name or description of \"{{line}}\" is too long (200 characters at most) or holds a control character.",
-    "hostingsUrl": "The address of \"{{line}}\" does not start with https:// (or http://), or is too long."
+    "hostingsUrl": "The address of \"{{line}}\" does not start with https:// (or http://), or is too long.",
+    "sitesNone": "Keep one site at least. No site is the removal of the store value (Back to the files).",
+    "sitesTooMany": "A row holds 20 sites at most.",
+    "siteName": "Not a site name: \"{{line}}\". Use 1 to 63 lower-case letters, digits and -, not starting or ending with -.",
+    "siteDuplicate": "The site \"{{line}}\" is listed twice.",
+    "siteDistribution": "\"{{line}}\" is answered by the distribution itself: pick another name.",
+    "siteProxy": "The site \"{{line}}\" must proxy to an https:// address without credentials, query or fragment.",
+    "siteHeader": "\"{{line}}\": a row sets only these headers, one name: value per line: cache-control, content-security-policy, cross-origin-embedder-policy, cross-origin-opener-policy, cross-origin-resource-policy, permissions-policy, x-robots-tag. Others stay in the files.",
+    "siteHeaderValue": "\"{{line}}\": the value must be one line, 4096 characters at most.",
+    "siteHeaderTwice": "The site \"{{line}}\" sets a header twice.",
+    "siteFrameAncestor": "\"{{line}}\": write 'self', 'none', or an https:// origin in lower case (no path, no wildcard).",
+    "siteFrameAncestors": "The frame ancestors of \"{{line}}\": each once, 20 at most, and 'none' alone.",
+    "routesNone": "Keep one route at least. No route is the removal of the store value (Back to the files).",
+    "routesTooMany": "A row holds 50 routes at most.",
+    "routeName": "Not a route name: \"{{line}}\". Use 1 to 63 lower-case letters, digits and -, not starting or ending with -.",
+    "routeDuplicate": "The route \"{{line}}\" is listed twice.",
+    "routeAdapter": "\"adapter\" cannot be a route name.",
+    "routePaths": "The route \"{{line}}\" claims a path twice, or more than 10.",
+    "routePath": "\"{{line}}\": a path starts with /adapter/<name>/ or /.well-known/<label>/adapter/<name>/, ends with /, and holds no %, ?, #, empty or dot segment."
   },
   "warn": {
     "letsEncrypt.staging": "The staging CA issues certificates browsers do not trust: every core whose certificate is renewed while this is on serves an untrusted one. For tests only.",
@@ -603,6 +683,7 @@
     "step-up": "This change needs a recent second factor: confirm your sign-in, then try again.",
     "not-here": "Your roles do not let you change this on this core.",
     "in-use": "Refused: the hostings hierarchy would leave out what is in use. {{message}}",
+    "names-in-use": "Refused: a site would take a name the platform already uses: {{names}}. Pick another site name, or rename the account first.",
     "other": "The change failed: {{message}}"
   },
   "inUse": {
@@ -688,6 +769,8 @@
   "about": {
     "label": "What {{key}} does",
     "column": "What it does",
+    "hostedSites": "Proxied sites added to every core's own hosted sites: each serves the pages of a public https address under a name of the platform (<name>.<domain>, or <publicUrl>/<name>/ without DNS), with the headers, frame ancestors and HSTS the row allows. A name an account, a core or a DNS name of the platform holds is refused. A core whose files define one of the row's names does not apply the row. Static folders, other headers and other upstreams stay in each core's files.",
+    "adapterRoutes": "The names and paths of the adapter routes (sidecars served under /adapter/<name>/ on every host of a core), for every core. Each core's files give a route's upstream and limits: a route without an upstream there is not served on that core, and a row none of whose routes has one is not applied there. The core authenticates nothing on these paths: the sidecar must.",
     "service.name": "The platform's name, shown by apps, the sign-in pages and the mails.",
     "service.home": "The platform's home page (https), linked from apps and mails.",
     "service.support": "Where account holders get help (https), linked from apps and mails.",
