@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "pryv/open-pryv.io",
-    "commit": "7f9f1fe2544c9bceddf99fef1234d242c1fb810e"
+    "commit": "784cb8174c4abaf6732aa3736ad1bb17f488aa10"
   },
   "routes": [
     {
@@ -688,6 +688,33 @@
     },
     {
       "method": "GET",
+      "path": "/system/admin/sso/:coreId/providers",
+      "methodId": "system.ssoProviders.get",
+      "auth": "admin",
+      "permission": "config:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "PUT",
+      "path": "/system/admin/sso/:coreId/providers/:id",
+      "methodId": "system.ssoProviders.set",
+      "auth": "admin",
+      "permission": "coreConfig:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/system/admin/sso/:coreId/providers/:id",
+      "methodId": "system.ssoProviders.delete",
+      "auth": "admin",
+      "permission": "coreConfig:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "GET",
       "path": "/system/admin/oauth/clients",
       "methodId": "system.oauthClients.list",
       "auth": "admin",
@@ -834,6 +861,24 @@
       "method": "PUT",
       "path": "/system/admin/observability",
       "methodId": "system.observability.set",
+      "auth": "admin",
+      "permission": "observability:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "PUT",
+      "path": "/system/admin/observability/headers",
+      "methodId": "system.observability.setHeaders",
+      "auth": "admin",
+      "permission": "observability:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/system/admin/observability/headers",
+      "methodId": "system.observability.clearHeaders",
       "auth": "admin",
       "permission": "observability:write",
       "breakGlass": false,
@@ -1310,11 +1355,15 @@
     "system.cores.setAvailability",
     "system.dnsRecords.delete",
     "system.dnsRecords.set",
+    "system.observability.clearHeaders",
     "system.observability.set",
+    "system.observability.setHeaders",
     "system.platformConfig.delete",
     "system.platformConfig.seed",
     "system.platformConfig.set",
     "system.platformConfig.validate",
+    "system.ssoProviders.delete",
+    "system.ssoProviders.set",
     "system.users.erase"
   ]
 }

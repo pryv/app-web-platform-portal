@@ -317,6 +317,16 @@ interface MockSealed {
   sealedFor: string;
   /** The destination values (`boundTo`) at write, as JSON. */
   dest?: string;
+  /** `sso.providers`: the public members of each provider and the fingerprint of its client secret (never the secret). */
+  providers?: Record<string, MockProvider>;
+}
+
+/** A stored sign-in provider as the mock keeps it. */
+interface MockProvider {
+  issuer: string;
+  clientId: string;
+  label?: string;
+  secretFp: string;
 }
 
 const isSealed = (v: unknown): v is MockSealed => isObj(v) && v.sealed === "v1" && typeof v.fp === "string";
@@ -1779,7 +1789,387 @@ function coreKeysSeed(): Record<string, MockKeyDef> {
       check: (v) => (typeof v === "string" && v !== "" && v.length <= 1024 ? null : "/ must be 1 to 1024 characters"),
       secret: { boundTo: ["services.email.url"] },
     },
+    // Third-party sign-in of this core (owner only, a second factor, read at the start of the workers through the
+    // boot cache). The providers are one sealed secret, bound to nothing (each issuer is sealed with its secret).
+    "sso.enabled": { ...RESTART, ...STEP, ownerOnly: true, early: true, local: false, check: bool },
+    "sso.landingPageURL": { ...RESTART, ...STEP, ownerOnly: true, early: true, local: "", check: ssoUrlCheck },
+    "sso.callbackBaseURL": { ...RESTART, ...STEP, ownerOnly: true, early: true, local: "", check: ssoUrlCheck },
+    "sso.providers": { ...RESTART, ...STEP, ownerOnly: true, early: true, sensitive: true, local: null, localIsDefault: false, check: ssoProvidersCheck, secret: { boundTo: [] } },
   };
+}
+
+// --- third-party sign-in of one core (the `sso.*` rows, `sso/<coreId>/providers`) --- //
+
+const SSO_PROVIDERS = "sso.providers";
+const SSO_ID_RE = /^[a-z0-9](?:[a-z0-9_-]{0,30}[a-z0-9])?$/;
+
+function httpsWithoutUser(v: unknown): boolean {
+  if (typeof v !== "string" || !/^https:\/\/\S+$/.test(v) || v.length > 2048) return false;
+  try {
+    const u = new URL(v);
+    return u.username === "" && u.password === "";
+  } catch {
+    return false;
+  }
+}
+
+/** As the core's schema of `sso.landingPageURL` and `sso.callbackBaseURL`: https, or empty. */
+function ssoUrlCheck(v: unknown): string | null {
+  return v === "" || (typeof v === "string" && /^https:\/\/\S+$/.test(v) && v.length <= 2048) ? null : 'must match pattern "^$|^https://"';
+}
+
+/** As the core's closed schema of `sso.providers` (at most 10): the place refused, never a value. */
+function ssoProvidersCheck(v: unknown): string | null {
+  if (!isObj(v) || Object.keys(v).length > 10) return "/ must be a map of at most 10 providers";
+  for (const [id, p] of Object.entries(v)) {
+    if (!SSO_ID_RE.test(id)) return `/${id} is not a provider id`;
+    if (!isObj(p) || Object.keys(p).some((k) => !["issuer", "clientId", "clientSecret", "label"].includes(k))) return `/${id} must be { issuer, clientId, clientSecret, label? }`;
+    if (!httpsWithoutUser(p.issuer)) return `/${id}/issuer must be an https URL`;
+    if (typeof p.clientId !== "string" || p.clientId === "" || p.clientId.length > 256) return `/${id}/clientId must be 1 to 256 characters`;
+    if (typeof p.clientSecret !== "string" || p.clientSecret === "" || p.clientSecret.length > 1024) return `/${id}/clientSecret must be 1 to 1024 characters`;
+    if (p.label !== undefined && (typeof p.label !== "string" || p.label === "" || p.label.length > 100)) return `/${id}/label must be 1 to 100 characters`;
+  }
+  return null;
+}
+
+/** What the mock keeps of a clear provider map: the public members, each client secret by its fingerprint. */
+function sealedProviders(coreId: string, map: unknown): Record<string, MockProvider> {
+  const out: Record<string, MockProvider> = {};
+  for (const [id, raw] of Object.entries(isObj(map) ? map : {})) {
+    const p = raw as Record<string, unknown>;
+    out[id] = {
+      issuer: String(p.issuer),
+      clientId: String(p.clientId),
+      ...(typeof p.label === "string" ? { label: p.label } : {}),
+      secretFp: mockFingerprint(coreId, `${SSO_PROVIDERS}.${id}.clientSecret`, p.clientSecret),
+    };
+  }
+  return out;
+}
+
+/** The stored providers of a core: none (no row), opened (its map), or why it does not open there. */
+function storedProvidersOf(s: ConfigMockState, coreId: string): { row: null } | { row: MockRow; providers: Record<string, MockProvider> } | { row: MockRow; refused: { reason: string; detail: string } } {
+  const row = s.coreRows[coreId]?.[SSO_PROVIDERS];
+  if (row == null) return { row: null };
+  const na = secretNotApplied(s, coreId, row, undefined);
+  if (na != null && na.reason !== "secrets-off") return { row, refused: na };
+  return { row, providers: isSealed(row.value) ? (row.value.providers ?? {}) : {} };
+}
+
+/** The providers a core runs (public members only) and where they come from: its row when it applies there, else its files. */
+function runningProviders(s: ConfigMockState, call: MockCall, coreId: string): { source: "core-db" | "local"; providers: Record<string, { issuer: unknown; clientId: unknown; label?: unknown }> } {
+  const def = s.coreKeys[SSO_PROVIDERS];
+  const stored = storedProvidersOf(s, coreId);
+  if ("providers" in stored && !corePinned(s, SSO_PROVIDERS, def, coreId) && secretNotApplied(s, coreId, stored.row, undefined) == null) return { source: "core-db", providers: stored.providers };
+  const files = coreLocalOf(s, call, SSO_PROVIDERS, def, coreId);
+  return { source: "local", providers: isObj(files) ? (files as Record<string, { issuer: unknown; clientId: unknown; label?: unknown }>) : {} };
+}
+
+/**
+ * As the core's cross-check of the `sso.*` rows (the boot's check on the candidate), while sign-in would be on: the
+ * embedded DNS of a platform of several cores, shared secrets off, the pages' URLs, a landing page with providers,
+ * the state key of the core's files (`localByCore[<core>]["sso.stateKey"]` null: missing). `providerCount`: the
+ * providers of the candidate (undefined: what the core runs).
+ */
+function ssoProblems(s: ConfigMockState, call: MockCall, coreId: string, candidate: { key: string; value: unknown }, providerCount?: number): string[] {
+  const read = (k: string) => (candidate.key === k ? candidate.value : coreValueOn(s, call, coreId, k));
+  if (read("sso.enabled") !== true) return [];
+  const out: string[] = [];
+  if (call.cores.length > 1) {
+    out.push("'sso.enabled: true' is single-core / dnsLess only in this version and cannot run with the embedded DNS ('dns.active: true'). Multi-core SSO is deferred: disable one of the two.");
+  }
+  const files = s.localByCore[coreId] ?? {};
+  if (files["sharedSecrets.enabled"] === false) {
+    out.push("'sso.enabled: true' requires 'sharedSecrets.enabled: true': the sign-in callback hands the session token to the auth app via a one-time shared secret and never through the URL. Enable shared secrets, or disable SSO.");
+  }
+  const callback = read("sso.callbackBaseURL");
+  if (typeof callback === "string" && callback !== "" && !/^https:\/\//.test(callback)) out.push("sso.callbackBaseURL must be a valid https URL when set.");
+  const landing = read("sso.landingPageURL");
+  if (typeof landing === "string" && landing.includes("#")) out.push('sso.landingPageURL must not contain a URL fragment ("#..."): the sign-in callback appends its result as a fragment and an existing one would corrupt it.');
+  const count =
+    providerCount ?? (candidate.key === SSO_PROVIDERS ? Object.keys(isObj(candidate.value) ? candidate.value : {}).length : Object.keys(runningProviders(s, call, coreId).providers).length);
+  if (count > 0 && (landing == null || landing === "")) out.push("sso.landingPageURL is missing or unset (required when sso.enabled is true and providers are configured).");
+  if (Object.prototype.hasOwnProperty.call(files, "sso.stateKey") && (files["sso.stateKey"] == null || files["sso.stateKey"] === "")) {
+    out.push("sso.stateKey is missing or unset on this core (a line of its configuration files: it signs the sign-in state cookie); required when sso.enabled is true.");
+  }
+  return out;
+}
+
+/** The cross-check of a write of a `sso.*` row: 400 `platform-config-cross-check` with the problems, as the core. */
+function ssoCrossCheck(s: ConfigMockState, call: MockCall, coreId: string, key: string, value: unknown, providerCount?: number): void {
+  if (!key.startsWith("sso.")) return;
+  const problems = ssoProblems(s, call, coreId, { key, value }, providerCount);
+  if (problems.length > 0) {
+    throw new ApiError(400, "platform-config-cross-check", `The value of "${key}" would make this core's configuration invalid: ${problems.join("; ")}`, { key, problems });
+  }
+}
+
+/** As the core's provider view of a core: stored (opened there), running, callbacks, restart state; never a client secret. */
+function ssoView(s: ConfigMockState, call: MockCall, coreId: string): Record<string, unknown> {
+  const stored = storedProvidersOf(s, coreId);
+  const out: Record<string, unknown> = {};
+  const sorted = <T,>(m: Record<string, T>) => Object.entries(m).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  if (stored.row == null) out.stored = [];
+  else if ("refused" in stored) {
+    out.stored = null;
+    out.storedNotOpened = { reason: stored.refused.reason, detail: stored.refused.detail };
+  } else {
+    out.stored = sorted(stored.providers).map(([id, p]) => ({ id, issuer: p.issuer, clientId: p.clientId, label: p.label ?? null, clientSecret: { set: true, fingerprint: p.secretFp } }));
+  }
+  if (stored.row != null) {
+    out.fingerprint = isSealed(stored.row.value) ? stored.row.value.fp : null;
+    out.updatedAt = stored.row.updatedAt;
+    out.updatedBy = stored.row.updatedBy;
+    const na = secretNotApplied(s, coreId, stored.row, undefined);
+    if (na != null) Object.assign(out, { notApplied: na.detail, notAppliedReason: na.reason });
+  }
+  // What the workers run: the values of their last start (the rows written since apply at their next start).
+  const running = runningProviders(s, call, coreId);
+  out.effective = sorted(running.providers).map(([id, p]) => ({ id, issuer: p.issuer ?? null, clientId: p.clientId ?? null, label: p.label ?? null, source: running.source }));
+  out.enabled = coreValueOn(s, call, coreId, "sso.enabled") === true;
+  const base = coreValueOn(s, call, coreId, "sso.callbackBaseURL");
+  const apiOrigin = (() => {
+    const url = call.cores.find((c) => c.id === coreId)?.url ?? "";
+    return url.startsWith("https://") ? new URL(url).origin : "";
+  })();
+  const root = typeof base === "string" && base !== "" ? base.replace(/\/+$/, "") : apiOrigin;
+  const callbackUrls: Record<string, string | null> = {};
+  for (const p of [...((out.stored as Array<{ id: string }> | null) ?? []), ...(out.effective as Array<{ id: string }>)]) callbackUrls[p.id] = root === "" ? null : `${root}/auth/sso/${p.id}/callback`;
+  out.callbackUrls = callbackUrls;
+  out.restartPending = restartPending(s, [coreId]).workers.includes(coreId);
+  out.coreId = coreId;
+  out.rev = s.rev;
+  return out;
+}
+
+/** The ids of the files' providers a stored map replaces (the core's `warnings` of a provider write), as the core words it. */
+function replacedFileProviders(s: ConfigMockState, call: MockCall, coreId: string, stored: Record<string, unknown>): string[] {
+  const files = coreLocalOf(s, call, SSO_PROVIDERS, s.coreKeys[SSO_PROVIDERS], coreId);
+  if (!isObj(files)) return [];
+  const lost = Object.keys(files)
+    .filter((id) => !Object.prototype.hasOwnProperty.call(stored, id))
+    .sort();
+  return lost.length === 0
+    ? []
+    : [`the stored providers replace those of this core's files at the next start of the workers: ${lost.join(", ")} (from the files) will no longer be offered; add them here to keep them`];
+}
+
+/** The refusals of a provider write before its body: lockdown, the owner's permission, the pin, the switch and the key of this core. */
+function providerWriteCheck(call: MockCall, s: ConfigMockState, coreId: string): void {
+  const def = s.coreKeys[SSO_PROVIDERS];
+  if (def.locked === true || s.coreConfigLocked.includes(coreId)) throw new ApiError(403, "admin-lockdown-capability", "The rows of this core are managed outside the API on this core (lockdown).");
+  if (!permissionsOnCore(call, s, coreId).includes("coreConfig:security")) {
+    throw new ApiError(403, "forbidden", `Writing "${SSO_PROVIDERS}" on this core also needs the permission "coreConfig:security" (owner).`, { permission: "coreConfig:security" });
+  }
+  if (corePinned(s, SSO_PROVIDERS, def, coreId)) {
+    throw new ApiError(403, "platform-config-pinned", `This core takes "${SSO_PROVIDERS}" from its own files (platform.configStore.localOnly): its row of this core is not written.`, { key: SSO_PROVIDERS });
+  }
+  secretWriteCheck(s, coreId, SSO_PROVIDERS, "core");
+}
+
+/**
+ * A provider change on the row (`change`: the opened map, answers the new one, or null: no provider left), as the
+ * core's `updateSealedEntry`: a row that does not open there is never changed partly, the revision checked, the
+ * whole map checked again (its schema, the cross-check), sealed, one revision.
+ */
+function changeProviders(call: MockCall, s: ConfigMockState, coreId: string, ifRev: unknown, change: (map: Record<string, MockProvider>) => Record<string, MockProvider> | null): MockRow | null {
+  const stored = storedProvidersOf(s, coreId);
+  if ("refused" in stored) {
+    throw new ApiError(409, "platform-config-secret-unreadable", `The stored "${SSO_PROVIDERS}" does not open on this core (${stored.refused.reason}): it is not changed partly.`, {
+      key: SSO_PROVIDERS,
+      reason: stored.refused.reason,
+    });
+  }
+  if (ifRev != null && ifRev !== "" && Number(ifRev) !== s.rev) {
+    throw new ApiError(409, "platform-config-rev-moved", `The platform configuration changed since the revision given (now ${s.rev}): read it again, then repeat the request.`, { rev: s.rev });
+  }
+  const next = change({ ...("providers" in stored ? stored.providers : {}) });
+  ssoCrossCheck(s, call, coreId, SSO_PROVIDERS, null, next == null ? 0 : Object.keys(next).length);
+  const rows = (s.coreRows[coreId] ??= {});
+  if (next == null) delete rows[SSO_PROVIDERS];
+  else {
+    const sealed: MockSealed = { sealed: "v1", fp: mockFingerprint(coreId, SSO_PROVIDERS, next), sealedFor: coreId, providers: next };
+    rows[SSO_PROVIDERS] = { value: sealed, updatedAt: Date.now(), updatedBy: updatedByOf(call) };
+  }
+  coreWritten(s, coreId, ["restart"]);
+  return rows[SSO_PROVIDERS] ?? null;
+}
+
+/** As the core: the provider routes answer for the core called only, and exist on a core of this release only. */
+const SSO_ROUTES: MockRoute[] = [
+  {
+    method: "GET",
+    path: "admin/sso/:coreId/providers",
+    permission: "config:read",
+    handle(call) {
+      const s = stateOf(call);
+      coreGate(call, s, coreIdOf(call), "config:read");
+      const coreId = coreRoute(call, s);
+      return ssoView(s, call, coreId);
+    },
+  },
+  {
+    method: "PUT",
+    path: "admin/sso/:coreId/providers/:id",
+    permission: "coreConfig:write",
+    stepUp: true,
+    check(call) {
+      const s = stateOf(call);
+      coreGate(call, s, coreIdOf(call), "coreConfig:write");
+      const coreId = coreRoute(call, s);
+      const body = (call.body ?? {}) as Record<string, unknown>;
+      const extra = Object.keys(body).filter((k) => !["issuer", "clientId", "label", "clientSecret", "ifRev"].includes(k));
+      if (extra.length > 0) throw new ApiError(400, "invalid-parameters-format", `Unknown parameter(s): ${extra.join(", ")}.`, { parameters: extra });
+      if (!SSO_ID_RE.test(call.params.id)) throw new ApiError(400, "invalid-parameters-format", 'A provider id is a url-safe slug (lowercase letters, digits, "-" or "_", at most 32).', { id: call.params.id.slice(0, 64) });
+      providerWriteCheck(call, s, coreId);
+    },
+    handle(call) {
+      const s = stateOf(call);
+      const coreId = coreRoute(call, s);
+      if (!call.stepUpFresh) throw STEP_UP_REFUSAL();
+      const body = (call.body ?? {}) as Record<string, unknown>;
+      const id = call.params.id;
+      changeProviders(call, s, coreId, body.ifRev, (map) => {
+        const existing = map[id] ?? null;
+        const issuerChanged = existing == null || existing.issuer !== body.issuer;
+        if (body.clientSecret === undefined && issuerChanged) {
+          throw new ApiError(409, "sso-provider-secret-bound", `Provider "${id}": enter the client secret for this issuer (a new provider, or another issuer, never takes a stored client secret).`, {
+            key: SSO_PROVIDERS,
+            id,
+          });
+        }
+        const candidate = { issuer: body.issuer, clientId: body.clientId, clientSecret: body.clientSecret ?? "kept", ...(body.label !== undefined ? { label: body.label } : {}) };
+        const problem = ssoProvidersCheck({ [id]: candidate });
+        if (problem != null) {
+          throw new ApiError(400, "invalid-parameters-format", `The value of "${SSO_PROVIDERS}" does not match its schema (a secret: the value is not quoted).`, { key: SSO_PROVIDERS, secret: true, paths: [`#${problem.split(" ")[0]}`] });
+        }
+        const secretFp = body.clientSecret === undefined && existing != null ? existing.secretFp : mockFingerprint(coreId, `${SSO_PROVIDERS}.${id}.clientSecret`, body.clientSecret);
+        const next: Record<string, MockProvider> = { ...map, [id]: { issuer: String(body.issuer), clientId: String(body.clientId), ...(typeof body.label === "string" ? { label: body.label } : {}), secretFp } };
+        if (Object.keys(next).length > 10) throw new ApiError(400, "invalid-parameters-format", `The value of "${SSO_PROVIDERS}" does not match its schema (a secret: the value is not quoted).`, { key: SSO_PROVIDERS, secret: true, paths: ["#"] });
+        return next;
+      });
+      const view = ssoView(s, call, coreId);
+      const stored = Object.fromEntries(((view.stored as Array<{ id: string }> | null) ?? []).map((p) => [p.id, p]));
+      const warnings = replacedFileProviders(s, call, coreId, stored);
+      return { ...view, appliesAt: "restart", ...(warnings.length > 0 ? { warnings } : {}) };
+    },
+  },
+  {
+    method: "DELETE",
+    path: "admin/sso/:coreId/providers/:id",
+    permission: "coreConfig:write",
+    stepUp: true,
+    check(call) {
+      const s = stateOf(call);
+      coreGate(call, s, coreIdOf(call), "coreConfig:write");
+      const coreId = coreRoute(call, s);
+      if (!SSO_ID_RE.test(call.params.id)) throw new ApiError(400, "invalid-parameters-format", 'A provider id is a url-safe slug (lowercase letters, digits, "-" or "_", at most 32).', { id: call.params.id.slice(0, 64) });
+      providerWriteCheck(call, s, coreId);
+    },
+    handle(call) {
+      const s = stateOf(call);
+      const coreId = coreRoute(call, s);
+      if (!call.stepUpFresh) throw STEP_UP_REFUSAL();
+      const id = call.params.id;
+      const after = changeProviders(call, s, coreId, call.query.get("ifRev"), (map) => {
+        if (map[id] == null) throw new ApiError(404, "unknown-resource", `Unknown third-party sign-in provider "${id}"`);
+        delete map[id];
+        return Object.keys(map).length === 0 ? null : map;
+      });
+      const view = ssoView(s, call, coreId);
+      const stored = Object.fromEntries(((view.stored as Array<{ id: string }> | null) ?? []).map((p) => [p.id, p]));
+      const warnings = after == null ? [] : replacedFileProviders(s, call, coreId, stored);
+      return { ...view, deleted: true, ...(warnings.length > 0 ? { warnings } : {}) };
+    },
+  },
+];
+
+// --- the destination guard of a platform write (a platform secret bound to the key written) --- //
+
+/**
+ * As the core's `destinationGuard` of a platform write of `key` (`value` undefined: its row removed): the platform
+ * secrets bound to it with a row (the platform row, and this core's own row of a `perCore` one) that this core would no
+ * longer apply (its destination moves), or whose platform row the write moves for the other cores: 409
+ * `platform-config-secret-bound` unless `clearSecrets`. The rows of other cores bound to it are answered
+ * (`leftSecrets`), never removed. No key of the seed is bound: a test adds one.
+ */
+function platformBoundCheck(
+  call: MockCall,
+  s: ConfigMockState,
+  key: string,
+  value: unknown,
+  clearSecrets: boolean,
+): { clear: Array<{ family: "platform" | "core"; key: string }>; left: Array<{ coreId: string; key: string }> } {
+  const coreId = coreIdOf(call);
+  const bound = Object.entries(s.keys).filter(([, d]) => boundToOf(d).includes(key));
+  if (bound.length === 0) return { clear: [], left: [] };
+  const withRows: Array<{ family: "platform" | "core"; key: string }> = [];
+  const left: Array<{ coreId: string; key: string }> = [];
+  for (const [k, d] of bound) {
+    if (s.rows[k] != null) withRows.push({ family: "platform", key: k });
+    if (d.perCore !== true) continue;
+    if (s.coreRows[coreId]?.[k] != null) withRows.push({ family: "core", key: k });
+    for (const [other, rows] of Object.entries(s.coreRows)) if (other !== coreId && rows[k] != null) left.push({ coreId: other, key: k });
+  }
+  if (withRows.length === 0 && left.length === 0) return { clear: [], left: [] };
+  const def = s.keys[key];
+  const ownRow = s.coreRows[coreId]?.[key];
+  const now = ownRow != null ? ownRow.value : effectiveOn(s, key, coreId);
+  const after = ownRow != null ? ownRow.value : value === undefined ? localOf(s, key, def, coreId) : value;
+  const hereMoves = JSON.stringify(now) !== JSON.stringify(after);
+  const platformMoves = s.rows[key] != null && JSON.stringify(s.rows[key].value) !== JSON.stringify(value);
+  const guarded = withRows.filter((b) => hereMoves || (platformMoves && b.family === "platform"));
+  if (guarded.length === 0 || clearSecrets) return { clear: clearSecrets ? guarded : [], left };
+  const keys = [...new Set(guarded.map((b) => b.key))];
+  throw new ApiError(
+    409,
+    "platform-config-secret-bound",
+    `"${key}" says where the stored credential of ${keys.map((k) => `"${k}"`).join(", ")} is sent: changing it would send that credential elsewhere. Repeat with \`clearSecrets: true\` (the stored credential is removed in the same call), then set the credential for the new destination.`,
+    { key, secrets: keys, ...(left.length > 0 ? { leftSecrets: left } : {}) },
+  );
+}
+
+/** Removes the secret rows a platform write cleared; a removal that fails (`clearFails`) leaves the row. The answer's fields. */
+function clearPlatformBound(call: MockCall, s: ConfigMockState, rows: Array<{ family: "platform" | "core"; key: string }>, left: Array<{ coreId: string; key: string }>): Record<string, unknown> {
+  const coreId = coreIdOf(call);
+  const cleared = new Set<string>();
+  const notCleared = new Set<string>();
+  for (const b of rows) {
+    if (s.clearFails.includes(b.key)) {
+      notCleared.add(b.key);
+      continue;
+    }
+    if (b.family === "platform") {
+      const before = s.rows[b.key];
+      if (before == null) continue;
+      delete s.rows[b.key];
+      written(call, s, b.key, s.keys[b.key], before, updatedByOf(call));
+    } else {
+      if (s.coreRows[coreId]?.[b.key] == null) continue;
+      delete s.coreRows[coreId][b.key];
+      coreWritten(s, coreId, [s.keys[b.key]?.appliesAt ?? "live"]);
+    }
+    cleared.add(b.key);
+  }
+  return {
+    ...(cleared.size > 0 ? { clearedSecrets: [...cleared] } : {}),
+    ...(notCleared.size > 0 ? { notClearedSecrets: [...notCleared] } : {}),
+    ...(left.length > 0 ? { leftSecrets: left } : {}),
+  };
+}
+
+/**
+ * As the core, for a row of a core of a destination key: the platform secrets bound to it, with a platform row, that
+ * this core no longer applies when its row moves the destination here (`wouldNotApplySecrets`). Nothing is refused
+ * on their account.
+ */
+function platformSecretsNotApplied(call: MockCall, s: ConfigMockState, coreId: string, key: string, value: unknown): string[] {
+  const bound = Object.entries(s.keys)
+    .filter(([k, d]) => boundToOf(d).includes(key) && s.rows[k] != null)
+    .map(([k]) => k);
+  if (bound.length === 0) return [];
+  const now = s.coreRows[coreId]?.[key]?.value ?? (s.keys[key] != null ? effectiveOn(s, key, coreId) : coreValueOn(s, call, coreId, key));
+  return JSON.stringify(now) !== JSON.stringify(value) ? bound : [];
 }
 
 /** As the core's schema of a log level: every level the files take (`rowLogLevel` says why a row refuses one). */
@@ -2146,6 +2536,7 @@ const CORE_ROUTES: MockRoute[] = [
         // A secret of this core (or a core's own row of a platform secret): sealed under this core's key.
         secretWriteCheck(s, coreId, key, "core");
         checkSecretValue(key, def, body.value);
+        ssoCrossCheck(s, call, coreId, key, body.value);
         if (validateOnly) {
           checkRev(s, body.ifRev);
           return { valid: true, key, coreId, appliesAt: def.appliesAt, stepUp: true, secret: true, wouldApplyHere: !corePinned(s, key, def, coreId) };
@@ -2153,7 +2544,13 @@ const CORE_ROUTES: MockRoute[] = [
         if (!call.stepUpFresh) throw STEP_UP_REFUSAL();
         checkRev(s, body.ifRev);
         const dest = destinationOn(s, call, coreId, def);
-        const sealed: MockSealed = { sealed: "v1", fp: mockFingerprint(coreId, key, body.value), sealedFor: coreId, ...(dest !== undefined ? { dest } : {}) };
+        const sealed: MockSealed = {
+          sealed: "v1",
+          fp: mockFingerprint(coreId, key, body.value),
+          sealedFor: coreId,
+          ...(dest !== undefined ? { dest } : {}),
+          ...(key === SSO_PROVIDERS ? { providers: sealedProviders(coreId, body.value) } : {}),
+        };
         const rows = (s.coreRows[coreId] ??= {});
         rows[key] = { value: sealed, updatedAt: Date.now(), updatedBy: updatedByOf(call) };
         coreWritten(s, coreId, [def.appliesAt]);
@@ -2170,8 +2567,11 @@ const CORE_ROUTES: MockRoute[] = [
         };
       }
       checkValue(key, def, body.value);
+      ssoCrossCheck(s, call, coreId, key, body.value);
       coreHostingCheck(s, coreId, key, body.value);
       const toClear = boundSecretsCheck(s, call, coreId, key, body.value, clearSecrets);
+      const notApply = platformSecretsNotApplied(call, s, coreId, key, body.value);
+      const notApplyAnswer = notApply.length > 0 ? { wouldNotApplySecrets: notApply } : {};
       if (def.lengthenOnlyLocal === true) {
         const local = coreLocalOf(s, call, key, def, coreId);
         const why = def.localCheck?.(local, body.value, (k) => s.localByCore[coreId]?.[k]) ?? null;
@@ -2191,6 +2591,7 @@ const CORE_ROUTES: MockRoute[] = [
           wouldApplyHere: notHere == null,
           ...(notHere != null ? { notApplied: notHere } : {}),
           ...(toClear.length > 0 ? { wouldClearSecrets: toClear } : {}),
+          ...notApplyAnswer,
         };
       }
       if (needsStepUp(def) && !call.stepUpFresh) throw STEP_UP_REFUSAL();
@@ -2199,7 +2600,7 @@ const CORE_ROUTES: MockRoute[] = [
       rows[key] = { value: body.value, updatedAt: Date.now(), updatedBy: updatedByOf(call) };
       coreWritten(s, coreId, [def.appliesAt]);
       const cleared = clearBound(s, coreId, toClear, def);
-      return { entry: coreEntryView(s, call, coreId, key, def), appliesAt: def.appliesAt, rev: s.rev, ...cleared };
+      return { entry: coreEntryView(s, call, coreId, key, def), appliesAt: def.appliesAt, rev: s.rev, ...cleared, ...notApplyAnswer };
     },
   },
   {
@@ -2427,7 +2828,7 @@ export default defineMock({
         const s = stateOf(call);
         const [key, def] = keyOf(call, s);
         const body = (call.body ?? {}) as Record<string, unknown>;
-        const extra = Object.keys(body).filter((k) => k !== "value" && k !== "ifRev" && k !== "validateOnly");
+        const extra = Object.keys(body).filter((k) => k !== "value" && k !== "ifRev" && k !== "validateOnly" && k !== "clearSecrets");
         if (extra.length > 0) throw new ApiError(400, "invalid-parameters-format", `Unknown parameter(s): ${extra.join(", ")}.`, { parameters: extra });
         if (!("value" in body)) throw new ApiError(400, "invalid-parameters-format", 'The body must be `{ "value": ... }`.', { key });
         // `validateOnly`, in the body or the query: every check of the write but the step-up, nothing written.
@@ -2451,6 +2852,8 @@ export default defineMock({
         lengthenOnlyCheck(s, key, def, body.value);
         const dropped = key === "hostings" ? hostingsGuard(call, s, body.value) : [];
         siteNamesCheck(call, s, key, body.value);
+        // A destination of a stored platform secret: refused unless the secret goes with it.
+        const guard = platformBoundCheck(call, s, key, body.value, clearSecretsOf(body.clearSecrets, key));
         const warnings = [...(key === TRUSTED_APPS_KEY ? trustedAppsWarnings(s, coreId, body.value) : []), ...(turnsOn != null ? [turnsOn] : []), ...dropped];
         const withWarnings = warnings.length > 0 ? { warnings } : {};
         if (validateOnly) {
@@ -2467,6 +2870,8 @@ export default defineMock({
             wouldApplyHere: notHere == null,
             ...(notHere != null ? { notApplied: notHere } : {}),
             ...(notHere != null && clamp != null ? { clampedBy: clamp } : {}),
+            ...(guard.clear.length > 0 ? { wouldClearSecrets: [...new Set(guard.clear.map((b) => b.key))] } : {}),
+            ...(guard.left.length > 0 ? { leftSecrets: guard.left } : {}),
             ...withWarnings,
           };
         }
@@ -2479,7 +2884,8 @@ export default defineMock({
         const updatedBy = updatedByOf(call);
         s.rows[key] = { value: body.value, updatedAt: Date.now(), updatedBy };
         written(call, s, key, def, before, updatedBy);
-        return { entry: entryView(s, coreId, key, def, s.rows[key]), appliesAt: def.appliesAt, rev: s.rev, ...withWarnings };
+        const cleared = clearPlatformBound(call, s, guard.clear, guard.left);
+        return { entry: entryView(s, coreId, key, def, s.rows[key]), appliesAt: def.appliesAt, rev: s.rev, ...cleared, ...withWarnings };
       },
     },
     {
@@ -2500,12 +2906,16 @@ export default defineMock({
         lengthenOnlyCheck(s, key, def, undefined);
         bootRequiredCheck(key, force, s.rows[key] != null);
         const dropped = key === "hostings" && s.rows[key] != null ? hostingsGuard(call, s, undefined) : [];
+        // The removal of a destination's row moves the destination to each core's files.
+        const clearSecrets = clearSecretsOf(call.query.get("clearSecrets"), key);
+        const guard = def !== UNKNOWN_KEY && s.rows[key] != null ? platformBoundCheck(call, s, key, undefined, clearSecrets) : { clear: [], left: [] };
         checkWrite(call, s, def, raw == null ? null : Number(raw));
         const before = s.rows[key];
         if (before == null && def === UNKNOWN_KEY) throw unknownKey(key);
         delete s.rows[key];
         if (before != null) written(call, s, key, def, before, updatedByOf(call));
         const deleted = before != null;
+        const cleared = deleted ? clearPlatformBound(call, s, guard.clear, guard.left) : {};
         // A list that replaced every core's own: each one goes back to its files.
         const warnings =
           key === TRUSTED_APPS_KEY && deleted
@@ -2513,7 +2923,7 @@ export default defineMock({
             : dropped.length > 0
               ? { warnings: dropped }
               : {};
-        return { key, deleted, ...(def === UNKNOWN_KEY ? {} : { entry: entryView(s, coreIdOf(call), key, def, undefined) }), rev: s.rev, ...warnings };
+        return { key, deleted, ...(def === UNKNOWN_KEY ? {} : { entry: entryView(s, coreIdOf(call), key, def, undefined) }), rev: s.rev, ...cleared, ...warnings };
       },
     },
     {
@@ -2584,6 +2994,7 @@ export default defineMock({
       },
     },
     ...CORE_ROUTES,
+    ...SSO_ROUTES,
   ],
   seed: () => seedConfig() as unknown as Record<string, unknown>,
 });

@@ -445,7 +445,7 @@ describe("[PBSE] secrets in the platform store", () => {
     expect(writeFailure(new ApiError(409, "platform-config-key-root-unset", "m", { key: SMS }))).toEqual({ kind: "key-root-unset", message: "m" });
     expect(writeFailure(new ApiError(409, "core-secrets-key-missing", "m", { key: AUTH }))).toEqual({ kind: "secrets-key-missing", message: "m" });
     expect(writeFailure(new ApiError(403, "platform-config-secrets-off", "m", { key: AUTH }))).toEqual({ kind: "secrets-off", message: "m" });
-    expect(writeFailure(new ApiError(409, "platform-config-secret-bound", "m", { key: HOST, secrets: [AUTH, 3] }))).toEqual({ kind: "secret-bound", key: HOST, secrets: [AUTH], message: "m" });
+    expect(writeFailure(new ApiError(409, "platform-config-secret-bound", "m", { key: HOST, secrets: [AUTH, 3] }))).toEqual({ kind: "secret-bound", key: HOST, secrets: [AUTH], left: [], message: "m" });
     expect(writeFailure(new ApiError(400, "invalid-parameters-format", "m", { key: AUTH, secret: true, paths: ["#/user", "#/pass", "#"] }))).toEqual({
       kind: "secret-invalid",
       paths: ["user", "pass"],
@@ -455,7 +455,7 @@ describe("[PBSE] secrets in the platform store", () => {
     expect(writeFailure(new ApiError(403, "forbidden", "m", { stepUp: true }))).toEqual({ kind: "step-up" });
     expect(writeFailure(new ApiError(0, "step-up-cancelled", "m"))).toEqual({ kind: "step-up" });
     // A write's answer: the removals of a change of destination, and the ones that failed.
-    expect(parseWriteAnswer({ rev: 7, clearedSecrets: [AUTH], notClearedSecrets: ["services.email.key", 2] })).toEqual({ rev: 7, fingerprint: null, clearedSecrets: [AUTH], notClearedSecrets: ["services.email.key"] });
+    expect(parseWriteAnswer({ rev: 7, clearedSecrets: [AUTH], notClearedSecrets: ["services.email.key", 2] })).toEqual({ rev: 7, fingerprint: null, clearedSecrets: [AUTH], notClearedSecrets: ["services.email.key"], leftSecrets: [], wouldNotApplySecrets: [] });
     // A secret entry: never a value read from it.
     const view = secretView({ secret: true, set: true, fingerprint: "0f1e2d3c", effective: { set: true, fingerprint: "0f1e2d3c", source: "core-db" }, local: { set: true }, boundTo: [HOST, 1] as unknown as string[] });
     expect(view).toEqual({

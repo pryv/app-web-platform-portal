@@ -1,5 +1,47 @@
 # Changelog
 
+## Unreleased
+
+Third-party sign-in providers and telemetry headers from the portal, for the open-pryv.io release line after
+2.0.0-rc.109. Server snapshot and key descriptions from that line (`784cb817`). Against a core of an earlier release
+the new parts are not offered: its list has no sign-in rows, and its observability answer has no `headers` object
+(the headers stay a shell act there).
+
+### Added
+
+- Per-core tab, "Third-party sign-in of <core>" (its own section, below the table; the `sso.*` rows leave the table
+  and "Take over from its files"): on or off, the landing page and the callback base with where each comes from and
+  "Remove the row"; "Change the sign-in settings" writes them through that core in order (the pages, then turned on;
+  turned off first), each its own row, a refusal stopping the rest. The providers, one at a time
+  (`/system/admin/sso/<coreId>/providers`): id, label, issuer, client id, the client secret by fingerprint, the
+  callback URL to register at the provider, whether the workers run it yet; the providers of the core's files listed
+  apart, with the note that stored ones replace them. Add / change / remove dialogs: the client secret in a password
+  field, never prefilled, sent once after the second factor, dropped with the dialog; on a change that keeps the
+  issuer it may stay empty (the stored one is kept), another issuer needs its own (checked before anything is sent,
+  and the core's 409 `sso-provider-secret-bound` said). The core's `warnings` of a write (the files' providers the
+  stored ones replace) are shown; the restart of the workers is said. A stored row the core cannot open (409
+  `platform-config-secret-unreadable`) is said and no edit offered. Hidden, with the reason, on a platform of several
+  cores, and where the core's own check of turning it on names a reason of its files (the embedded DNS, shared secrets
+  off, no `sso.stateKey`).
+- Observability: "Set headers" / "Replace headers" and "Remove" on the OTLP headers row (the owner,
+  `config:security`, with a recent second factor): a dialog of name and password-value rows, never prefilled, the
+  whole map sent once (`PUT /system/admin/observability/headers`), bound by the core to the stored endpoint. The row
+  shows the count and the fingerprint, never a name nor a value, and the states "entered for another endpoint: not
+  sent", "set from a core's shell, not bound", "this core cannot open them", "set in this core's files". The refusals
+  `observability-endpoint-unset` and `platform-config-key-root-unset` are said in the dialog, which keeps the rows.
+- The platform key form handles a destination of stored platform secrets (no key of this release is one: the core's
+  guard is generic): the core's 409 `platform-config-secret-bound` leads to its dry run with `clearSecrets`, whose
+  confirmation names the secrets removed with the change and the rows of other cores left (`leftSecrets`: only their
+  core removes them, not applied there once the destination moves); a removal is confirmed the same way; the answer's
+  `clearedSecrets`, `notClearedSecrets` and `leftSecrets` are said. The per-core tab says the platform secrets a core's
+  row no longer applies there (`wouldNotApplySecrets`).
+
+### Changed
+
+- Overview, each core's own key: a key shared with another core may also be a former core whose core-info row is
+  still listed (a tooltip says how its rows are removed once that row is gone).
+- "On the command line": the single sign-on entry keeps the account links only (the providers are set in the portal).
+
 ## 0.14.0 - 2026-12-16
 
 Secrets in the platform store, for open-pryv.io 2.0.0-rc.109. Server snapshot and key descriptions from the

@@ -115,7 +115,8 @@
     "ownerOnly": "Whether two cores hold the same key is visible to the owner (config:security).",
     "set": "{{core}}: set",
     "notSet": "{{core}}: not set. Its own secrets cannot be stored (refused); add a generated core.secretsKey line to its files and restart it.",
-    "shared": "{{core}}: the same key as {{cores}} (copied files?): each opens the other's secrets. Generate a new key for one of them, restart it, then set its secrets again.",
+    "shared": "{{core}}: the same key as {{cores}} (copied files?), or a former core whose core-info row is still listed: each opens the other's secrets. Generate a new key for one of them, restart it, then set its secrets again.",
+    "sharedTip": "A former core still listed: once its core-info row is removed, node bin/platform-config.js core prune <coreId> removes its rows (run on a core's shell).",
     "unknown": "{{core}}: not said (a core of an earlier release)"
   }
 }

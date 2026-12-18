@@ -109,6 +109,10 @@
     "actions": "Actions"
   },
   "label": {
+    "sso.enabled": "Third-party sign-in on",
+    "sso.landingPageURL": "Sign-in landing page",
+    "sso.callbackBaseURL": "Callback base URL",
+    "sso.providers": "Sign-in providers",
     "core.hosting": "Hosting of the core",
     "caching.isActive": "Access cache",
     "caching.accessMaxAgeSeconds": "Access cache lifetime",
@@ -714,6 +718,17 @@
     "secret-invalid": "The core refused this value (a secret: the core does not quote it back).",
     "secret-invalid-at": "The core refused this value at: {{paths}} (a secret: the core does not quote it back)."
   },
+  "secretBound": {
+    "clears": "{{key}} says where the stored {{secrets}} is sent: this change removes that stored secret in the same write (its row of the platform, and the own row of this core). Set it again for the new destination afterwards.",
+    "leaves": "Rows of other cores entered for the former destination are left as they are (only their core removes them): {{rows}}. They are not applied there once the destination moves; remove or set them again through each of those cores.",
+    "cleared": "The stored {{secrets}} was removed with it: set it again for the new destination.",
+    "notCleared": "The stored {{secrets}} could not be removed with it: it stays stored, entered for the former destination, so it is not applied. Remove it, or set it again for the new destination.",
+    "left": "Rows of other cores left, not applied there now: {{rows}}.",
+    "notApplied": "{{core}} no longer applies the platform's {{secrets}}: its destination there is now another one.",
+    "removeTitle": "Remove the store value of {{key}} and its stored secret?",
+    "removeBody": "{{key}} says where the stored {{secrets}} is sent. Removing its store value moves the destination to each core's files, so the stored secret is removed in the same call.",
+    "removeConfirm": "Remove both"
+  },
   "inUse": {
     "title": "The core refuses this hierarchy: it would leave out what is in use.",
     "cores_one": "{{count}} core whose hosting it would no longer list:",
@@ -1005,6 +1020,7 @@
       "limits": "Limits and access requests",
       "network": "Network and DNS",
       "mail": "Mail delivery and sender",
+      "sso": "Third-party sign-in",
       "other": "Sessions and records"
     },
     "source": {
@@ -1130,7 +1146,9 @@
       "notCleared": "The stored {{secrets}} of {{core}} could not be removed with it: it stays stored, entered for the former destination, so {{core}} does not apply it. Remove it from its cell, or set it again for the new destination.",
       "removeTitle": "Remove the row of {{key}} on {{core}} and its stored secret?",
       "removeBody": "{{key}} says where the stored {{secrets}} of {{core}} is sent. Removing its row moves the destination to the value of the files of {{core}}, so the stored secret is removed in the same call.",
-      "removeConfirm": "Remove both"
+      "removeConfirm": "Remove both",
+      "wouldNotApply": "{{key}} says where the platform's stored {{secrets}} is sent: with this row, {{core}} no longer applies it (entered for another destination); the other cores keep it.",
+      "notApplied": "{{core}} no longer applies the platform's stored {{secrets}} (entered for another destination)."
     }
   },
   "secret": {
@@ -1238,6 +1256,102 @@
       "unsetBody": "The stored secret is removed from the platform store:",
       "thenFiles": "{{core}} then uses the value of its files; each other core uses its own row of this key, else its files' value, or none.",
       "thenNone": "{{core}} then has none (its files hold none); each other core uses its own row of this key, else its files' value, or none."
+    }
+  },
+  "sso": {
+    "title": "Third-party sign-in of {{core}}",
+    "titlePlatform": "Third-party sign-in",
+    "intro": "Accounts of {{core}} may sign in with an OpenID Connect provider (Google, a company directory...). Its settings and providers are rows of {{core}} only, owner only with a recent second factor; they apply at the next start of its workers.",
+    "multiCore": "Third-party sign-in runs on a platform of one core only in this release: this platform has {{count}} cores (the embedded DNS). It stays off on every core.",
+    "cannotRun": "Third-party sign-in cannot run on {{core}}: its own check of turning it on refuses it, for a reason set in its files.",
+    "notHere": "{{core}} does not offer its sign-in providers here (an earlier release), or your roles do not reach them there.",
+    "turnOnRefused": "Turning it on is refused by {{core}} now: {{problems}}",
+    "restart": "The workers of {{core}} run the former sign-in settings: restart them (the banner at the top of this tab) to apply the changes.",
+    "on": "On",
+    "off": "Off",
+    "settings": {
+      "open": "Change the sign-in settings",
+      "openOn": "Change the sign-in settings of {{core}}",
+      "title": "Sign-in settings of {{core}}",
+      "intro": "Written through {{core}}, each as its own row: the pages first, then sign-in turned on (turned off first).",
+      "landingHint": "The page of your sign-in app that receives the one-time hand-off after a provider's sign-in (https, without a \"#\"). Required once providers are set.",
+      "callbackHint": "The base of the callback URLs registered at each provider (https). Empty: derived from the API address of the core.",
+      "callbackDerived": "(derived from the API address)",
+      "removeBody": "The row of {{core}} is removed: {{core}} reads the value of its files again, at the next start of its workers.",
+      "nothing": "Nothing to save: change a value.",
+      "step": {
+        "on": "third-party sign-in: on",
+        "off": "third-party sign-in: off",
+        "landing": "the landing page: {{value}}",
+        "callback": "the callback base: {{value}}"
+      }
+    },
+    "invalid": {
+      "url": "An https URL, or empty.",
+      "fragment": "The landing page holds no \"#...\": the sign-in appends its result as one.",
+      "id": "The id is part of the callback URL: lowercase letters and digits, \"-\" or \"_\" inside, 32 at most.",
+      "taken": "A provider {{id}} is already stored: change it instead.",
+      "issuer": "The issuer is an https URL, without a user or password in it.",
+      "clientId": "Give the client id (256 characters at most).",
+      "label": "The label holds 100 characters at most, without a line break.",
+      "secret": "Type the client secret.",
+      "secretIssuer": "The issuer changed: type the client secret for this issuer (a client secret is never sent to another issuer).",
+      "secretLong": "The client secret holds 1024 characters at most."
+    },
+    "error": {
+      "secretBound": "Refused by {{core}}: type the client secret for this issuer (a new provider, or another issuer, never takes a stored client secret).",
+      "unreadable": "The stored providers of {{core}} do not open there (damaged or edited): they are not changed one by one. Set the whole list again from its shell (node bin/platform-config.js core set --secret sso.providers).",
+      "unreadableKey": "The stored providers of {{core}} do not open there: core.secretsKey is not set in its files, or is not the key they were sealed under. Add the key, or set the whole list again from its shell.",
+      "notStored": "This provider is not stored on {{core}} (removed meanwhile?): reload."
+    },
+    "provider": {
+      "title": "Providers",
+      "col": {
+        "id": "Provider",
+        "issuer": "Issuer",
+        "clientId": "Client id",
+        "secret": "Client secret",
+        "callback": "Callback URL to register",
+        "actions": "Actions"
+      },
+      "none": "No provider: sign-in with a provider is not offered.",
+      "fromFiles": "From the files of the core",
+      "filesSecret": "In the files of the core",
+      "filesReplaced": "Once a provider is stored here, the stored list replaces the providers of the files of {{core}} (at the next start of its workers): add them here to keep them.",
+      "notRunning": "Not run yet (at the next start of the workers)",
+      "noCallback": "No callback URL: set the callback base, or give the core an https API address.",
+      "callbackHint": "Register it verbatim at the provider.",
+      "add": "Add a provider",
+      "addOn": "Add a sign-in provider on {{core}}",
+      "addTitle": "Add a sign-in provider on {{core}}",
+      "editOn": "Change the provider {{id}} on {{core}}",
+      "editTitle": "Change the provider {{id}} on {{core}}",
+      "removeOn": "Remove the provider {{id}} on {{core}}",
+      "remove": "Remove",
+      "removeTitle": "Remove the provider {{id}} on {{core}}?",
+      "removeBody": "The provider {{id}} and its stored client secret are removed from {{core}}: its accounts linked to it no longer sign in with it (they keep their other ways in).",
+      "removeLast": "It is the last stored provider: the row is removed, and {{core}} offers the providers of its files again, if any.",
+      "removeOthers": "The other stored providers stay.",
+      "removed": "The provider {{id}} is removed from {{core}}.",
+      "added": "The provider {{id}} is stored on {{core}}.",
+      "changed": "The provider {{id}} is changed on {{core}}.",
+      "secretFingerprint": "Client secret fingerprint",
+      "sealed": "Sealed with its issuer under the own key of {{core}} (core.secretsKey): only {{core}} opens it, never shown back.",
+      "saveAdd": "Add it",
+      "saveChange": "Save the change",
+      "field": {
+        "id": "Id",
+        "idHint": "Part of the callback URL (lowercase letters, digits, \"-\" or \"_\"): it cannot be changed later.",
+        "label": "Label",
+        "labelHint": "The name the sign-in page shows. Empty: the id.",
+        "issuer": "Issuer",
+        "issuerHint": "The provider's OpenID Connect issuer URL (https).",
+        "clientId": "Client id",
+        "secret": "Client secret",
+        "secretNew": "Typed once, sealed by the core, never shown again.",
+        "secretKeep": "Leave it empty to keep the stored client secret (the issuer stays), or type a new one to replace it.",
+        "secretIssuer": "The issuer changed: type the client secret for this issuer."
+      }
     }
   },
   "mailDelivery": {

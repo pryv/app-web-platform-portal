@@ -292,7 +292,12 @@ export default function Overview() {
             {rows.map((r) => {
               const k = coreKeyState(r);
               return (
-                <li key={r.id} data-testid={`core-key-${r.id}`} className={k.state === "notSet" || k.state === "shared" ? "text-danger" : k.state === "unknown" ? "text-muted" : undefined}>
+                <li
+                  key={r.id}
+                  data-testid={`core-key-${r.id}`}
+                  className={k.state === "notSet" || k.state === "shared" ? "text-danger" : k.state === "unknown" ? "text-muted" : undefined}
+                  title={k.state === "shared" ? t("coreKey.sharedTip") : undefined}
+                >
                   {k.state === "shared" ? t("coreKey.shared", { core: r.id, cores: k.cores.join(", ") }) : t(`coreKey.${k.state}`, { core: r.id })}
                 </li>
               );

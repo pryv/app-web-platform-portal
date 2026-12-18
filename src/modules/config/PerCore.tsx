@@ -19,6 +19,8 @@ import {
 import { Fingerprint, NewFingerprint, SecretDialog, SecretState, type SecretSubmit } from "./SecretField";
 import { MAIL_DELIVERY_KEYS, secretFormOf } from "./secrets";
 import MailDelivery from "./MailDelivery";
+import SsoSection, { type SsoMessage } from "./SsoSection";
+import { SSO_KEYS } from "./sso";
 import { CORE_GROUPS, coreGroupOf, draftErrorText, editorFor, fromDraft, hostingEditor, keyValueText, toDraft, type Editor, type Translate } from "./keys";
 import { hostingKeys } from "./hostings";
 import RestartBanner from "./RestartBanner";
@@ -57,6 +59,8 @@ export default function PerCoreTab() {
   // The secret being set on a core (its dialog holds what is typed), and the core whose mail delivery is open.
   const [secretEditing, setSecretEditing] = useState<{ key: string; coreId: string } | null>(null);
   const [mailOn, setMailOn] = useState<string | null>(null);
+  // The notice of each core's sign-in section (kept while that core's list is read again).
+  const [ssoMessages, setSsoMessages] = useState<Record<string, SsoMessage | null>>({});
   const [dialog, confirm] = useConfirm();
 
   // The hostings the hierarchy lists (as the current core reads it): `core.hosting` is chosen among them.
@@ -233,14 +237,19 @@ export default function PerCoreTab() {
       );
     }
     for (const w of d.warnings) out.push(t("warnings.onCores", { cores: coreId, warning: w }));
+    if ((d.wouldNotApplySecrets ?? []).length > 0) out.push(t("perCore.secretBound.wouldNotApply", { core: coreId, key: entry.key, secrets: (d.wouldNotApplySecrets ?? []).join(", ") }));
     return out;
   }
 
-  /** A write's notice, with the stored secrets a change of their destination removed, and the ones it failed to remove. */
-  function withCleared(done: string, coreId: string, answer: { clearedSecrets: string[]; notClearedSecrets: string[] }): string {
+  /**
+   * A write's notice, with the stored secrets a change of their destination removed, the ones it failed to remove,
+   * and the platform secrets this core no longer applies.
+   */
+  function withCleared(done: string, coreId: string, answer: { clearedSecrets: string[]; notClearedSecrets: string[]; wouldNotApplySecrets: string[] }): string {
     const out = [done];
     if (answer.clearedSecrets.length > 0) out.push(t("perCore.secretBound.cleared", { core: coreId, secrets: answer.clearedSecrets.join(", ") }));
     if (answer.notClearedSecrets.length > 0) out.push(t("perCore.secretBound.notCleared", { core: coreId, secrets: answer.notClearedSecrets.join(", ") }));
+    if (answer.wouldNotApplySecrets.length > 0) out.push(t("perCore.secretBound.notApplied", { core: coreId, secrets: answer.wouldNotApplySecrets.join(", ") }));
     return out.join(" ");
   }
 
@@ -495,8 +504,9 @@ export default function PerCoreTab() {
   const copyable = (c: CoreRef, list: CoreConfigList) =>
     list.entries.filter(
       (e) =>
-        // A secret is never copied out of a core's files through the API.
+        // A secret is never copied out of a core's files through the API; the sign-in rows are set in their section.
         e.secret !== true &&
+        !SSO_KEYS.includes(e.key) &&
         e.value === undefined &&
         e.source === "local" &&
         blockedOn(c.id, e) == null &&
@@ -622,7 +632,12 @@ export default function PerCoreTab() {
   const pending = results.flatMap((r) => (r.status === "ok" && r.data.restartPending ? [r.core.id] : []));
   const hostPending = results.flatMap((r) => (r.status === "ok" && r.data.hostRestartPending ? [r.core.id] : []));
   const restartKeys = [...new Set([...lists.values()].flatMap((l) => l.entries.filter((e) => e.appliesAt === "restart" && e.source === "core-db").map((e) => e.key)))];
-  const groups = CORE_GROUPS.map((g) => ({ id: g.id, rows: keys.filter((e) => coreGroupOf(e.key) === g.id) })).filter((g) => g.rows.length > 0);
+  // The sign-in rows are shown in their own section, below the table.
+  const groups = CORE_GROUPS.filter((g) => g.id !== "sso")
+    .map((g) => ({ id: g.id, rows: keys.filter((e) => coreGroupOf(e.key) === g.id) }))
+    .filter((g) => g.rows.length > 0);
+  /** The cores whose release has the sign-in rows. */
+  const ssoCores = results.flatMap((r) => (r.status === "ok" && r.data.entries.some((e) => e.key === SSO_KEYS[0]) ? [{ core: r.core, list: r.data }] : []));
   const editedCore = editing?.coreId != null ? (cores.find((c) => c.id === editing.coreId) ?? null) : null;
   const editedList = editedCore != null ? (lists.get(editedCore.id) ?? null) : null;
   const edited = editing == null ? null : editedList != null ? (editedList.entries.find((e) => e.key === editing.key) ?? null) : (keys.find((e) => e.key === editing.key) ?? null);
@@ -715,6 +730,29 @@ export default function PerCoreTab() {
           </tbody>
         </table>
       </div>
+      {ssoCores.length > 0 && cores.length > 1 ? (
+        // Third-party sign-in is single-core only in this release (each core refuses it with the embedded DNS).
+        <section aria-label={t("sso.titlePlatform")} className="mt-6" data-testid="sso-section">
+          <h2 className="mb-1 text-lg font-medium">{t("sso.titlePlatform")}</h2>
+          <Notice>{t("sso.multiCore", { count: cores.length })}</Notice>
+        </section>
+      ) : (
+        ssoCores.map(({ core: c, list }) => (
+          <SsoSection
+            key={c.id}
+            core={c}
+            list={list}
+            admin={admin(c)}
+            writeOnce={once(c)}
+            stepUp={() => api.stepUp?.() ?? Promise.resolve()}
+            blocked={(e) => blockedOn(c.id, e)}
+            failureText={(f) => failureText(f, c.id)}
+            onChanged={() => setRound((r) => r + 1)}
+            message={ssoMessages[c.id] ?? null}
+            onMessage={(m) => setSsoMessages((prev) => ({ ...prev, [c.id]: m }))}
+          />
+        ))
+      )}
       <Modal
         wide
         open={editing != null && edited != null}

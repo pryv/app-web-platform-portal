@@ -3,13 +3,16 @@ import { useTranslation } from "react-i18next";
 import { Button, FormField, Notice, Select, Table, TextInput, useConfirm, usePortal, type Column } from "../../contract";
 import {
   changeOf,
+  clearHeaders,
   FIELDS,
   formOf,
   getAuditStatus,
   getEventTypesStatus,
   getObservability,
+  headersShown,
   LOG_LEVELS,
   refusalOf,
+  setHeaders,
   setObservability,
   type AuditStatus,
   type Change,
@@ -18,12 +21,15 @@ import {
   type FormValues,
   type ObservabilityView,
 } from "./api";
+import HeadersDialog from "./HeadersDialog";
 
 /**
  * Telemetry settings of the platform (stored in the platform store, loaded by
  * each core at its next start) and this core's event-types and audit status.
- * The OTLP headers (the telemetry backend's credential) are shown as set or
- * not set only, and are changed on a core's shell (`bin/observability.js`).
+ * The OTLP headers (the telemetry backend's credential) are shown by count and
+ * fingerprint only: the owner sets them whole in a dialog (never prefilled,
+ * sent once), bound to the stored endpoint, or removes them. A core of an
+ * earlier release takes them from its shell only (`bin/observability.js`).
  */
 
 type T = (key: string, options?: Record<string, unknown>) => string;
@@ -35,6 +41,13 @@ function refusalText(err: unknown, t: T): string {
       return t("error.headersBound");
     case "headers-local":
       return t("error.headersLocal");
+    case "endpoint-unset":
+      return t("error.endpointUnset");
+    case "key-root-unset":
+      return t("error.keyRootUnset");
+    case "owner-only":
+      return t("error.ownerOnly");
+    case "step-up":
     case "step-up-cancelled":
       return t("error.stepUpCancelled");
     case "locked":
@@ -74,6 +87,9 @@ export default function ObservabilityPage() {
   const { t } = useTranslation("observability");
   const { api, core, context, readOnly } = usePortal();
   const mayWrite = !readOnly && (context?.permissions ?? []).includes("observability:write");
+  // The headers are the backend's credential: the owner's (config:security) besides observability:write.
+  const owner = (context?.permissions ?? []).includes("config:security");
+  const [headersOpen, setHeadersOpen] = useState(false);
   const [round, setRound] = useState(0);
   const key = `${core?.id}:${round}`;
   const [result, setResult] = useState<{ key: string; view?: ObservabilityView; error?: string } | null>(null);
@@ -183,6 +199,75 @@ export default function ObservabilityPage() {
     await send({ [field]: null });
   }
 
+  /**
+   * Store the headers typed in the dialog: the second factor first (the values go out once), then the write. Null when
+   * done (the dialog closes and drops them), else why the core refused (the dialog keeps them).
+   */
+  async function saveHeaders(headers: Record<string, string>): Promise<string | null> {
+    setMessage(null);
+    try {
+      await api.stepUp?.();
+      const after = await setHeaders(api, headers);
+      setHeadersOpen(false);
+      setMessage({ tone: "success", text: <span data-testid="headers-done">{t("headers.done", { count: after.headers?.count ?? Object.keys(headers).length, fingerprint: after.headers?.fingerprint ?? "-" })}</span> });
+      setRound((r) => r + 1);
+      return null;
+    } catch (err) {
+      return refusalOf(err).kind === "headers-local" ? t("error.headersLocalWrite") : refusalText(err, t);
+    }
+  }
+
+  async function removeHeaders() {
+    const ok = await confirm({
+      title: t("headers.removeTitle"),
+      message: t("headers.removeBody"),
+      confirmLabel: t("headers.remove"),
+      tone: "danger",
+    });
+    if (!ok) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await clearHeaders(api);
+      setMessage({ tone: "success", text: t("headers.removed") });
+      setRound((r) => r + 1);
+    } catch (err) {
+      setMessage({ tone: "danger", text: refusalText(err, t) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** The headers row: their state, by count and fingerprint only. */
+  function headersValue(v: ObservabilityView): ReactNode {
+    const state = headersShown(v);
+    const h = v.headers;
+    return (
+      <span data-testid="headers-state" className={state === "otherEndpoint" || state === "unopened" ? "text-danger" : undefined}>
+        {t(`headers.state.${state}`, { count: h?.count ?? 0, fingerprint: h?.fingerprint ?? "-" })}
+      </span>
+    );
+  }
+
+  /** The headers' actions: the owner on a core that takes them through its API. */
+  function headersActions(v: ObservabilityView): ReactNode {
+    if (v.headers == null) return <span className="text-sm text-muted">{t("headers.shellOnly")}</span>;
+    if (!owner) return <span className="text-sm text-muted">{t("headers.ownerOnly")}</span>;
+    if (v.headers.origin === "local") return <span className="text-sm text-muted">{t("headers.localOnly")}</span>;
+    return (
+      <span className="flex flex-wrap gap-2">
+        <Button variant="secondary" disabled={busy} onClick={() => setHeadersOpen(true)}>
+          {t(v.headers.set ? "headers.replace" : "headers.set")}
+        </Button>
+        {v.headers.set && (
+          <Button variant="secondary" disabled={busy} aria-label={t("headers.removeId")} onClick={() => void removeHeaders()}>
+            {t("headers.remove")}
+          </Button>
+        )}
+      </span>
+    );
+  }
+
   type Row = { field: Field | "headers" };
   const columns: Column<Row>[] = view == null
     ? []
@@ -191,7 +276,7 @@ export default function ObservabilityPage() {
         {
           key: "value",
           header: t("col.value"),
-          render: (r) => (r.field === "headers" ? t(view.headersSet ? "value.headersSet" : "value.headersNotSet") : shown(t, r.field, view)),
+          render: (r) => (r.field === "headers" ? headersValue(view) : shown(t, r.field, view)),
         },
         { key: "origin", header: t("col.origin"), render: (r) => t(`origin.${view.origins[r.field]}`) },
         ...(mayWrite
@@ -200,7 +285,9 @@ export default function ObservabilityPage() {
                 key: "actions",
                 header: t("col.actions"),
                 render: (r: Row) =>
-                  r.field !== "headers" && view.origins[r.field] === "db" ? (
+                  r.field === "headers" ? (
+                    headersActions(view)
+                  ) : view.origins[r.field] === "db" ? (
                     <Button variant="secondary" disabled={busy} onClick={() => removeStored(r.field as Field)} aria-label={t("action.removeId", { field: t(`field.${r.field}`) })}>
                       {t("action.remove")}
                     </Button>
@@ -237,6 +324,7 @@ export default function ObservabilityPage() {
         </div>
       )}
       {view != null && mayWrite && <EditForm key={key} view={view} busy={busy} onSubmit={submit} onEdit={() => setBound(null)} />}
+      {headersOpen && view != null && <HeadersDialog endpoint={view.endpoint} replacing={view.headers?.set === true} onSubmit={saveHeaders} onClose={() => setHeadersOpen(false)} />}
       <Status />
     </section>
   );

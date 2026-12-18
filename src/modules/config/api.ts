@@ -121,19 +121,41 @@ export function fingerprintOf(v: unknown): string | null {
   return v != null && typeof v === "object" && (v as { set?: unknown }).set === true ? fpOf((v as { fingerprint?: unknown }).fingerprint) : null;
 }
 
+/** A row of another core bound to a destination a platform write moves: not removed by this core, not applied there. */
+export type LeftSecret = { coreId: string; key: string };
+
+const stringsOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : []);
+
+/** `leftSecrets` of an answer or a refusal: the rows of other cores, items of another shape left out. */
+export function leftSecretsOf(v: unknown): LeftSecret[] {
+  if (!Array.isArray(v)) return [];
+  return (v as Array<Record<string, unknown> | null>).flatMap((x) => (x != null && typeof x.coreId === "string" && typeof x.key === "string" ? [{ coreId: x.coreId, key: x.key }] : []));
+}
+
 /**
  * What the core answers to a write: the revision after the whole operation (the removals of `clearSecrets`
- * included), a secret's new fingerprint (never the value), the secrets a change of destination removed, and the
- * ones whose removal failed (`notClearedSecrets`: still stored, sealed for the former destination, so not applied).
+ * included), a secret's new fingerprint (never the value), the secrets a change of destination removed, the
+ * ones whose removal failed (`notClearedSecrets`: still stored, sealed for the former destination, so not applied),
+ * the rows of other cores bound to the moved destination (`leftSecrets`: not this core's to remove, not applied
+ * there) and the platform secrets this core no longer applies (`wouldNotApplySecrets`: a row of this core moved
+ * their destination here only).
  */
-export function parseWriteAnswer(body: unknown): { rev: number | null; fingerprint: string | null; clearedSecrets: string[]; notClearedSecrets: string[] } {
-  const b = (body ?? {}) as { rev?: unknown; fingerprint?: unknown; clearedSecrets?: unknown; notClearedSecrets?: unknown };
-  const keys = (v: unknown) => (Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : []);
+export function parseWriteAnswer(body: unknown): {
+  rev: number | null;
+  fingerprint: string | null;
+  clearedSecrets: string[];
+  notClearedSecrets: string[];
+  leftSecrets: LeftSecret[];
+  wouldNotApplySecrets: string[];
+} {
+  const b = (body ?? {}) as { rev?: unknown; fingerprint?: unknown; clearedSecrets?: unknown; notClearedSecrets?: unknown; leftSecrets?: unknown; wouldNotApplySecrets?: unknown };
   return {
     rev: typeof b.rev === "number" ? b.rev : null,
     fingerprint: fpOf(b.fingerprint),
-    clearedSecrets: keys(b.clearedSecrets),
-    notClearedSecrets: keys(b.notClearedSecrets),
+    clearedSecrets: stringsOf(b.clearedSecrets),
+    notClearedSecrets: stringsOf(b.notClearedSecrets),
+    leftSecrets: leftSecretsOf(b.leftSecrets),
+    wouldNotApplySecrets: stringsOf(b.wouldNotApplySecrets),
   };
 }
 
@@ -248,6 +270,10 @@ export interface DryRun {
   warnings: string[];
   /** The stored secrets the write would remove (`clearSecrets`: a change of the destination they are sent to). */
   wouldClearSecrets?: string[];
+  /** Platform secrets this core would no longer apply (a row of this core moves their destination here only). */
+  wouldNotApplySecrets?: string[];
+  /** Rows of other cores bound to the destination: left, and not applied there once it moves. */
+  leftSecrets?: LeftSecret[];
 }
 
 /** `warnings` of an answer: its strings, or none. */
@@ -263,7 +289,9 @@ export function parseDryRun(body: unknown): DryRun {
   if (typeof b.notApplied === "string") out.notApplied = b.notApplied;
   const clamp = b.clampedBy as { local?: unknown } | null | undefined;
   if (clamp != null && typeof clamp === "object" && "local" in clamp) out.clampedBy = { local: clamp.local };
-  if (Array.isArray(b.wouldClearSecrets)) out.wouldClearSecrets = b.wouldClearSecrets.filter((k): k is string => typeof k === "string");
+  if (Array.isArray(b.wouldClearSecrets)) out.wouldClearSecrets = stringsOf(b.wouldClearSecrets);
+  if (Array.isArray(b.wouldNotApplySecrets)) out.wouldNotApplySecrets = stringsOf(b.wouldNotApplySecrets);
+  if (Array.isArray(b.leftSecrets)) out.leftSecrets = leftSecretsOf(b.leftSecrets);
   return out;
 }
 
@@ -279,9 +307,14 @@ export async function validateWrite(
   key: string,
   value: unknown,
   ifRev: number,
+  clearSecrets = false,
 ): Promise<{ ok: DryRun } | { failure: WriteFailure }> {
   try {
-    const body = await admin(keyPath(key), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value, ifRev, validateOnly: true }) });
+    const body = await admin(keyPath(key), {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ value, ifRev, validateOnly: true, ...(clearSecrets ? { clearSecrets: true } : {}) }),
+    });
     return { ok: parseDryRun(body) };
   } catch (err) {
     if (err instanceof ApiError && err.status === 400) {
@@ -424,9 +457,10 @@ export type WriteFailure =
   /**
    * The key says where stored secrets are sent (409 `platform-config-secret-bound`):
    * changing it would send them elsewhere. The same write with `clearSecrets`
-   * removes those secrets in the same call.
+   * removes those secrets in the same call; `left`, the rows of other cores
+   * bound to it, which no core removes from here.
    */
-  | { kind: "secret-bound"; key: string; secrets: string[]; message: string }
+  | { kind: "secret-bound"; key: string; secrets: string[]; left: LeftSecret[]; message: string }
   /** A secret refused by its schema: the places refused only (the core never quotes a secret back). */
   | { kind: "secret-invalid"; paths: string[]; message: string }
   | { kind: "invalid"; messages: string[] }
@@ -524,9 +558,8 @@ export function writeFailure(err: unknown): WriteFailure {
   if (err.status === 409 && err.id === "platform-config-key-root-unset") return { kind: "key-root-unset", message: err.message };
   if (err.status === 409 && err.id === "core-secrets-key-missing") return { kind: "secrets-key-missing", message: err.message };
   if (err.status === 409 && err.id === "platform-config-secret-bound") {
-    const data = (err.data ?? {}) as { key?: unknown; secrets?: unknown };
-    const secrets = Array.isArray(data.secrets) ? data.secrets.filter((k): k is string => typeof k === "string") : [];
-    return { kind: "secret-bound", key: typeof data.key === "string" ? data.key : "", secrets, message: err.message };
+    const data = (err.data ?? {}) as { key?: unknown; secrets?: unknown; leftSecrets?: unknown };
+    return { kind: "secret-bound", key: typeof data.key === "string" ? data.key : "", secrets: stringsOf(data.secrets), left: leftSecretsOf(data.leftSecrets), message: err.message };
   }
   if (err.status === 403 && err.id === "platform-config-secrets-off") return { kind: "secrets-off", message: err.message };
   if (err.status === 409) return { kind: "stale" };

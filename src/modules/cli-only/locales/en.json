@@ -37,8 +37,8 @@
     "integrity": "Check the integrity of the platform store."
   },
   "sso": {
-    "title": "Single sign-on links",
-    "why": "Links between accounts and an identity provider are read and removed on the shell.",
+    "title": "Single sign-on links of accounts",
+    "why": "The sign-in providers of a core are set in the portal (Platform configuration, Per core). The links between an account and a provider are read and removed on the shell.",
     "list": "List the links of an account.",
     "unlink": "Remove one link (the account keeps its other ways to sign in)."
   },

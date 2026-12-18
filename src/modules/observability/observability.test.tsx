@@ -23,14 +23,14 @@ function row(name: string): HTMLElement {
 }
 
 describe("[PCOB] observability", () => {
-  it("[PCOB1] shows each setting with where it comes from, the headers as set only, the restart notice and this core's status", async () => {
+  it("[PCOB1] shows each setting with where it comes from, the headers by count and fingerprint, the restart notice and this core's status", async () => {
     renderModulePage(<ObservabilityPage />, { mock: observabilityMock, permissions: ALL });
     await screen.findByRole("table");
     // As the core answers it: through the URL parser.
     expect(within(row("Endpoint (OTLP)")).getByText("https://otel.mock.test:4318/")).toBeTruthy();
     expect(within(row("Endpoint (OTLP)")).getByText("Platform store")).toBeTruthy();
     expect(within(row("Log level")).getByText("This core's files")).toBeTruthy();
-    expect(within(row("OTLP headers")).getByText("Set")).toBeTruthy();
+    expect(within(row("OTLP headers")).getByText("Set: 1 header(s), fingerprint 4c5d6e7f, entered for the stored endpoint")).toBeTruthy();
     expect(within(row("Reporting interval")).getByText("Default (300 seconds)")).toBeTruthy();
     expect(screen.getByText(/applies when each core restarts/)).toBeTruthy();
     const status = await screen.findByRole("region", { name: "Status of core core-a" });

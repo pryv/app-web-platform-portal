@@ -24,10 +24,15 @@ Stack: React, TypeScript, Vite, Tailwind, React Router (history routing). Licens
 > core's current development line (see [Server contract](#server-contract)); some are not in a released core
 > yet. The in-memory mock (`npm run dev:mock`) answers with the same shapes.
 >
-> What the operations pages leave to a core's shell: the OTLP headers of observability (the telemetry
-> backend's credential: shown as set or not set only, set with `bin/observability.js set-header`; a stored
-> endpoint change that would carry stored headers to a new backend removes them in the same act, after a
-> confirmation); and, for DNS records, the ACME challenge records (`_acme-challenge`, written by the
+> The OTLP headers of observability (the telemetry backend's credential) are set by the owner in a dialog,
+> whole and never prefilled, bound by the core to the stored endpoint (a core whose endpoint is another one
+> does not send them), and shown by count and fingerprint only; a core of an earlier release takes them from
+> its shell (`bin/observability.js set-header`). A stored endpoint change that would carry stored headers to a
+> new backend removes them in the same act, after a confirmation. The third-party sign-in of a core (its
+> settings and its providers, one at a time, the client secret written only) is in the per-core tab of the
+> platform configuration.
+>
+> What the operations pages leave to a core's shell: for DNS records, the ACME challenge records (`_acme-challenge`, written by the
 > certificate renewal: listed without an act) and new records under a name the platform answers itself (a
 > core, a service, a hosted site, a static entry, the OAuth issuer), both changed with `bin/dns-records.js` or
 > the admin key. An invitation token seeded from `invitationTokens` on a core without a key to list it is shown

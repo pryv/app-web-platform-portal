@@ -579,6 +579,10 @@ const PER_CORE: Record<string, Editor> = {
   "services.email.smtp.port": int(1, 65535),
   "services.email.smtp.secure": BOOL,
   "services.email.url": { kind: "url" },
+  // Third-party sign-in of the core (its own section of the per-core tab; the providers are a secret, edited there).
+  "sso.enabled": BOOL,
+  "sso.landingPageURL": { kind: "url", none: true },
+  "sso.callbackBaseURL": { kind: "url", none: true },
 };
 
 /** The integrity checks a row may turn on (the strict value only: turning one off stays a file line); read at boot (`early`). */
@@ -602,6 +606,8 @@ export const CORE_GROUPS: ReadonlyArray<{ id: string; prefixes: readonly string[
   { id: "limits", prefixes: ["limits.", "socketIO.", "access.maxLiveRequestsPerIp", "access.unopenedRequestTtl", "accesses.maxAliasesPerAccount"] },
   { id: "network", prefixes: ["dns.", "http."] },
   { id: "mail", prefixes: ["services.email."] },
+  // Shown in its own section of the per-core tab (its providers are edited one at a time there).
+  { id: "sso", prefixes: ["sso."] },
   { id: "other", prefixes: [] },
 ];
 

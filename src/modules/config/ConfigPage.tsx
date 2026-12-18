@@ -13,6 +13,7 @@ import {
   secretView,
   shownValue,
   validateOnCores,
+  validateWrite,
   valueAfterRemoval,
   warningsOf,
   writeFailure,
@@ -22,6 +23,7 @@ import {
   type DryRun,
   type FloorOrder,
   type HistoryChange,
+  type LeftSecret,
   type SeedResult,
   type WriteFailure,
 } from "./api";
@@ -347,7 +349,21 @@ export default function ConfigPage() {
       setLockout(lockoutOf(lockedOut[0].f, lockedOut.map((x) => x.coreId)));
       return null;
     }
-    const mine = answers[0];
+    let mine = answers[0];
+    // A destination of stored secrets: checked again with their removal, which the confirmation then says.
+    let bound: Checked["bound"];
+    if ("failure" in mine && mine.failure.kind === "secret-bound") {
+      const refused = mine.failure;
+      setBusy(true);
+      const again = await validateWrite(here.admin, entry.key, value, list.rev, true).finally(() => setBusy(false));
+      if ("failure" in again && again.failure.kind === "stale") {
+        failed({ kind: "stale" });
+        return null;
+      }
+      if ("ok" in again) bound = { clears: again.ok.wouldClearSecrets ?? refused.secrets, left: again.ok.leftSecrets ?? refused.left };
+      mine = { coreId: mine.coreId, ...again };
+      answers = [mine, ...answers.slice(1)];
+    }
     if ("failure" in mine && mine.failure.kind === "in-use") {
       setInUse(mine.failure);
       return null;
@@ -358,7 +374,7 @@ export default function ConfigPage() {
       else setMessage({ tone: "danger", text });
       return null;
     }
-    const checked: Checked = { notes: [], notApplied: [], warnings: [] };
+    const checked: Checked = { notes: [], notApplied: [], warnings: [], ...(bound != null ? { bound } : {}) };
     const shown = (v: unknown) => show(entry, v);
     // The cores where the value would not apply: its own stricter value, or another reason the core gives.
     const notHere = (coreLabel: string | null, d: DryRun) => {
@@ -458,7 +474,24 @@ export default function ConfigPage() {
       tone: "danger",
     });
 
-  async function write(method: "PUT" | "DELETE", entry: ConfigEntry, value?: unknown, force = false, preview: ReactNode = null) {
+  /**
+   * The lines of a write's answer about the stored secrets bound to the key: the ones it removed, the ones it
+   * failed to remove, the rows of other cores it left (not applied there), the platform secrets no longer applied here.
+   */
+  function boundLines(answer: ReturnType<typeof parseWriteAnswer>): ReactNode[] {
+    const out: ReactNode[] = [];
+    if (answer.clearedSecrets.length > 0) out.push(t("secretBound.cleared", { secrets: answer.clearedSecrets.join(", ") }));
+    if (answer.notClearedSecrets.length > 0) out.push(t("secretBound.notCleared", { secrets: answer.notClearedSecrets.join(", ") }));
+    if (answer.leftSecrets.length > 0) out.push(t("secretBound.left", { rows: leftText(answer.leftSecrets) }));
+    if (answer.wouldNotApplySecrets.length > 0) out.push(t("secretBound.notApplied", { secrets: answer.wouldNotApplySecrets.join(", "), core: coreId ?? "" }));
+    return out.map((l, i) => (
+      <p key={`b${i}`} className="mt-1 text-sm" data-testid="bound-secrets">
+        {l}
+      </p>
+    ));
+  }
+
+  async function write(method: "PUT" | "DELETE", entry: ConfigEntry, value?: unknown, force = false, preview: ReactNode = null, clearSecrets = false) {
     if (list == null) return;
     const rev = list.rev;
     setBusy(true);
@@ -469,13 +502,19 @@ export default function ConfigPage() {
       // Always with the revision read: a write never replaces a change made since (409 instead).
       const answer =
         method === "PUT"
-          ? await api.admin(keyPath(entry.key), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value, ifRev: rev }) })
-          : await api.admin(`${keyPath(entry.key)}?ifRev=${rev}${force ? "&force=true" : ""}`, { method: "DELETE" });
+          ? await api.admin(keyPath(entry.key), {
+              method: "PUT",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ value, ifRev: rev, ...(clearSecrets ? { clearSecrets: true } : {}) }),
+            })
+          : await api.admin(`${keyPath(entry.key)}?ifRev=${rev}${force ? "&force=true" : ""}${clearSecrets ? "&clearSecrets=true" : ""}`, { method: "DELETE" });
+      const parsed = parseWriteAnswer(answer);
       setMessage({
-        tone: "success",
+        tone: parsed.notClearedSecrets.length > 0 ? "danger" : "success",
         text: (
           <>
             {t(method === "PUT" ? "done.set" : "done.unset", { key: entry.key }) + " " + t(appliesKey(entry))}
+            {boundLines(parsed)}
             {warningLines(warningsOf(answer))}
           </>
         ),
@@ -487,7 +526,24 @@ export default function ConfigPage() {
       // A key the boot checks require: said in the core's words, removed only once confirmed (`force`).
       if (f.kind === "boot-required" && method === "DELETE" && !force) {
         setBusy(false);
-        if (await confirmBootRequired(entry.key, f, preview)) await write("DELETE", entry, undefined, true);
+        if (await confirmBootRequired(entry.key, f, preview)) await write("DELETE", entry, undefined, true, null, clearSecrets);
+        return;
+      }
+      // A destination of stored secrets: removed only once the removal of those secrets is confirmed (`clearSecrets`).
+      if (f.kind === "secret-bound" && method === "DELETE" && !clearSecrets) {
+        setBusy(false);
+        const anyway = await confirm({
+          title: t("secretBound.removeTitle", { key: entry.key }),
+          message: (
+            <div className="text-sm" data-testid="secret-bound">
+              <p className="mb-2">{t("secretBound.removeBody", { key: entry.key, secrets: f.secrets.join(", ") })}</p>
+              {f.left.length > 0 && <p>{t("secretBound.leaves", { rows: leftText(f.left) })}</p>}
+            </div>
+          ),
+          confirmLabel: t("secretBound.removeConfirm"),
+          tone: "danger",
+        });
+        if (anyway) await write("DELETE", entry, undefined, force, preview, true);
         return;
       }
       // A change sent from the form is refused in the form (it stays open over the page's notices).
@@ -511,8 +567,9 @@ export default function ConfigPage() {
       title: t("confirm.setTitle", { key: entry.key }),
       message: <WriteSummary entry={entry} after={parsed.value} checked={checked} />,
       confirmLabel: t("confirm.set"),
+      ...(checked.bound != null ? { tone: "danger" as const } : {}),
     });
-    if (ok) await write("PUT", entry, parsed.value);
+    if (ok) await write("PUT", entry, parsed.value, false, null, checked.bound != null);
   }
 
   async function unset(entry: ConfigEntry) {
@@ -556,7 +613,7 @@ export default function ConfigPage() {
     });
     if (!ok) return;
     if (before == null) await write("DELETE", entry, undefined, false, byCore);
-    else await write("PUT", entry, before.value);
+    else await write("PUT", entry, before.value, false, null, checked.bound != null);
   }
 
   const offered = context?.capabilities ?? [];
@@ -1023,8 +1080,15 @@ function LockIcon(props: { label: string }) {
 }
 
 /** What the confirmation of a write says besides before / after: the other cores' refusals, where it would not apply, the warnings. */
-type Checked = { notes: ReactNode[]; notApplied: ReactNode[]; warnings: ReactNode[] };
+/**
+ * What the core's dry run found. `bound`: the key says where stored secrets are sent and the change moves it: the
+ * write goes with `clearSecrets` (the secrets it removes, and the rows of other cores it leaves, not applied there).
+ */
+type Checked = { notes: ReactNode[]; notApplied: ReactNode[]; warnings: ReactNode[]; bound?: { clears: string[]; left: LeftSecret[] } };
 const NOTHING_CHECKED: Checked = { notes: [], notApplied: [], warnings: [] };
+
+/** Rows of other cores, as the page names them: `<key> (<core>)`. */
+const leftText = (rows: LeftSecret[]) => rows.map((r) => `${r.key} (${r.coreId})`).join(", ");
 
 /** The text of a floor order (`config:floor.*`). */
 const floorText = (f: FloorOrder) => (f.stricter === "lower" ? (f.zeroIsOff === true ? "floor.lowerZeroOff" : "floor.lower") : `floor.${String(f.stricter)}`);
@@ -1187,6 +1251,12 @@ function WriteSummary(props: { entry: ConfigEntry; after: unknown; checked?: Che
       {Object.prototype.hasOwnProperty.call(WARN_WHEN, e.key) && props.after !== undefined && JSON.stringify(props.after) === JSON.stringify(WARN_WHEN[e.key]) && (
         <dd className="mt-1 text-danger" data-testid="write-warning">
           {t(`warn.${e.key}`)}
+        </dd>
+      )}
+      {props.checked?.bound != null && (
+        <dd className="mt-1 text-danger" data-testid="clears-secrets">
+          <p>{t("secretBound.clears", { key: e.key, secrets: props.checked.bound.clears.join(", ") })}</p>
+          {props.checked.bound.left.length > 0 && <p>{t("secretBound.leaves", { rows: leftText(props.checked.bound.left) })}</p>}
         </dd>
       )}
       {notApplied.length > 0 && (
