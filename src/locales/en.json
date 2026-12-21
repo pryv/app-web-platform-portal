@@ -9,6 +9,9 @@
     "admin": "Administration",
     "developer": "Developers"
   },
+  "navMenu": {
+    "label": "Menu"
+  },
   "boot": {
     "unreachableTitle": "The platform cannot be reached",
     "unreachableBody": "The portal could not read the platform's state. Check that the platform is running, then reload this page.",

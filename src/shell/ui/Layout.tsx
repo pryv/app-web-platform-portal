@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { brand, Logo } from "../../brand";
 import { accountAppPage, type SpaceId } from "../../contract";
+import type { NavItem } from "../registry";
 import { useShell } from "../shellContext";
 import { useNav, useSpace } from "./hooks";
 import StepUpDialog from "./StepUp";
@@ -117,28 +118,7 @@ export default function Layout() {
         </div>
       )}
       <div className="mx-auto flex max-w-(--layout-max) flex-col gap-6 px-4 py-6 lg:flex-row">
-        {nav.length > 0 && (
-          // Wide screens: the menu stays in view while the page scrolls, and scrolls on its own when taller than the window.
-          <nav
-            aria-label={t(`spaces.${space}`)}
-            className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:w-(--layout-nav-width) lg:shrink-0 lg:self-start lg:overflow-y-auto"
-          >
-            <ul className="space-y-1">
-              {nav.map((item) => (
-                <li key={`${item.moduleId}:${item.path}`}>
-                  <NavLink
-                    to={`/${item.to}`}
-                    className={({ isActive }) =>
-                      `block rounded px-2 py-1 ${isActive ? "bg-card font-medium text-primary" : "text-ink hover:bg-card"}`
-                    }
-                  >
-                    {t(item.label)}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        )}
+        {nav.length > 0 && <SpaceNav label={t(`spaces.${space}`)} items={nav} />}
         <main className="min-w-0 flex-1">
           <Outlet />
         </main>
@@ -148,7 +128,116 @@ export default function Layout() {
   );
 }
 
-const MENU_ITEM = "block w-full px-3 py-1.5 text-left text-sm text-ink hover:bg-body focus:bg-body focus:outline-none";
+/**
+ * The navigation of the current space. Wide screens (`lg` and up, where the
+ * page sits beside it): the list, kept in view while the page scrolls.
+ * Narrower (where it would stack above the page): a "Menu" bar naming the
+ * current page, closed by default, opening the list over the page. It closes
+ * on a navigation, on Escape (focus back to the bar) and on a press outside.
+ */
+function SpaceNav(props: { label: string; items: NavItem[] }) {
+  const { t } = useTranslation();
+  const { pathname } = useLocation();
+  // Open on the page it was opened on: any navigation closes it, whatever started it.
+  const [openOn, setOpenOn] = useState<string | null>(null);
+  const open = openOn === pathname;
+  const setOpen = (value: boolean) => setOpenOn(value ? pathname : null);
+  const rootRef = useRef<HTMLElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const listId = useId();
+  const current = currentItem(props.items, pathname);
+
+  useEffect(() => {
+    if (!open) return;
+    const list = listRef.current;
+    (list?.querySelector<HTMLElement>('a[aria-current="page"]') ?? list?.querySelector<HTMLElement>("a"))?.focus();
+    const onPointer = (e: PointerEvent) => {
+      if (rootRef.current != null && !rootRef.current.contains(e.target as Node)) setOpenOn(null);
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setOpenOn(null);
+      buttonRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    // Wide screens: the menu stays in view while the page scrolls, and scrolls on its own when taller than the window.
+    <nav
+      ref={rootRef}
+      aria-label={props.label}
+      className="max-lg:relative lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:w-(--layout-nav-width) lg:shrink-0 lg:self-start lg:overflow-y-auto"
+    >
+      <button
+        ref={buttonRef}
+        type="button"
+        data-testid="nav-menu-button"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen(!open)}
+        className="flex w-full items-center justify-between gap-3 rounded border border-divider bg-card px-3 py-2 text-left lg:hidden"
+      >
+        <span className="min-w-0 truncate">
+          <span className="font-medium">{t("navMenu.label")}</span>
+          {current != null && <span className="text-muted">{` · ${t(current.label)}`}</span>}
+        </span>
+        <span aria-hidden="true">{open ? "▴" : "▾"}</span>
+      </button>
+      <ul
+        ref={listRef}
+        id={listId}
+        data-testid="nav-menu-list"
+        className={`space-y-1 max-lg:absolute max-lg:inset-x-0 max-lg:z-20 max-lg:mt-1 max-lg:max-h-[70vh] max-lg:overflow-y-auto max-lg:rounded max-lg:border max-lg:border-divider max-lg:bg-card max-lg:p-2 max-lg:shadow${open ? "" : " max-lg:hidden"}`}
+      >
+        {props.items.map((item) => (
+          <li key={`${item.moduleId}:${item.path}`}>
+            <NavLink
+              to={`/${item.to}`}
+              onClick={() => {
+                // Also when the link is the current page (no navigation follows).
+                if (!open) return;
+                setOpen(false);
+                buttonRef.current?.focus();
+              }}
+              className={({ isActive }) =>
+                `block rounded px-2 py-1 ${isActive ? "bg-card font-medium text-primary max-lg:bg-body" : "text-ink hover:bg-card max-lg:hover:bg-body"}`
+              }
+            >
+              {t(item.label)}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+/** The item NavLink marks active (the exact path, or a parent of it), the longest when several do. */
+function currentItem(items: NavItem[], pathname: string): NavItem | null {
+  const path = pathname.toLowerCase();
+  let best: NavItem | null = null;
+  let bestLength = -1;
+  for (const item of items) {
+    const to = `/${item.to}`.toLowerCase().replace(/(.)\/+$/, "$1");
+    const end = to === "/" ? 1 : to.length;
+    const active = path === to || (path.startsWith(to) && path.charAt(end) === "/");
+    if (active && to.length > bestLength) {
+      best = item;
+      bestLength = to.length;
+    }
+  }
+  return best;
+}
+
+const MENU_ITEM ="block w-full px-3 py-1.5 text-left text-sm text-ink hover:bg-body focus:bg-body focus:outline-none";
 
 /**
  * The signed-in username, as a menu: "My roles" (admin session), the account

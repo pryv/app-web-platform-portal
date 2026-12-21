@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Narrow windows (below the `lg` breakpoint, 1024 px, where the navigation used to stack above the page as a long
+  list): the navigation is a "Menu" bar naming the current page, closed by default, opening the list over the page; it
+  closes on a navigation, on Escape (focus back to the bar) and on a press outside. Wide windows unchanged.
+
 ## 0.15.0 - 2026-12-21
 
 Third-party sign-in providers and telemetry headers from the portal, for open-pryv.io 2.0.0-rc.110. Server snapshot
