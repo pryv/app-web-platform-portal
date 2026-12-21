@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.15.1 - 2026-12-21
+
+Narrow windows and sign-in by email, for open-pryv.io 2.0.0-rc.110. Server snapshot and key descriptions from the
+2.0.0-rc.110 tag (`ad6e2664`).
 
 - Narrow windows (below the `lg` breakpoint, 1024 px, where the navigation used to stack above the page as a long
   list): the navigation is a "Menu" bar naming the current page, closed by default, opening the list over the page; it
