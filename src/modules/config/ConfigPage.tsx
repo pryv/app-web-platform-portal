@@ -121,6 +121,10 @@ export default function ConfigPage() {
   const list = current?.list ?? null;
   // The last list read through this core, kept while a newer one loads (the restart banner stays in place).
   const lastList = result?.core === coreId ? (result?.list ?? null) : null;
+  // What the page draws: the list read, or the last one while it is read again after a write. The sections stay
+  // mounted (a section's own outcome, the signing keys' one above all, stays on screen) and the page does not jump
+  // to its top; writes wait for the new list (`list`).
+  const shownList = list ?? lastList;
   const [historyOpen, setHistoryOpen] = useState(false);
   function reload() {
     setStale(false);
@@ -274,8 +278,8 @@ export default function ConfigPage() {
           title: t("keyRootChange.title", { key: entry.key }),
           message: (
             <div className="text-sm" data-testid="key-root-change">
-              <p className="mb-2">{f.message}</p>
-              <p>{t("keyRootChange.body")}</p>
+              <p className="mb-2">{t("keyRootChange.body")}</p>
+              <p className="text-muted">{t("keyRootChange.core", { message: f.message })}</p>
             </div>
           ),
           confirmLabel: t("keyRootChange.confirm"),
@@ -662,7 +666,7 @@ export default function ConfigPage() {
 
   const offered = context?.capabilities ?? [];
   // A key of a capability this core does not offer (the managed store not mounted here) is not listed.
-  const entries = (list?.entries ?? []).filter((e) => !LISTED_WHEN_OFFERED.includes(e.capability) || offered.includes(e.capability));
+  const entries = (shownList?.entries ?? []).filter((e) => !LISTED_WHEN_OFFERED.includes(e.capability) || offered.includes(e.capability));
   const sectionsShown: readonly SectionId[] = section == null ? ALL_SECTIONS : (SECTION_GROUPS[section] ?? [section as SectionId]);
   // The keys this core lists in the store: a shown section leaves them out (they are edited above).
   const storeKeys = entries.map((e) => e.key);
@@ -775,11 +779,11 @@ export default function ConfigPage() {
           if (secretFormOf(e.key) == null) return <span className="text-sm text-muted">{t("secret.shellOnly")}</span>;
           return (
             <span className="flex flex-wrap gap-2">
-              <Button variant="secondary" disabled={busy || stale} aria-label={t(secret.set ? "secret.action.replaceKey" : "secret.action.setKey", { key: e.key })} onClick={() => setSecretEditing(e.key)}>
+              <Button variant="secondary" disabled={busy || stale || list == null} aria-label={t(secret.set ? "secret.action.replaceKey" : "secret.action.setKey", { key: e.key })} onClick={() => setSecretEditing(e.key)}>
                 {t(secret.set ? "secret.action.replace" : "secret.action.set")}
               </Button>
               {secret.set && (
-                <Button variant="secondary" disabled={busy || stale} aria-label={t("secret.action.removeKey", { key: e.key })} onClick={() => void unsetSecret(e)}>
+                <Button variant="secondary" disabled={busy || stale || list == null} aria-label={t("secret.action.removeKey", { key: e.key })} onClick={() => void unsetSecret(e)}>
                   {t("secret.action.remove")}
                 </Button>
               )}
@@ -790,7 +794,7 @@ export default function ConfigPage() {
           <span className="flex flex-wrap gap-2">
             <Button
               variant="secondary"
-              disabled={busy || stale}
+              disabled={busy || stale || list == null}
               aria-label={t("action.editKey", { key: e.key })}
               // A sensitive key's value is never put in the form: a new one is typed. A row merged with
               // the files' entries is edited alone (what a core reads holds its files' entries too).
@@ -801,7 +805,7 @@ export default function ConfigPage() {
               {t("action.edit")}
             </Button>
             {e.source === "platform-db" && (
-              <Button variant="secondary" disabled={busy || stale} aria-label={t("action.unsetKey", { key: e.key })} onClick={() => unset(e)}>
+              <Button variant="secondary" disabled={busy || stale || list == null} aria-label={t("action.unsetKey", { key: e.key })} onClick={() => unset(e)}>
                 {t("action.unset")}
               </Button>
             )}
@@ -917,27 +921,32 @@ export default function ConfigPage() {
       {editing == null && !historyOpen && lockoutNotice}
       {editing == null && !historyOpen && inUseNotice}
       {current?.error != null && <Notice tone="danger">{t("error.load", { message: current.error })}</Notice>}
-      {current == null && <p role="status">{t("loading")}</p>}
+      {/* Read again under a list already drawn: said to screen readers only, the page does not move. */}
+      {current == null && (
+        <p role="status" className={lastList != null ? "sr-only" : undefined}>
+          {t("loading")}
+        </p>
+      )}
       {lastList?.restartPending != null && (
         <RestartBanner pending={lastList.restartPending} hostPending={lastList.hostRestartPending ?? []} keys={restartKeys} onDone={() => setRound((r) => r + 1)} />
       )}
-      {list != null && (list.coresBehind.length > 0 || (list.restartPending == null && restartKeys.length > 0)) && (
+      {shownList != null && (shownList.coresBehind.length > 0 || (shownList.restartPending == null && restartKeys.length > 0)) && (
         <Notice tone="warning">
-          {list.coresBehind.length > 0 && (
+          {shownList.coresBehind.length > 0 && (
             <div className="mb-1" data-testid="cores-behind">
-              <p>{t("behind.title", { rev: list.rev })}</p>
+              <p>{t("behind.title", { rev: shownList.rev })}</p>
               <ul className="list-disc pl-6">
-                {list.coresBehind.map((c) => (
+                {shownList.coresBehind.map((c) => (
                   <li key={c.coreId}>{c.rev == null ? t("behind.never", { core: c.coreId }) : t("behind.core", { core: c.coreId, rev: c.rev })}</li>
                 ))}
               </ul>
               <p className="text-sm">{t("behind.hint")}</p>
             </div>
           )}
-          {list.restartPending == null && restartKeys.length > 0 && <p data-testid="restart-keys">{t("restart", { keys: restartKeys.join(", ") })}</p>}
+          {shownList.restartPending == null && restartKeys.length > 0 && <p data-testid="restart-keys">{t("restart", { keys: restartKeys.join(", ") })}</p>}
         </Notice>
       )}
-      {list != null &&
+      {shownList != null &&
         sectionsShown.map((s) => {
           if ((SHOWN_SECTIONS as readonly string[]).includes(s)) return <ShownSection key={s} section={s as (typeof SHOWN_SECTIONS)[number]} exclude={storeKeys} />;
           const rows = entries.filter((e) => sectionOf(e.key) === s);
@@ -968,7 +977,7 @@ export default function ConfigPage() {
                 <Button
                   variant="secondary"
                   className="mb-2"
-                  disabled={busy || stale}
+                  disabled={busy || stale || list == null}
                   aria-label={t("takeOver.openSection", { section: t(`section.${s}`) })}
                   onClick={() => setTakeOver({ section: s, keys: copyable, secrets: rows.filter((e) => e.set !== true && secretView(e)?.local != null).map((e) => e.key) })}
                 >
@@ -1013,7 +1022,7 @@ export default function ConfigPage() {
           {lockoutNotice}
           {inUseNotice}
           <div className="flex gap-2">
-            <Button type="submit" disabled={busy || stale}>
+            <Button type="submit" disabled={busy || stale || list == null}>
               {t("action.save")}
             </Button>
             <Button variant="secondary" onClick={() => setEditing(null)}>
@@ -1036,7 +1045,7 @@ export default function ConfigPage() {
               {secretEntry.perCore === true && <li>{t("secret.dialog.perCore")}</li>}
               {secretForm === "json" && <li>{t("secret.json.note")}</li>}
               {secretEntry.appliesAt !== "live" && <li data-testid="secret-applies">{t(appliesKey(secretEntry))}</li>}
-              <li>{t("state.stepUp")}</li>
+              <li>{t("secret.dialog.stepUp")}</li>
             </ul>
           }
           onSubmit={(value) => saveSecret(secretEntry, value)}

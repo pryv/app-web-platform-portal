@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Notice, Table, useConfirm, useFanOut, usePortal, type Column, type CoreRef } from "../../contract";
+import { useLocation } from "react-router-dom";
+import { ApiError, Button, Notice, Table, useConfirm, usePortal, type Column, type CoreRef } from "../../contract";
 import { Fingerprint } from "./SecretField";
 import {
   LIFTABLE,
@@ -8,14 +9,18 @@ import {
   SIGNING_KEYS_PATH,
   actBody,
   actRefusal,
+  behindCores,
   countdownText,
   generateState,
   keyState,
+  notReading,
   parseActAnswer,
   parseSigningKeys,
   promoteState,
+  publication,
   readJwks,
   retireState,
+  safeText,
   type ActRefusal,
   type ActState,
   type JwksRead,
@@ -24,6 +29,16 @@ import {
   type StoredKey,
 } from "./signingKeysApi";
 
+/** The anchor of the section (`#signing-keys`): a link to it scrolls it into view. */
+export const SIGNING_KEYS_ANCHOR = "signing-keys";
+/** How often the keys are read again while a core has not followed (ms): the cores' poll of the platform store. */
+const POLL_MS = 15_000;
+/** What is typed to confirm a forced generate (there is no key to name yet). */
+export const FORCE_GENERATE_WORD = "generate";
+
+/** Another core's own view of the row, as read on it. */
+type OtherRead = { status: "ok"; view: SigningKeysView } | { status: "not-here" } | { status: "error"; error: string };
+
 /**
  * The OpenID Connect signing keys of the platform, a section of the platform
  * configuration page: the stored keys (kid, thumbprint, which signs, which is
@@ -31,9 +46,12 @@ import {
  * the row, read on each core as the per-core tab does, and its public JWK
  * Set), and the three acts. A key is generated on the core called, never
  * typed nor shown: no private key reaches the page. Each act is confirmed and
- * offered once its wait is over (a countdown before); `force` lifts the waits
- * and the release guards, behind a confirmation that says what breaks. The
- * owner acts (`config:security` and `oauthClients:write`); the others read.
+ * offered once its wait is over (a countdown before) and, for a promote, once
+ * every core whose JWK Set was read publishes the key; `force` lifts the waits
+ * and the guards, behind a confirmation that says what breaks and asks for the
+ * key's id to be typed. The keys, the cores and the JWK Sets are read again
+ * when a countdown ends, while a core has not followed, and on "Read again".
+ * The owner acts (`config:security` and `oauthClients:write`); the others read.
  */
 export default function SigningKeys(props: {
   /** Why this administrator cannot act on the key here (read only, locked, pinned, a permission), or null. */
@@ -46,16 +64,21 @@ export default function SigningKeys(props: {
   clock?: () => number;
   /** How often the countdowns move (ms). */
   tickMs?: number;
+  /** How often the keys are read again while a core has not followed (ms). */
+  pollMs?: number;
 }) {
   const { t } = useTranslation("config");
   const { api, core, cores } = usePortal();
+  const location = useLocation();
   const clock = props.clock ?? Date.now;
-  const jwksOf = props.jwksOf ?? readJwks;
+  const pollMs = props.pollMs ?? POLL_MS;
+  const ids = useId();
   const [round, setRound] = useState(0);
   const coreId = core?.id ?? "";
   const key = `${coreId}:${round}`;
   const [result, setResult] = useState<{ key: string; view?: SigningKeysView; error?: string } | null>(null);
-  const [message, setMessage] = useState<{ tone: "success" | "danger" | "warning"; text: ReactNode } | null>(null);
+  // The outcome of the last act (or its refusal): kept across the reads that follow.
+  const [message, setMessage] = useState<{ tone: "success" | "danger" | "warning"; text: ReactNode; stale?: boolean } | null>(null);
   // A refusal the core would take with `force`: the act to send again.
   const [liftable, setLiftable] = useState<{ act: SigningAct; kid: string | null; refusal: ActRefusal } | null>(null);
   // Waits the core answered (`secondsLeft`), by act and kid: the countdown follows the core's clock.
@@ -63,13 +86,19 @@ export default function SigningKeys(props: {
   const [busy, setBusy] = useState(false);
   const [dialog, confirm] = useConfirm();
   const [now, setNow] = useState(clock);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const outcomeRef = useRef<HTMLDivElement>(null);
+  // Bumped when an act ends: the focus moves to its outcome.
+  const [outcomeShown, setOutcomeShown] = useState(0);
+  const refresh = () => setRound((r) => r + 1);
 
   useEffect(() => {
     let live = true;
     api
       .admin(SIGNING_KEYS_PATH)
       .then((body) => live && setResult({ key, view: parseSigningKeys(body) }))
-      .catch((err: unknown) => live && setResult({ key, error: err instanceof Error ? err.message : String(err) }));
+      // A read that fails keeps the last view on screen, with the error above it.
+      .catch((err: unknown) => live && setResult((prev) => ({ key, error: safeText(err instanceof Error ? err.message : String(err)) ?? "", ...(prev?.view != null ? { view: prev.view } : {}) })));
     return () => {
       live = false;
     };
@@ -78,37 +107,108 @@ export default function SigningKeys(props: {
   // The last view read, kept while a newer one loads.
   const view = current?.view ?? result?.view ?? null;
 
-  // Each other core's own view of the row (what it uses, whether it applies it, pinned), as the per-core tab reads them.
-  const others = useMemo(() => cores.filter((c) => c.id !== coreId && c.joined !== false).map((c) => c.id), [cores, coreId]);
-  const { results: elsewhere } = useFanOut((c) => api.adminOn(c, SIGNING_KEYS_PATH).then(parseSigningKeys), [round], others);
-
-  // Each core's public JWK Set: the kids it publishes.
-  const [jwks, setJwks] = useState<{ key: string; byCore: Record<string, JwksRead> } | null>(null);
+  // Each other core's own view of the row (what it uses, whether it applies it, pinned), as the per-core tab reads
+  // them; the last answer of each core stays while it is read again.
+  const others = useMemo(() => cores.filter((c) => c.id !== coreId && c.joined !== false), [cores, coreId]);
+  const [elsewhere, setElsewhere] = useState<Record<string, OtherRead>>({});
   useEffect(() => {
     let live = true;
-    const listed = cores.filter((c) => c.joined !== false);
-    void Promise.all(listed.map(async (c) => [c.id, await jwksOf(c)] as const)).then((pairs) => live && setJwks({ key, byCore: Object.fromEntries(pairs) }));
+    for (const c of others) {
+      api.adminOn(c, SIGNING_KEYS_PATH).then(
+        (body) => live && setElsewhere((prev) => ({ ...prev, [c.id]: { status: "ok", view: parseSigningKeys(body) } })),
+        (err: unknown) =>
+          live &&
+          setElsewhere((prev) => ({
+            ...prev,
+            [c.id]: err instanceof ApiError && err.notHere ? { status: "not-here" } : { status: "error", error: safeText(err instanceof Error ? err.message : String(err)) ?? "" },
+          })),
+      );
+    }
     return () => {
       live = false;
     };
-    // `jwksOf` is a prop the page passes once.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, others, key]);
+
+  // Each core's public JWK Set: the kids it publishes. Each core settles alone (one slow core holds no other back);
+  // the last read of each stays while it is read again.
+  const jwksRef = useRef(props.jwksOf ?? readJwks);
+  useEffect(() => {
+    jwksRef.current = props.jwksOf ?? readJwks;
+  });
+  const [jwks, setJwks] = useState<Record<string, JwksRead>>({});
+  useEffect(() => {
+    let live = true;
+    for (const c of cores) {
+      if (c.joined === false) continue;
+      void jwksRef.current(c)
+        .catch((err: unknown): JwksRead => ({ failed: safeText(err instanceof Error ? err.message : String(err)) ?? "" }))
+        .then((read) => live && setJwks((prev) => ({ ...prev, [c.id]: read })));
+    }
+    return () => {
+      live = false;
+    };
   }, [cores, key]);
 
-  // The countdowns move while a wait is running.
-  const waiting = view != null && waitsRunning(view, answeredWaits, now);
+  const otherView = (id: string): SigningKeysView | null => {
+    const r = elsewhere[id];
+    return r != null && r.status === "ok" ? r.view : null;
+  };
+  const pinnedOn = (id: string) => (id === coreId ? view?.pinnedLocal === true : otherView(id)?.pinnedLocal === true);
+  const earlier = view == null ? [] : notReading(view);
+  const behind = view == null ? [] : behindCores(view);
+  // The cores that should publish a stored key: neither pinned to their files nor of an earlier release.
+  const publishers = cores.filter((c) => c.joined !== false && !pinnedOn(c.id) && !earlier.includes(c.id)).map((c) => c.id);
+  const publicationOf = (kid: string) => publication(kid, publishers, jwks);
+
+  // The countdowns move while a wait is running; when one ends, everything is read again (the cores may have followed).
+  const waitSig = view == null ? "" : waitingKeys(view, answeredWaits, now).join("|");
+  const waiting = waitSig !== "";
   useEffect(() => {
     if (!waiting) return;
     const id = setInterval(() => setNow(clock()), props.tickMs ?? 1000);
     return () => clearInterval(id);
   }, [waiting, clock, props.tickMs]);
+  const lastWaits = useRef(waitSig);
+  useEffect(() => {
+    const ended = lastWaits.current.split("|").filter((w) => w !== "" && !waitSig.split("|").includes(w));
+    lastWaits.current = waitSig;
+    if (ended.length > 0) setRound((r) => r + 1);
+  }, [waitSig]);
+  // While a core has not loaded the current revision, or a core's JWK Set lacks a stored key: read again at each poll.
+  const following = view != null && (behind.length > 0 || (view.stored ?? []).some((k) => publicationOf(k.kid).missing.length > 0));
+  useEffect(() => {
+    if (!following) return;
+    const id = setInterval(() => setRound((r) => r + 1), pollMs);
+    return () => clearInterval(id);
+  }, [following, pollMs]);
 
-  const reload = () => {
+  // The outcome of an act takes the focus (and stays in view): the page does not move under it.
+  useEffect(() => {
+    if (outcomeShown === 0) return;
+    const el = outcomeRef.current;
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView?.({ block: "nearest" });
+  }, [outcomeShown]);
+
+  // A link to the section (`#signing-keys`) brings it into view once it is drawn.
+  const loaded = view != null;
+  useEffect(() => {
+    if (loaded && location.hash === `#${SIGNING_KEYS_ANCHOR}`) rootRef.current?.scrollIntoView?.({ block: "start" });
+  }, [loaded, location.hash, location.key]);
+
+  /** After a refusal for a revision that moved: read again, the refusal goes. */
+  const readAgainAfterStale = () => {
     setLiftable(null);
-    setRound((r) => r + 1);
+    setMessage(null);
+    refresh();
+  };
+  /** "Read again": the keys, the cores and the JWK Sets; an outcome stays, a stale refusal goes. */
+  const readAgain = () => {
+    if (message?.stale === true) readAgainAfterStale();
+    else refresh();
   };
 
-  /** The state of an act now: the view's, or the wait the core answered when it is longer. */
+  /** The state of an act now: the view's, the wait the core answered when it is longer, and for a promote the JWK Sets read. */
   function stateOf(act: SigningAct, k: StoredKey | null): ActState {
     if (view == null) return { state: "never", why: "unreadable" };
     const base = act === "generate" ? generateState(view) : act === "promote" ? promoteState(view, k as StoredKey, now) : retireState(view, k as StoredKey, now);
@@ -116,34 +216,67 @@ export default function SigningKeys(props: {
     if (until != null && until > now && (base.state === "ready" || (base.state === "wait" && base.secondsLeft * 1000 < until - now))) {
       return { state: "wait", secondsLeft: Math.ceil((until - now) / 1000) };
     }
+    if (act === "promote" && k != null && base.state === "ready") {
+      const p = publicationOf(k.kid);
+      if (p.missing.length > 0) return { state: "unpublished", cores: p.missing };
+      if (p.pending) return { state: "checking" };
+    }
     return base;
   }
 
-  /** What breaks when the act is forced now (the confirmation of `force`). */
+  /** What breaks when the act is forced now: from the view, the JWK Sets read and the refusal (the confirmation of `force`). */
   function forceLines(act: SigningAct, k: StoredKey | null, refusal: ActRefusal | null): ReactNode[] {
     const lines: ReactNode[] = [];
-    const behind = refusal != null && "cores" in refusal ? refusal.cores : [];
+    const kid = k?.kid ?? "";
+    const refusedCores = refusal != null && "cores" in refusal ? refusal.cores : [];
+    const earlierAll = uniq([...earlier, ...(refusal?.kind === "cores-behind" ? refusedCores : [])]);
+    const behindAll = uniq([...behind, ...(refusal?.kind === "not-published" || refusal?.kind === "in-use" ? refusedCores : [])]);
+    const s = stateOf(act, k);
+    const answeredLeft = refusal != null && "secondsLeft" in refusal && refusal.secondsLeft != null ? refusal.secondsLeft : 0;
+    const left = Math.max(s.state === "wait" ? s.secondsLeft : 0, answeredLeft);
     if (act === "generate") {
-      if (refusal?.kind === "files-not-adopted") lines.push(t("signingKeys.force.filesNotAdopted", { count: refusal.count }));
-      const earlier = view?.cores.filter((c) => !c.readsRow).map((c) => c.coreId) ?? [];
-      if (earlier.length > 0 || refusal?.kind === "cores-behind") lines.push(t("signingKeys.force.earlier", { cores: (earlier.length > 0 ? earlier : behind).join(", ") }));
+      // On an empty row, the stored row replaces the keys of the cores' own files (pinned cores keep theirs).
+      if (view?.stored?.length === 0) {
+        const files: string[] = [];
+        const own = (view.effective ?? []).filter((e) => e.source === "files").length;
+        const ownCount = Math.max(own, refusal?.kind === "files-not-adopted" ? refusal.count : 0);
+        if (ownCount > 0 && view.pinnedLocal !== true) files.push(`${coreId} (${ownCount})`);
+        for (const c of others) {
+          const v = otherView(c.id);
+          const n = v == null || v.pinnedLocal ? 0 : v.effective.filter((e) => e.source === "files").length;
+          if (n > 0) files.push(`${c.id} (${n})`);
+        }
+        if (files.length > 0) lines.push(t("signingKeys.force.filesNotAdopted", { cores: files.join(", ") }));
+      } else if (refusal?.kind === "files-not-adopted") {
+        lines.push(t("signingKeys.force.filesNotAdopted", { cores: `${coreId} (${refusal.count})` }));
+      }
+      if (earlierAll.length > 0) lines.push(t("signingKeys.force.earlier", { cores: earlierAll.join(", ") }));
     } else if (act === "promote") {
-      lines.push(t("signingKeys.force.promote", { kid: k?.kid ?? "" }));
-      if (behind.length > 0) lines.push(t("signingKeys.force.behind", { cores: behind.join(", ") }));
+      lines.push(t("signingKeys.force.promote", { kid }));
+      if (left > 0) lines.push(t("signingKeys.force.waitPromote", { left: countdownText(left) }));
+      if (behindAll.length > 0) lines.push(t("signingKeys.force.behind", { cores: behindAll.join(", ") }));
+      if (earlierAll.length > 0) lines.push(t("signingKeys.force.earlier", { cores: earlierAll.join(", ") }));
+      const p = publicationOf(kid);
+      if (p.missing.length > 0) lines.push(t("signingKeys.force.unpublished", { kid, cores: p.missing.join(", ") }));
+      if (p.unread.length > 0) lines.push(t("signingKeys.force.unread", { cores: p.unread.join(", ") }));
     } else if (view?.stored?.length === 1) {
       lines.push(t("signingKeys.force.last"));
     } else {
-      lines.push(t("signingKeys.force.retire", { kid: k?.kid ?? "" }));
-      if (behind.length > 0) lines.push(t("signingKeys.force.behindRetire", { cores: behind.join(", ") }));
+      lines.push(t("signingKeys.force.retire", { kid }));
+      if (left > 0) lines.push(t("signingKeys.force.waitRetire", { left: countdownText(left) }));
+      if (behindAll.length > 0) lines.push(t("signingKeys.force.behindRetire", { kid, cores: behindAll.join(", ") }));
     }
+    lines.push(t("signingKeys.force.all"));
     lines.push(t("signingKeys.force.recorded"));
     return lines;
   }
 
   async function confirmAct(act: SigningAct, k: StoredKey | null, force: boolean, refusal: ActRefusal | null): Promise<boolean> {
     const first = act === "generate" && view?.stored?.length === 0;
+    const kid = k?.kid ?? "";
+    const unread = act === "promote" && !force ? publicationOf(kid).unread : [];
     return confirm({
-      title: force ? t(`signingKeys.force.title.${act}`, { kid: k?.kid ?? "" }) : t(`signingKeys.confirm.${act}Title`, { kid: k?.kid ?? "" }),
+      title: force ? t(`signingKeys.force.title.${act}`, { kid }) : t(`signingKeys.confirm.${act}Title`, { kid }),
       message: (
         <div className="text-sm" data-testid={force ? "force-dialog" : "act-dialog"}>
           {force ? (
@@ -156,7 +289,12 @@ export default function SigningKeys(props: {
               </ul>
             </>
           ) : (
-            <p className="mb-2">{t(`signingKeys.confirm.${act}Body`, { kid: k?.kid ?? "" })}</p>
+            <p className="mb-2">{t(`signingKeys.confirm.${act}Body`, { kid })}</p>
+          )}
+          {unread.length > 0 && (
+            <p className="mb-2" data-testid="jwks-unread">
+              {t("signingKeys.confirm.unread", { cores: unread.join(", ") })}
+            </p>
           )}
           {first && (
             <p className="mb-2 font-medium" data-testid="first-key">
@@ -168,10 +306,12 @@ export default function SigningKeys(props: {
       ),
       confirmLabel: force ? t("signingKeys.force.confirm") : t(`signingKeys.action.${act}`),
       ...(force || (act === "retire" && view?.stored?.length === 1) ? { tone: "danger" as const } : {}),
+      // A forced act is confirmed by typing what it acts on: the key's id (a forced generate: the word).
+      ...(force ? { typeToConfirm: act === "generate" ? FORCE_GENERATE_WORD : kid } : {}),
     });
   }
 
-  /** Text of a refusal, the core's words beside the portal's. */
+  /** Text of a refusal, in the portal's words. */
   function refusalText(r: ActRefusal): string {
     switch (r.kind) {
       case "not-published":
@@ -191,6 +331,10 @@ export default function SigningKeys(props: {
         return t("signingKeys.refused.stale");
       case "step-up":
         return t("signingKeys.refused.stepUp");
+      case "key-root-change":
+        return t("signingKeys.refused.keyRootChange");
+      case "no-answer":
+        return t("signingKeys.refused.noAnswer");
       default:
         return t("signingKeys.refused.other", { message: r.message });
     }
@@ -198,8 +342,8 @@ export default function SigningKeys(props: {
 
   async function runAct(act: SigningAct, k: StoredKey | null, force: boolean, refusal: ActRefusal | null = null) {
     if (view == null) return;
-    setMessage(null);
     if (!(await confirmAct(act, k, force, refusal))) return;
+    setMessage(null);
     setBusy(true);
     setLiftable(null);
     try {
@@ -233,66 +377,102 @@ export default function SigningKeys(props: {
         setAnsweredWaits((prev) => ({ ...prev, [waitKey(act, k?.kid ?? null)]: until }));
       }
       if (LIFTABLE.includes(r.kind) && !force) setLiftable({ act, kid: k?.kid ?? null, refusal: r });
+      const text = refusalText(r);
       setMessage({
         tone: "danger",
+        stale: r.kind === "stale",
         text: (
           <div data-testid="act-refused">
-            <p>{refusalText(r)}</p>
-            {r.kind !== "stale" && r.message !== "" && <p className="mt-1 text-sm text-muted">{t("signingKeys.refused.core", { message: r.message })}</p>}
+            <p>{text}</p>
+            {/* The core's own words, unless the portal's text already holds them. */}
+            {r.kind !== "stale" && r.message !== "" && !text.includes(r.message) && <p className="mt-1 text-sm text-muted">{t("signingKeys.refused.core", { message: r.message })}</p>}
             {r.kind === "stale" && (
-              <Button variant="secondary" className="mt-2" onClick={reload}>
+              <Button variant="secondary" className="mt-2" onClick={readAgainAfterStale}>
                 {t("action.reload")}
               </Button>
             )}
           </div>
         ),
       });
+      // No answer: the act may have been applied; what the core holds now is read.
+      if (r.kind === "no-answer") refresh();
     } finally {
       setBusy(false);
+      setOutcomeShown((n) => n + 1);
     }
   }
 
   const mayAct = props.blocked == null;
 
-  /** An act's button, with its countdown or why not, and "Force" where the core would take it forced. */
+  /** Why an act waits, as said beside its button. */
+  function whyText(s: ActState): string | null {
+    switch (s.state) {
+      case "wait":
+        return t("signingKeys.why.wait", { left: countdownText(s.secondsLeft) });
+      case "behind":
+        return t("signingKeys.why.behind", { cores: s.cores.join(", ") });
+      case "earlier":
+        return t("signingKeys.why.earlier", { cores: s.cores.join(", ") });
+      case "unpublished":
+        return t("signingKeys.why.unpublished", { cores: s.cores.join(", ") });
+      case "checking":
+        return t("signingKeys.why.checking");
+      default:
+        return null;
+    }
+  }
+
+  /** An act's button, with its countdown or why not, and the forced act ("... now") where the core would take it. */
   function actButton(act: SigningAct, k: StoredKey | null): ReactNode {
     const s = stateOf(act, k);
+    const kid = k?.kid ?? null;
     const label = act === "generate" ? t("signingKeys.action.generate") : t(`signingKeys.action.${act}`);
-    const aria = act === "generate" ? label : t(`signingKeys.action.${act}Key`, { kid: k?.kid ?? "" });
+    const aria = act === "generate" ? label : t(`signingKeys.action.${act}Key`, { kid: kid ?? "" });
+    const reasonId = `${ids}-${act}-${kid ?? ""}`;
     if (s.state === "never") {
       if (act !== "generate" && s.why === "signs") return act === "promote" ? null : <span className="text-sm text-muted">{t("signingKeys.why.signs")}</span>;
       return <span className="text-sm text-muted">{t(`signingKeys.why.${s.why}`, { max: SIGNING_KEYS_MAX })}</span>;
     }
     // The core refused this very act with a guard `force` lifts.
-    const refused = liftable != null && liftable.act === act && liftable.kid === (k?.kid ?? null) ? liftable.refusal : null;
+    const refused = liftable != null && liftable.act === act && liftable.kid === kid ? liftable.refusal : null;
+    const why = s.state === "forceOnly" ? t("signingKeys.why.last") : whyText(s);
     const forceButton = (
-      <Button variant="danger" disabled={busy} aria-label={t(`signingKeys.action.force${cap(act)}`, { kid: k?.kid ?? "" })} onClick={() => void runAct(act, k, true, refused)}>
-        {t("signingKeys.action.force")}
+      <Button
+        variant="danger"
+        disabled={busy}
+        aria-label={t(`signingKeys.action.force${cap(act)}`, { kid: kid ?? "" })}
+        aria-describedby={why != null ? reasonId : undefined}
+        onClick={() => void runAct(act, k, true, refused)}
+      >
+        {t(`signingKeys.action.now.${act}`)}
       </Button>
     );
     return (
       <span className="flex flex-wrap items-center gap-2">
-        {s.state === "forceOnly" ? (
-          <span className="text-sm text-muted">{t("signingKeys.why.last")}</span>
-        ) : (
-          <Button variant="secondary" disabled={busy || s.state !== "ready"} aria-label={aria} onClick={() => void runAct(act, k, false)}>
+        {s.state !== "forceOnly" && (
+          <Button variant="secondary" disabled={busy || s.state !== "ready"} aria-label={aria} aria-describedby={why != null ? reasonId : undefined} onClick={() => void runAct(act, k, false)}>
             {label}
           </Button>
         )}
-        {s.state === "wait" && (
-          <span className="text-sm text-muted" data-testid={`wait-${act}${k != null ? `-${k.kid}` : ""}`}>
-            {t("signingKeys.why.wait", { left: countdownText(s.secondsLeft) })}
+        {why != null && (
+          <span id={reasonId} className="text-sm text-muted" data-testid={`${s.state === "wait" ? "wait" : "why"}-${act}${kid != null ? `-${kid}` : ""}`}>
+            {why}
           </span>
         )}
-        {s.state === "behind" && <span className="text-sm text-muted">{t("signingKeys.why.behind", { cores: s.cores.join(", ") })}</span>}
-        {(s.state !== "ready" || refused != null) && forceButton}
+        {((s.state !== "ready" && s.state !== "checking") || refused != null) && forceButton}
       </span>
     );
   }
 
-  const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  /** A time of the rotation: the hour today, with the date another day. */
+  const whenText = (ms: number) => {
+    const d = new Date(ms);
+    return d.toDateString() === new Date(now).toDateString()
+      ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      : d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  };
   const columns: Column<StoredKey>[] = [
-    { key: "kid", header: t("signingKeys.col.kid"), render: (k) => <code className="break-all">{k.kid}</code> },
+    { key: "kid", header: t("signingKeys.col.kid"), render: (k) => <code className="whitespace-nowrap">{k.kid}</code> },
     { key: "thumbprint", header: t("signingKeys.col.thumbprint"), render: (k) => (k.thumbprint == null ? "-" : <code className="break-all text-sm">{k.thumbprint}</code>) },
     {
       key: "state",
@@ -301,7 +481,7 @@ export default function SigningKeys(props: {
         const s = view == null ? { state: "published" as const } : keyState(view, k);
         return (
           <span data-testid={`key-state-${k.kid}`}>
-            {s.state === "retiring" ? t("signingKeys.state.retiring", { time: timeOf(s.until) }) : t(`signingKeys.state.${s.state}`)}
+            {s.state === "retiring" ? t(s.until > now ? "signingKeys.state.retiring" : "signingKeys.state.retirable", { time: whenText(s.until) }) : t(`signingKeys.state.${s.state}`)}
             {k.createdAt != null && <span className="block text-sm text-muted">{t("signingKeys.state.created", { at: new Date(k.createdAt).toLocaleString() })}</span>}
           </span>
         );
@@ -324,12 +504,12 @@ export default function SigningKeys(props: {
   type CoreRow = { core: CoreRef; view: SigningKeysView | null; status: "here" | "ok" | "loading" | "not-here" | "unavailable" | "error"; error?: string };
   const coreRows: CoreRow[] = cores.map((c) => {
     if (c.id === coreId) return { core: c, view, status: "here" };
-    const r = elsewhere.find((x) => x.core.id === c.id);
     if (c.joined === false) return { core: c, view: null, status: "unavailable" };
-    if (r == null || r.status === "loading") return { core: c, view: null, status: "loading" };
-    if (r.status === "ok") return { core: c, view: r.data, status: "ok" };
-    if (r.status === "error") return { core: c, view: null, status: "error", error: r.error.message };
-    return { core: c, view: null, status: r.status };
+    const r = elsewhere[c.id];
+    if (r == null) return { core: c, view: null, status: "loading" };
+    if (r.status === "ok") return { core: c, view: r.view, status: "ok" };
+    if (r.status === "error") return { core: c, view: null, status: "error", error: r.error };
+    return { core: c, view: null, status: "not-here" };
   });
   const storedKids = new Set((view?.stored ?? []).map((k) => k.kid));
   const coreColumns: Column<CoreRow>[] = [
@@ -373,9 +553,10 @@ export default function SigningKeys(props: {
       key: "publishes",
       header: t("signingKeys.cores.publishes"),
       render: (r) => {
-        const read = jwks?.key === key ? jwks.byCore[r.core.id] : undefined;
+        const read = jwks[r.core.id];
         if (read == null) return <span className="text-sm text-muted">{r.core.joined === false ? "-" : t("loading")}</span>;
         if ("notRead" in read) return <span className="text-sm text-muted">{t("signingKeys.cores.jwksNotRead")}</span>;
+        if ("noAnswer" in read) return <span className="text-sm text-danger">{t("signingKeys.cores.jwksNoAnswer", { seconds: 10 })}</span>;
         if ("failed" in read) return <span className="text-sm text-danger">{t("signingKeys.cores.jwksFailed", { reason: read.failed })}</span>;
         if ("none" in read) return <span className="text-sm" data-testid={`core-jwks-${r.core.id}`}>{t("signingKeys.cores.jwksNone")}</span>;
         const missing = [...storedKids].filter((kid) => !read.kids.includes(kid));
@@ -390,17 +571,23 @@ export default function SigningKeys(props: {
   ];
 
   const pinnedCores = coreRows.filter((r) => r.view?.pinnedLocal === true).map((r) => r.core.id);
-  const behind = view?.cores.filter((c) => c.behind).map((c) => c.coreId) ?? [];
-  const earlier = view?.cores.filter((c) => !c.readsRow).map((c) => c.coreId) ?? [];
 
   return (
-    <div id="signing-keys" className="mb-4 rounded border border-divider p-3" data-testid="signing-keys">
-      <h3 className="mb-1 text-base font-medium">{t("signingKeys.title")}</h3>
+    <div ref={rootRef} id={SIGNING_KEYS_ANCHOR} className="mb-4 scroll-mt-4 rounded border border-divider p-3" data-testid="signing-keys">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-base font-medium">{t("signingKeys.title")}</h3>
+        <Button variant="secondary" disabled={busy} onClick={readAgain}>
+          {t("signingKeys.readAgain")}
+        </Button>
+      </div>
       <p className="mb-2 text-sm text-muted">{t("signingKeys.intro")}</p>
       {dialog}
-      {current == null && result == null && <p role="status">{t("loading")}</p>}
+      {result == null && <p role="status">{t("loading")}</p>}
       {current?.error != null && <Notice tone="danger">{t("signingKeys.loadError", { message: current.error })}</Notice>}
-      {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
+      {/* The outcome of the last act: it takes the focus once the act ends. */}
+      <div ref={outcomeRef} tabIndex={-1} className="outline-none" data-testid="act-outcome">
+        {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
+      </div>
       {view != null && (
         <>
           <p className="mb-2 text-sm" data-testid="oidc-state">
@@ -448,15 +635,17 @@ export default function SigningKeys(props: {
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const uniq = (xs: string[]) => [...new Set(xs)];
 const waitKey = (act: SigningAct, kid: string | null) => `${act}:${kid ?? ""}`;
 
-/** Whether a countdown is running (a wait of the view, or one the core answered). */
-function waitsRunning(v: SigningKeysView, answered: Record<string, number>, now: number): boolean {
-  if (Object.values(answered).some((until) => until > now)) return true;
+/** The waits running now (a wait of the view, or one the core answered), by act and kid. */
+function waitingKeys(v: SigningKeysView, answered: Record<string, number>, now: number): string[] {
+  const out = Object.entries(answered)
+    .filter(([, until]) => until > now)
+    .map(([k]) => k);
   for (const k of v.stored ?? []) {
-    const p = promoteState(v, k, now);
-    const r = retireState(v, k, now);
-    if (p.state === "wait" || r.state === "wait") return true;
+    if (promoteState(v, k, now).state === "wait") out.push(waitKey("promote", k.kid));
+    if (retireState(v, k, now).state === "wait") out.push(waitKey("retire", k.kid));
   }
-  return false;
+  return uniq(out).sort();
 }

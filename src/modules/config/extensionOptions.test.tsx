@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type CoreRef } from "../../contract";
 import type { MockCall, MockRoute, ModuleMock } from "../../contract/mock";
 import { writeFailure } from "./api";
@@ -38,6 +38,10 @@ async function openDialog(title = `Set ${KEY}`): Promise<HTMLElement> {
   return screen.findByRole("dialog", { name: title });
 }
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 const field = (dialog: HTMLElement) => within(dialog).getByLabelText("Options of the OAuth extension (JSON)") as HTMLTextAreaElement;
 
 function typeAndSave(dialog: HTMLElement, text: string, save = "Set it") {
@@ -57,11 +61,15 @@ describe("[PBXO] options of the OAuth extension", () => {
         return next();
       }),
     );
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m));
     let dialog = await openDialog();
     const text = field(dialog);
     expect(text.value).toBe("");
     expect(text.getAttribute("data-masked")).toBe("true");
+    // The masking itself (a text area has no password type).
+    expect(text.className).toContain("[-webkit-text-security:disc]");
     expect(within(dialog).getByText(/given to the OAuth extension at the start of each core's workers/)).toBeTruthy();
+    expect(within(dialog).getByText("A change needs a recent second factor.")).toBeTruthy();
     expect(within(dialog).getByTestId("secret-applies").textContent).toMatch(/restart/i);
     // Refused in the dialog before any call.
     typeAndSave(dialog, "{ not json");
@@ -97,6 +105,11 @@ describe("[PBXO] options of the OAuth extension", () => {
     expect(document.body.innerHTML).not.toContain(CANARY);
     expect([...document.querySelectorAll("textarea, input")].map((i) => (i as HTMLInputElement).value)).not.toContain(CANARY);
     expect(JSON.stringify(h.state)).not.toContain(CANARY);
+    // Not logged, not in the browser's storage.
+    expect(spies.map((s) => JSON.stringify(s.mock.calls.map((c) => c.map(String)))).join(" ")).not.toContain(CANARY);
+    for (const st of [localStorage, sessionStorage]) {
+      for (let i = 0; i < st.length; i++) expect(`${st.key(i)}=${st.getItem(st.key(i) ?? "")}`).not.toContain(CANARY);
+    }
   });
 
   it("[PBXO2] the checks of the value: an object, no member named __proto__ / constructor / prototype nor holding \":\", 8 levels, 16 KiB", () => {
@@ -111,6 +124,9 @@ describe("[PBXO] options of the OAuth extension", () => {
     for (let i = 0; i < 8; i++) deep = { n: deep };
     expect(jsonSecretProblem(deep)).toBe("secret.invalid.jsonDepth");
     expect(jsonSecretProblem({ big: "v".repeat(17000) })).toBe("secret.invalid.jsonSize");
+    // A number JSON cannot carry (it would be sent as null).
+    expect(jsonSecretProblem(JSON.parse('{"a":[1e999]}'))).toBe("secret.invalid.jsonNumber");
+    expect(jsonSecretProblem({ a: 1.5e300 })).toBeNull();
     expect(secretValue({ form: "json", text: "" })).toEqual({ error: "secret.invalid.empty" });
     expect(secretValue({ form: "json", text: '{"a":1}' })).toEqual({ value: { a: 1 } });
   });
@@ -141,6 +157,37 @@ describe("[PBKR] a platform secret during a declared change of the key root", ()
     expect(h.onceCalls.filter((c) => c === PUT)).toHaveLength(3);
     expect((h.state as unknown as ConfigMockState).rows[KEY]).toBeDefined();
     expect(JSON.stringify(h.state)).not.toContain(CANARY);
+  });
+
+  it("[PBKR5] an administrator who is not the owner is never offered to write it anyway: the refusal stays, nothing forced", async () => {
+    const state = seeded((s) => {
+      s.keyRootChangeDeclared = true;
+      // A secret this administrator may write (the platform secrets are the owner's: lifted here, in the store and in
+      // the list the core answers, to reach the guard of the page itself).
+      s.keys[KEY] = { ...s.keys[KEY], ownerOnly: false };
+    });
+    const mock: ModuleMock = {
+      ...configMock,
+      admin: (configMock.admin ?? []).map(
+        (r): MockRoute =>
+          r.method === "GET" && r.path === "admin/platform-config"
+            ? {
+                ...r,
+                handle: (call: MockCall) => {
+                  const body = r.handle(call) as { entries: Array<Record<string, unknown>> };
+                  return { ...body, entries: body.entries.map((e) => (e.key === KEY ? { ...e, ownerOnly: false } : e)) };
+                },
+              }
+            : r,
+      ),
+    };
+    const h = renderModulePage(<ConfigPage />, { mock, permissions: ["config:read", "config:write", "oauthClients:write", "cores:read"], cores: [CORE_A], path: "/page?section=oauth-secrets", state });
+    const dialog = await openDialog();
+    typeAndSave(dialog, `{"vendor":"${CANARY}"}`);
+    await waitFor(() => expect(within(dialog).getByTestId("secret-error").textContent).toMatch(/^Refused: A change of the key root is declared/));
+    expect(screen.queryByRole("dialog", { name: `Write ${KEY} during the change of the key root?` })).toBeNull();
+    expect(h.onceCalls.filter((c) => c === PUT)).toHaveLength(1);
+    expect((h.state as unknown as ConfigMockState).rows[KEY]).toBeUndefined();
   });
 
   it("[PBKR3] the refusal is parsed by its id, with the key", () => {

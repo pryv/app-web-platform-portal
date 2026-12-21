@@ -39,7 +39,9 @@ const FORBIDDEN_MEMBERS = new Set(["__proto__", "constructor", "prototype"]);
 export function jsonSecretProblem(value: unknown): string | null {
   if (value == null || typeof value !== "object" || Array.isArray(value)) return "secret.invalid.jsonObject";
   const walk = (v: unknown, depth: number): string | null => {
-    if (v === null || typeof v === "string" || typeof v === "boolean" || typeof v === "number") return null;
+    // `1e999` parses to Infinity, which would be sent as null: refused rather than changed silently.
+    if (typeof v === "number") return Number.isFinite(v) ? null : "secret.invalid.jsonNumber";
+    if (v === null || typeof v === "string" || typeof v === "boolean") return null;
     if (depth > JSON_SECRET_MAX_DEPTH) return "secret.invalid.jsonDepth";
     if (Array.isArray(v)) {
       for (const item of v) {

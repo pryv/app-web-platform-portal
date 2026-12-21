@@ -10,24 +10,32 @@ release the new parts are not offered: its list has neither key, so the section 
 
 - Platform configuration, section "OpenID Connect signing keys and OAuth extension": the signing keys of the platform
   (`/system/admin/oauth/signing-keys`), one stored set for every core. The stored keys by kid and thumbprint, with
-  their state (signs, published, retiring until hh:mm) and the row's fingerprint; whether OpenID Connect is on here.
-  The three acts: "Generate a key" (generated on the core called, never typed, uploaded nor shown), "Promote" and
-  "Retire", each confirmed and offered once its wait is over (a countdown before, from the key's times and the core's
-  waits, or from the `secondsLeft` the core answered). "Force" (owner only) sits behind a confirmation that says
-  what breaks (sign-ins in progress fail once at clients that cached the former set; ID tokens no longer verify; the
-  last key: each core falls back to its files' keys); the answer's lifted guards and warnings are said. The first
-  key says it turns OpenID Connect on on every core. Each core: what it uses (its own answer of the same route,
-  read on each core) and what its public JWK Set (`<core>/oauth2/jwks`) publishes, cores that pin the key to their
-  files, cores behind the current revision, cores of an earlier release (generate and promote wait for them). The
-  owner acts (`config:security` and `oauthClients:write`); the others read. The answers' named public members only
-  are kept: no private key reaches the page.
+  their state (signs, published, retiring until a time, may be retired since a time) and the row's fingerprint;
+  whether OpenID Connect is on here. The three acts: "Generate a key" (generated on the core called, never typed,
+  uploaded nor shown), "Promote" and "Retire", each confirmed and offered once its wait is over (a countdown before,
+  from the key's times and the core's waits, or from the `secondsLeft` the core answered); a promote also waits until
+  every core whose JWK Set was read publishes the key (a set that could not be read holds nothing back and is named
+  in the confirmation). The forced acts ("Generate now...", "Promote now...", "Retire now...", owner only) sit behind
+  a confirmation that says what breaks, built from what the page read as well as from the core's refusal (the wait
+  left, cores behind, cores of an earlier release, cores whose JWK Set lacks the key or was not read, the keys of the
+  cores' own files a first key replaces; force lifts every guard of the act), and asks for the key's id typed (the
+  word "generate" for a forced generate); the answer's lifted guards and warnings are said. The first key says it
+  turns OpenID Connect on on every core. Each core: what it uses (its own answer of the same route, read on each
+  core) and what its public JWK Set (`<core>/oauth2/jwks`, no credential, no redirect, 10 s at most, each core
+  alone) publishes, cores that pin the key to their files, cores behind the current revision, cores of an earlier
+  release (generate and promote wait for them). The keys, the cores and the JWK Sets are read again when a
+  countdown ends, every 15 s while a core has not followed, and on "Read again"; the outcome of an act stays and
+  takes the focus. The owner acts (`config:security` and `oauthClients:write`); the others read. The answers' named
+  public members only are kept, their texts checked (a kid by the core's rule, a thumbprint of 43 base64url
+  characters, a text holding key material withheld, long texts cut): no private key reaches the page. An act
+  refused during a declared change of the key root says so and is not offered forced.
 - `oauth.extensionOptions`: set or replaced in a JSON editor (masked as typed, never prefilled, sent once after the
   second factor, dropped with the dialog), checked before anything is sent (an object; no member named `__proto__`,
-  `constructor` or `prototype`, nor holding ":"; 8 levels; 16 KiB); the core's refusal is shown in its words; it
-  applies after a restart of each core's workers.
+  `constructor` or `prototype`, nor holding ":"; 8 levels; 16 KiB; no number JSON cannot carry, such as `1e999`); the
+  core's refusal is shown in its words; it applies after a restart of each core's workers.
 - A platform secret or the telemetry headers written while a change of the key root is declared (409
-  `platform-config-key-root-change-declared`): the reason is shown, and the owner may confirm to write it anyway
-  (sent again with `force: true`, the core's warning said).
+  `platform-config-key-root-change-declared`): the reason is shown (the portal's words, the core's below), and the
+  owner may confirm to write it anyway (sent again with `force: true`, the core's warning said).
 
 ### Changed
 
@@ -35,6 +43,8 @@ release the new parts are not offered: its list has neither key, so the section 
   `oauth-signing-keys-use-acts`): it points to the signing keys; that refusal, if it comes, says so with the link.
 - A secret the core refuses without naming a place now shows the core's message.
 - The confirmation of the telemetry page shows over the headers dialog.
+- After a write, the platform configuration page keeps its sections drawn while it reads its list again: it no longer
+  jumps to its top, and a section's own outcome stays on screen.
 
 ## 0.15.1 - 2026-12-21
 

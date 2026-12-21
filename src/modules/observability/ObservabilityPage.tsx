@@ -241,8 +241,8 @@ export default function ObservabilityPage() {
           title: t("keyRootChange.title"),
           message: (
             <div className="text-sm" data-testid="key-root-change">
-              <p className="mb-2">{r.message}</p>
-              <p>{t("keyRootChange.body")}</p>
+              <p className="mb-2">{t("keyRootChange.body")}</p>
+              <p className="text-muted">{t("keyRootChange.core", { message: r.message })}</p>
             </div>
           ),
           confirmLabel: t("keyRootChange.confirm"),

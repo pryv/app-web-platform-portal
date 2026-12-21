@@ -2810,10 +2810,18 @@ const actsOnlyRefusal = () =>
 const signingNow = (s: ConfigMockState) => Date.now() + s.clockOffset;
 const secondsLeft = (since: number, wait: number, now: number) => Math.max(0, Math.ceil((since + wait * 1000 - now) / 1000));
 
-/** As the core's thumbprint (RFC 7638, base64url of a SHA-256): a stand-in of the same shape. */
-function mockThumbprint(kid: string): string {
-  const fp = mockFingerprint("jwk", kid, kid);
-  return `${fp}${fp.split("").reverse().join("")}`.repeat(3).slice(0, 43);
+const BASE64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+/** As the core's thumbprint (RFC 7638, base64url of a SHA-256, 43 characters): a stand-in of the same shape. */
+export function mockThumbprint(kid: string): string {
+  let h = 0x811c9dc5;
+  let out = "";
+  for (let i = 0; i < 43; i++) {
+    h ^= (kid.charCodeAt(i % Math.max(1, kid.length)) || 0) + i;
+    h = Math.imul(h, 0x01000193) >>> 0;
+    out += BASE64URL[(h >>> 7) % 64];
+  }
+  return out;
 }
 
 /** The cores of the mock platform, as the core answering lists their readiness. */

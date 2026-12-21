@@ -727,10 +727,12 @@
   "keyRootChange": {
     "title": "Write {{key}} during the change of the key root?",
     "body": "Writing it now seals it under the key root of this core: the cores still running under the other root keep their earlier value (or none) until they are switched. The write is recorded as forced.",
-    "confirm": "Write it anyway"
+    "confirm": "Write it anyway",
+    "core": "The core said: {{message}}"
   },
   "signingKeys": {
     "title": "OpenID Connect signing keys",
+    "readAgain": "Read again",
     "intro": "One set of keys for the whole platform: every core that applies the stored row signs ID tokens with its first key and publishes all of them in its JWK Set. A key is generated on this core, never typed, uploaded nor shown: only its kid and thumbprint are. Rotate in three acts: generate a new key (published, not signing), promote it once every client may have read the new JWK Set, retire the former one once the ID tokens it signed have expired.",
     "open": "Open the signing keys",
     "rowHint": "Rotated with the acts of the signing keys (never written whole).",
@@ -750,6 +752,7 @@
       "signs": "signs",
       "published": "published",
       "retiring": "retiring until {{time}}",
+      "retirable": "may be retired since {{time}}",
       "created": "created {{at}}"
     },
     "action": {
@@ -758,14 +761,21 @@
       "retire": "Retire",
       "promoteKey": "Promote {{kid}}",
       "retireKey": "Retire {{kid}}",
-      "force": "Force",
-      "forceGenerate": "Force the generation of a key",
-      "forcePromote": "Force the promotion of {{kid}}",
-      "forceRetire": "Force the retirement of {{kid}}"
+      "now": {
+        "generate": "Generate now...",
+        "promote": "Promote now...",
+        "retire": "Retire now..."
+      },
+      "forceGenerate": "Generate now: force the generation of a key",
+      "forcePromote": "Promote now: force the promotion of {{kid}}",
+      "forceRetire": "Retire now: force the retirement of {{kid}}"
     },
     "why": {
       "wait": "in {{left}}",
       "behind": "not before {{cores}} follow",
+      "earlier": "not before {{cores}} are upgraded (an earlier release)",
+      "unpublished": "not before {{cores}} publish it",
+      "checking": "reading the cores' JWK Sets",
       "signs": "Signs: promote another key first",
       "last": "The last key: retired only forced",
       "full": "At most {{max}} keys: retire one first",
@@ -778,6 +788,7 @@
       "promoteBody": "{{kid}} signs the ID tokens from now on; the key that signed until now stays published until it is retired.",
       "retireTitle": "Retire {{kid}}?",
       "retireBody": "{{kid}} leaves the JWK Set of every core: an ID token it signed no longer verifies.",
+      "unread": "The JWK Set of these cores could not be read, so whether they publish the key is not known: {{cores}}.",
       "stepUp": "Needs a recent second factor."
     },
     "force": {
@@ -788,12 +799,17 @@
       },
       "intro": "The core refuses this act now. Forced, this is what breaks:",
       "promote": "Clients that cached the former JWK Set do not know {{kid}} yet: their sign-ins in progress fail once (the ID token is refused until they read the set again).",
+      "waitPromote": "The publication wait is not over ({{left}} left): clients may not have read the JWK Set that holds the key.",
       "behind": "These cores did not load the current revision and publish a JWK Set without the new key until their next poll: {{cores}}.",
+      "unpublished": "The JWK Set of these cores was read and does not publish {{kid}}: ID tokens it signs do not verify there: {{cores}}.",
+      "unread": "The JWK Set of these cores could not be read, so whether they publish the key is not known: {{cores}}.",
       "retire": "ID tokens {{kid}} signed that have not expired no longer verify: sign-ins in progress fail once at clients that cached the former set.",
+      "waitRetire": "The wait of the ID tokens is not over ({{left}} left): tokens it signed have not all expired.",
       "behindRetire": "These cores did not load the promote yet and may still sign with {{kid}}: {{cores}}.",
       "last": "No stored key left: each core uses the keys of its own files again, and OpenID Connect turns off on a core without any.",
       "earlier": "These cores run a release that does not read the stored keys: they publish a JWK Set without them, so ID tokens signed elsewhere do not verify against them: {{cores}}.",
-      "filesNotAdopted": "This core's files hold {{count}} signing key(s): the stored row replaces them on every core, so ID tokens they signed no longer verify. Adopt them first on each core's shell (node bin/platform-config.js signing-keys adopt).",
+      "filesNotAdopted": "These cores sign with keys of their own files (how many in brackets), which the stored row replaces on every core: ID tokens they signed no longer verify. Adopt them first on each core's shell (node bin/platform-config.js signing-keys adopt): {{cores}}.",
+      "all": "Forced, the core lifts every wait and guard of this act, also any this page could not see.",
       "recorded": "The forced act is recorded with the guards it lifted.",
       "confirm": "Force it"
     },
@@ -807,8 +823,10 @@
       "filesNotAdopted": "This core's files hold {{count}} signing key(s), which the stored row would replace: adopt them first on each core's shell (node bin/platform-config.js signing-keys adopt), or force it.",
       "full": "The platform holds {{max}} keys, the most it may: retire one first.",
       "unreadable": "The stored keys do not open on this core: {{message}}",
-      "stale": "The keys changed since they were read: read them again.",
+      "stale": "The platform configuration changed since the keys were read: read them again.",
       "stepUp": "The act needs a recent second factor: nothing was changed, try again.",
+      "keyRootChange": "A change of the key root is declared: the keys are not rotated until it is finished (node bin/keys.js change-root status on a core's shell).",
+      "noAnswer": "No answer from the core: the act may have been applied. The keys are read again.",
       "other": "The core refused: {{message}}",
       "core": "The core said: {{message}}"
     },
@@ -832,7 +850,7 @@
     },
     "cores": {
       "title": "Each core",
-      "intro": "What each core uses (its own view of the row) and what its public JWK Set publishes.",
+      "intro": "What each core uses (its own view of the row) and what its public JWK Set publishes (a proxy in front of a core may serve a set up to 5 minutes old).",
       "core": "Core",
       "thisCore": "this core",
       "release": "Release",
@@ -851,6 +869,7 @@
       "problem": "Its keys do not load: {{problem}}",
       "jwksNotRead": "not read here",
       "jwksFailed": "not read: {{reason}}",
+      "jwksNoAnswer": "not read: no answer in {{seconds}} s",
       "jwksNone": "none (OpenID Connect off)",
       "missing": "does not publish {{kids}}"
     }
@@ -1334,7 +1353,8 @@
       "replaceIntro": "Type the new value: it replaces the stored one, which is never shown. It is sent once, sealed by the core; a fingerprint identifies it.",
       "show": "Show what I type",
       "everyCore": "Applies on every core of the platform, except a core that pins the key to its files or has its own row.",
-      "perCore": "A core may keep its own value: set it in the per-core tab."
+      "perCore": "A core may keep its own value: set it in the per-core tab.",
+      "stepUp": "A change needs a recent second factor."
     },
     "json": {
       "hint": "A JSON object, written whole: it replaces the stored one. Hidden as you type.",
@@ -1395,6 +1415,7 @@
       "jsonDepth": "The options are nested 8 levels deep at most.",
       "jsonForbidden": "A member may not be named __proto__, constructor or prototype.",
       "jsonColon": "A member name may not hold \":\" (the configuration's path separator).",
+      "jsonNumber": "A number is too large to be stored as typed (it would become null).",
       "jsonSize": "The options hold 16 KiB at most."
     },
     "done": {

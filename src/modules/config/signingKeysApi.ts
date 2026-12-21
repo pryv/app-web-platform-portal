@@ -81,16 +81,42 @@ export interface ActAnswer {
   warnings: string[];
 }
 
-const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
+/** The most characters of a text of the core the page keeps (a message, a reason). */
+export const TEXT_MAX = 300;
+/** What replaces a text of the core that holds key material (a faulty core): never drawn. */
+export const WITHHELD = "[withheld: the core's text looked like key material]";
+const KEY_MATERIAL = /-----BEGIN|PRIVATE KEY/i;
+/** A kid as the core allows it: printable ASCII, no space, 1 to 128 characters. */
+const KID_RE = /^[!-~]{1,128}$/;
+/** An RFC 7638 thumbprint: the base64url of a SHA-256, 43 characters. */
+const THUMBPRINT_RE = /^[A-Za-z0-9_-]{43}$/;
+
+/**
+ * A text of the core as the page keeps it: key material is replaced by a
+ * fixed text, a long text is cut. Every string member the parsers keep passes
+ * here, so even a named member cannot carry a private key to the page.
+ */
+export function safeText(v: unknown, max = TEXT_MAX): string | null {
+  if (typeof v !== "string") return null;
+  if (KEY_MATERIAL.test(v)) return WITHHELD;
+  return v.length > max ? `${v.slice(0, max)}...` : v;
+}
+/** A kid, or null when it is not one (key material included). */
+export const kidOf = (v: unknown): string | null => (typeof v === "string" && KID_RE.test(v) && !KEY_MATERIAL.test(v) ? v : null);
+const thumbprintOf = (v: unknown): string | null => (typeof v === "string" && THUMBPRINT_RE.test(v) ? v : null);
+
+const str = (v: unknown, max = TEXT_MAX): string | null => safeText(v, max);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const obj = (v: unknown): Record<string, unknown> => (v != null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+const strings = (v: unknown, max = TEXT_MAX): string[] => (Array.isArray(v) ? v.map((x) => str(x, max)).filter((x): x is string => x != null) : []);
+/** A core id, a release: short. */
+const ID_MAX = 128;
 
 function storedKey(raw: unknown): StoredKey | null {
   const o = obj(raw);
-  const kid = str(o.kid);
-  if (kid == null || kid === "") return null;
-  const out: StoredKey = { kid, thumbprint: str(o.thumbprint), signing: o.signing === true, createdAt: num(o.createdAt) };
+  const kid = kidOf(o.kid);
+  if (kid == null) return null;
+  const out: StoredKey = { kid, thumbprint: thumbprintOf(o.thumbprint), signing: o.signing === true, createdAt: num(o.createdAt) };
   const since = num(o.signingSince);
   const until = num(o.signedUntil);
   if (since != null) out.signingSince = since;
@@ -100,16 +126,16 @@ function storedKey(raw: unknown): StoredKey | null {
 
 function effectiveKey(raw: unknown): EffectiveKey | null {
   const o = obj(raw);
-  const kid = str(o.kid);
-  if (kid == null || kid === "") return null;
-  return { kid, thumbprint: str(o.thumbprint), signing: o.signing === true, source: o.source === "store" ? "store" : "files" };
+  const kid = kidOf(o.kid);
+  if (kid == null) return null;
+  return { kid, thumbprint: thumbprintOf(o.thumbprint), signing: o.signing === true, source: o.source === "store" ? "store" : "files" };
 }
 
 function readiness(raw: unknown): CoreReadiness | null {
   const o = obj(raw);
-  const coreId = str(o.coreId);
+  const coreId = str(o.coreId, ID_MAX);
   if (coreId == null || coreId === "") return null;
-  return { coreId, release: str(o.release), readsRow: o.readsRow === true, rev: num(o.rev), behind: o.behind === true };
+  return { coreId, release: str(o.release, ID_MAX), readsRow: o.readsRow === true, rev: num(o.rev), behind: o.behind === true };
 }
 
 /** The view, named public members only (anything else the core may send is dropped here). */
@@ -120,21 +146,24 @@ export function parseSigningKeys(body: unknown): SigningKeysView {
   const waits = obj(b.waits);
   return {
     stored: Array.isArray(b.stored) ? b.stored.map(storedKey).filter((k): k is StoredKey => k != null) : b.stored === null ? null : [],
-    storedNotOpened: typeof notOpened.reason === "string" ? { reason: notOpened.reason, detail: str(notOpened.detail) ?? "" } : null,
-    fingerprint: str(b.fingerprint),
+    storedNotOpened: typeof notOpened.reason === "string" ? { reason: str(notOpened.reason, ID_MAX) ?? "", detail: str(notOpened.detail) ?? "" } : null,
+    fingerprint: str(b.fingerprint, ID_MAX),
     updatedAt: num(b.updatedAt),
-    updatedBy: typeof by.kind === "string" && typeof by.coreId === "string" ? { kind: by.kind, coreId: by.coreId, ...(typeof by.userId === "string" ? { userId: by.userId } : {}) } : null,
+    updatedBy:
+      typeof by.kind === "string" && typeof by.coreId === "string"
+        ? { kind: str(by.kind, ID_MAX) ?? "", coreId: str(by.coreId, ID_MAX) ?? "", ...(typeof by.userId === "string" ? { userId: str(by.userId, ID_MAX) ?? "" } : {}) }
+        : null,
     effective: Array.isArray(b.effective) ? b.effective.map(effectiveKey).filter((k): k is EffectiveKey => k != null) : [],
     effectiveProblem: str(b.effectiveProblem),
     applied: b.applied === true,
     notApplied: str(b.notApplied),
-    notAppliedReason: str(b.notAppliedReason),
+    notAppliedReason: str(b.notAppliedReason, ID_MAX),
     pinnedLocal: b.pinnedLocal === true,
     oidc: b.oidc === true,
     idTokenTTL: num(b.idTokenTTL),
     waits: { publishSeconds: num(waits.publishSeconds) ?? 0, retireSeconds: num(waits.retireSeconds) ?? 0 },
     cores: Array.isArray(b.cores) ? b.cores.map(readiness).filter((c): c is CoreReadiness => c != null) : [],
-    coreId: str(b.coreId) ?? "",
+    coreId: str(b.coreId, ID_MAX) ?? "",
     rev: num(b.rev) ?? 0,
   };
 }
@@ -143,10 +172,10 @@ export function parseActAnswer(body: unknown): ActAnswer {
   const b = obj(body);
   return {
     view: parseSigningKeys(body),
-    action: str(b.action),
-    kid: str(b.kid),
-    thumbprint: str(b.thumbprint),
-    overridden: strings(b.overridden),
+    action: str(b.action, ID_MAX),
+    kid: kidOf(b.kid),
+    thumbprint: thumbprintOf(b.thumbprint),
+    overridden: strings(b.overridden, ID_MAX),
     warnings: strings(b.warnings),
   };
 }
@@ -177,33 +206,45 @@ export type ActRefusal =
   | { kind: "step-up"; message: string }
   | { kind: "state"; message: string }
   | { kind: "unknown-kid"; message: string }
+  /**
+   * A change of the key root is declared (409 `platform-config-key-root-change-declared`, once the core refuses the
+   * acts during one): never sent again with `force`, whose meaning on an act is "lift the rotation's guards".
+   */
+  | { kind: "key-root-change"; message: string }
+  /** No answer of the core (network, an answer the portal does not read): the act may have been applied. */
+  | { kind: "no-answer"; message: string }
   | { kind: "other"; message: string };
 
 export const LIFTABLE: ReadonlyArray<ActRefusal["kind"]> = ["not-published", "in-use", "cores-behind", "files-not-adopted"];
 
+/** Status 0 ids that mean the call may have reached the core, with no answer read back. */
+const NO_ANSWER_IDS = ["unreachable", "invalid-answer"];
+
 export function actRefusal(err: unknown): ActRefusal {
-  if (!(err instanceof ApiError)) return { kind: "other", message: err instanceof Error ? err.message : String(err) };
+  if (!(err instanceof ApiError)) return { kind: "no-answer", message: str(err instanceof Error ? err.message : String(err)) ?? "" };
   const data = obj(err.data);
-  const message = err.message;
+  const message = str(err.message) ?? "";
   switch (err.id) {
     case "oauth-signing-key-not-published":
-      return { kind: "not-published", kid: str(data.kid) ?? "", secondsLeft: Math.max(0, num(data.secondsLeft) ?? 0), cores: strings(data.cores), message };
+      return { kind: "not-published", kid: kidOf(data.kid) ?? "", secondsLeft: Math.max(0, num(data.secondsLeft) ?? 0), cores: strings(data.cores, ID_MAX), message };
     case "oauth-signing-key-in-use": {
       const left = num(data.secondsLeft);
-      return { kind: "in-use", kid: str(data.kid) ?? "", secondsLeft: left == null ? null : Math.max(0, left), last: data.last === true, cores: strings(data.cores), message };
+      return { kind: "in-use", kid: kidOf(data.kid) ?? "", secondsLeft: left == null ? null : Math.max(0, left), last: data.last === true, cores: strings(data.cores, ID_MAX), message };
     }
     case "oauth-signing-keys-cores-behind":
-      return { kind: "cores-behind", cores: strings(data.cores), message };
+      return { kind: "cores-behind", cores: strings(data.cores, ID_MAX), message };
     case "oauth-signing-keys-files-not-adopted":
       return { kind: "files-not-adopted", count: num(data.count) ?? 0, message };
     case "oauth-signing-keys-full":
       return { kind: "full", max: num(data.max) ?? SIGNING_KEYS_MAX, message };
     case "platform-config-secret-unreadable":
-      return { kind: "unreadable", reason: str(data.reason) ?? "", message };
+      return { kind: "unreadable", reason: str(data.reason, ID_MAX) ?? "", message };
     case "platform-config-rev-moved":
       return { kind: "stale", message };
     case "platform-config-key-root-unset":
       return { kind: "key-root-unset", message };
+    case "platform-config-key-root-change-declared":
+      return { kind: "key-root-change", message };
     case "platform-config-pinned":
       return { kind: "pinned", message };
     case "platform-config-secrets-off":
@@ -213,9 +254,10 @@ export function actRefusal(err: unknown): ActRefusal {
     default:
       break;
   }
+  if (err.status === 0 && err.id != null && NO_ANSWER_IDS.includes(err.id)) return { kind: "no-answer", message };
   if (err.stepUpRequired) return { kind: "step-up", message };
   if (err.status === 403 && err.id != null && err.id.startsWith("admin-lockdown")) return { kind: "locked", message };
-  if (err.status === 403) return { kind: "permission", permission: str(data.permission), message };
+  if (err.status === 403) return { kind: "permission", permission: str(data.permission, ID_MAX), message };
   if (err.status === 404) return { kind: "unknown-kid", message };
   if (err.status === 400 && err.id === "invalid-operation") return { kind: "state", message };
   return { kind: "other", message };
@@ -242,7 +284,14 @@ export function countdownText(seconds: number): string {
 export type ActState =
   | { state: "ready" }
   | { state: "wait"; secondsLeft: number }
+  /** Cores that did not load the current revision yet (they follow at their next poll). */
   | { state: "behind"; cores: string[] }
+  /** Cores of an earlier release, which do not read the stored keys (they follow once upgraded). */
+  | { state: "earlier"; cores: string[] }
+  /** Cores whose public JWK Set was read and does not publish the key yet (promote only). */
+  | { state: "unpublished"; cores: string[] }
+  /** The cores' JWK Sets are being read (promote only). */
+  | { state: "checking" }
   | { state: "forceOnly"; why: "last" }
   | { state: "never"; why: "signs" | "full" | "unreadable" };
 
@@ -255,7 +304,7 @@ export function generateState(v: SigningKeysView): ActState {
   if (v.stored == null) return { state: "never", why: "unreadable" };
   if (v.stored.length >= SIGNING_KEYS_MAX) return { state: "never", why: "full" };
   const earlier = notReading(v);
-  if (earlier.length > 0) return { state: "behind", cores: earlier };
+  if (earlier.length > 0) return { state: "earlier", cores: earlier };
   return { state: "ready" };
 }
 
@@ -263,7 +312,7 @@ export function promoteState(v: SigningKeysView, key: StoredKey, now: number): A
   if (v.stored == null) return { state: "never", why: "unreadable" };
   if (key.signing) return { state: "never", why: "signs" };
   const earlier = notReading(v);
-  if (earlier.length > 0) return { state: "behind", cores: earlier };
+  if (earlier.length > 0) return { state: "earlier", cores: earlier };
   const left = key.createdAt == null ? 0 : secondsLeftOf(key.createdAt, v.waits.publishSeconds, now);
   if (left > 0) return { state: "wait", secondsLeft: left };
   const behind = behindCores(v);
@@ -291,25 +340,56 @@ export function keyState(v: SigningKeysView, key: StoredKey): { state: "signs" }
   return { state: "published" };
 }
 
-/** What a core publishes, read from its public JWK Set: the kids, none (404: no key), or why not read. */
-export type JwksRead = { kids: string[] } | { none: true } | { failed: string } | { notRead: true };
+/**
+ * What a core publishes, read from its public JWK Set: the kids, none (404: no key, or no such route), why not
+ * read, no answer in time, or not asked (the in-memory mock).
+ */
+export type JwksRead = { kids: string[] } | { none: true } | { failed: string } | { noAnswer: true } | { notRead: true };
+
+/** How long the read of one core's JWK Set may take (ms). */
+export const JWKS_TIMEOUT_MS = 10_000;
+/** The largest JWK Set read (bytes): a set of a few public keys is far smaller. */
+const JWKS_MAX_BYTES = 256 * 1024;
 
 /**
  * The kids of a core's public JWK Set (`<core>/oauth2/jwks`, open to any
- * origin by the OAuth CORS policy, no credential sent). Only `kid` of each key
- * is kept.
+ * origin by the OAuth CORS policy, no credential sent, no redirect followed,
+ * at most 10 s). Only `kid` of each key is kept.
  */
 export async function readJwks(core: CoreRef, fetchImpl: typeof fetch = (...args) => fetch(...args)): Promise<JwksRead> {
   try {
     const url = new URL("oauth2/jwks", core.url);
-    // The in-memory mock (`npm run dev:mock`, the tests) has no core to ask: its cores are on the reserved `.test` domain.
-    if (import.meta.env.VITE_PORTAL_API === "mock" || url.hostname.endsWith(".test")) return { notRead: true };
-    const res = await fetchImpl(url.toString(), { credentials: "omit", cache: "no-store" });
+    // The in-memory mock (`npm run dev:mock`) has no core to ask.
+    if (import.meta.env.VITE_PORTAL_API === "mock") return { notRead: true };
+    const timeout = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? { signal: AbortSignal.timeout(JWKS_TIMEOUT_MS) } : {};
+    const res = await fetchImpl(url.toString(), { credentials: "omit", cache: "no-store", redirect: "error", ...timeout });
     if (res.status === 404) return { none: true };
     if (!res.ok) return { failed: `HTTP ${res.status}` };
-    const body = obj(await res.json());
-    return { kids: Array.isArray(body.keys) ? body.keys.map((k) => str(obj(k).kid)).filter((k): k is string => k != null) : [] };
+    const text = await res.text();
+    if (text.length > JWKS_MAX_BYTES) return { failed: "too large" };
+    const body = obj(JSON.parse(text) as unknown);
+    return { kids: Array.isArray(body.keys) ? body.keys.map((k) => kidOf(obj(k).kid)).filter((k): k is string => k != null) : [] };
   } catch (err) {
-    return { failed: err instanceof Error ? err.message : String(err) };
+    if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) return { noAnswer: true };
+    return { failed: str(err instanceof Error ? err.message : String(err), ID_MAX) ?? "" };
   }
+}
+
+/**
+ * Whether the cores publish a key, from their JWK Sets: the cores whose set was read and lacks it (they hold a
+ * promote back), those whose set could not be read (named, not holding it back), and whether reads are pending.
+ * `cores`: the cores that should publish it (pinned cores and cores of an earlier release left out by the caller).
+ */
+export function publication(kid: string, cores: readonly string[], reads: Record<string, JwksRead | undefined>): { missing: string[]; unread: string[]; pending: boolean } {
+  const missing: string[] = [];
+  const unread: string[] = [];
+  let pending = false;
+  for (const id of cores) {
+    const r = reads[id];
+    if (r == null) pending = true;
+    else if ("kids" in r) {
+      if (!r.kids.includes(kid)) missing.push(id);
+    } else unread.push(id);
+  }
+  return { missing, unread, pending };
 }

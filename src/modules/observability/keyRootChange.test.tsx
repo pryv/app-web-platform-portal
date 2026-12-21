@@ -42,6 +42,15 @@ describe("[PBKR] the telemetry headers during a declared change of the key root"
     expect(JSON.stringify(h.state)).not.toContain(VALUE);
   });
 
+  it("[PBKR6] an administrator who is not the owner gets no headers dialog, so is never offered to write them anyway", async () => {
+    const state = seedObservability();
+    state.keyRootChangeDeclared = true;
+    renderModulePage(<ObservabilityPage />, { mock: observabilityMock, permissions: ["observability:read", "observability:write"], state: state as unknown as Record<string, unknown> });
+    await screen.findByRole("table");
+    expect(within(headersRow()).queryByRole("button", { name: "Replace headers" })).toBeNull();
+    expect(within(headersRow()).getByText("Set by the owner (config:security)")).toBeTruthy();
+  });
+
   it("[PBKR4] the refusal is read by its id", () => {
     expect(refusalOf(new ApiError(409, "platform-config-key-root-change-declared", "declared"))).toEqual({ kind: "key-root-change", message: "declared" });
   });
