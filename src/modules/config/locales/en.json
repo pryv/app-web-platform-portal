@@ -34,6 +34,7 @@
     "certificates": "Certificates (Let's Encrypt)",
     "oauth-tokens": "OAuth tokens",
     "client-metadata": "OAuth client metadata documents",
+    "oauth-secrets": "OpenID Connect signing keys and OAuth extension",
     "cmc": "Cross-account messaging",
     "delegation": "Delegation",
     "shared-secrets": "Shared secrets",
@@ -69,6 +70,7 @@
     "certificates": "Whether certificates are obtained and renewed with Let's Encrypt, the account contact, when to renew and whether the staging CA is used. Applies at once: each core rebuilds its certificate renewal at its next check. Nothing is issued unless one core's files set letsEncrypt.certRenewer: true. Turning certificates on needs letsEncrypt.atRestKey in a core's files (else not applied there); a core whose files turn them on keeps them on whatever the store says.",
     "oauth-tokens": "How long OAuth access, refresh and ID tokens work, and the graces of a refresh. Applies to the tokens issued after a change. The access and refresh lifetimes are owner only.",
     "client-metadata": "Clients identified by a metadata document they publish (an https address as client id): whether they are accepted, from which hosts, how the documents are fetched and kept, and what such a client may be granted. Owner only: a change needs config:security, oauthClients:write and a recent second factor.",
+    "oauth-secrets": "The keys every core signs OpenID Connect ID tokens with (one set for the platform, rotated with the acts below, never typed nor shown) and the options of the operator's OAuth extension (a secret, written whole, applied after a restart of each core's workers). Owner only: a change needs config:security, oauthClients:write and a recent second factor.",
     "cmc": "Cross-account messaging between platforms: the peers whose identity is pinned, the platforms exchanges are limited to, and the limits and lifetimes of a group's member accesses. The lifetimes and the name-only fallback apply after a restart of each core's workers. The private network messaging may reach stays in each core's files.",
     "delegation": "Pending delegation invites per account, and the accounts a delegation may create. Whether delegation is on stays in each core's files.",
     "shared-secrets": "The one-time hand-off of a secret (used by access requests and single sign-on): whether it is on, the largest secret and the longest lifetime.",
@@ -154,6 +156,8 @@
     "eventFiles.previewsMaxInputPixels": "Largest image a preview reads (pixels)",
     "eventFiles.previewsRenderConcurrency": "Previews rendered at once",
     "oauth.audienceBoundSessions": "Sessions bound to their audience",
+    "oauth.signingKeys": "OpenID Connect signing keys",
+    "oauth.extensionOptions": "Options of the OAuth extension",
     "logs.console.level": "Console log level",
     "logs.file.level": "Log file level",
     "integrity.isActive.events": "Integrity of the events",
@@ -715,8 +719,141 @@
     "secrets-key-missing": "Refused by {{core}}: its files do not set core.secretsKey, the key that seals its own secrets. Add a generated core.secretsKey line to its files and restart it (see the guide), then set the secret again.",
     "secrets-off": "Refused by {{core}}: it takes no secret from the platform store (platform.configStore.secrets: false in its files). Write it through another core, or set it in that core's files.",
     "secret-bound": "Refused: {{key}} says where the stored {{secrets}} is sent. Changing it removes that stored secret; confirm to do so, then set it again for the new destination.",
-    "secret-invalid": "The core refused this value (a secret: the core does not quote it back).",
-    "secret-invalid-at": "The core refused this value at: {{paths}} (a secret: the core does not quote it back)."
+    "secret-invalid": "The core refused this value (a secret: the core does not quote it back): {{message}}",
+    "secret-invalid-at": "The core refused this value at: {{paths}} (a secret: the core does not quote it back).",
+    "use-acts": "Refused: {{key}} is not written whole (no route takes a private key). The signing keys are generated, promoted and retired with their acts.",
+    "key-root-change": "Refused: {{message}}"
+  },
+  "keyRootChange": {
+    "title": "Write {{key}} during the change of the key root?",
+    "body": "Writing it now seals it under the key root of this core: the cores still running under the other root keep their earlier value (or none) until they are switched. The write is recorded as forced.",
+    "confirm": "Write it anyway"
+  },
+  "signingKeys": {
+    "title": "OpenID Connect signing keys",
+    "intro": "One set of keys for the whole platform: every core that applies the stored row signs ID tokens with its first key and publishes all of them in its JWK Set. A key is generated on this core, never typed, uploaded nor shown: only its kid and thumbprint are. Rotate in three acts: generate a new key (published, not signing), promote it once every client may have read the new JWK Set, retire the former one once the ID tokens it signed have expired.",
+    "open": "Open the signing keys",
+    "rowHint": "Rotated with the acts of the signing keys (never written whole).",
+    "loadError": "The signing keys could not be read: {{message}}",
+    "oidcOn": "OpenID Connect is on on this core.",
+    "oidcOff": "OpenID Connect is off on this core (no signing key).",
+    "notOpened": "The stored keys do not open on this core ({{reason}}): act through a core that opens them.",
+    "empty": "No stored signing key.",
+    "firstKey": "The first key turns OpenID Connect on on every core that applies the stored row (the openid scope, the discovery document and the JWK Set).",
+    "waits": "A new key is promoted {{publish}} after its creation at the earliest (the clients' cache of the JWK Set and the polls of the cores); a former key is retired {{retire}} after it stopped signing (the ID tokens it signed expire).",
+    "col": {
+      "kid": "Key id (kid)",
+      "thumbprint": "Thumbprint",
+      "state": "State"
+    },
+    "state": {
+      "signs": "signs",
+      "published": "published",
+      "retiring": "retiring until {{time}}",
+      "created": "created {{at}}"
+    },
+    "action": {
+      "generate": "Generate a key",
+      "promote": "Promote",
+      "retire": "Retire",
+      "promoteKey": "Promote {{kid}}",
+      "retireKey": "Retire {{kid}}",
+      "force": "Force",
+      "forceGenerate": "Force the generation of a key",
+      "forcePromote": "Force the promotion of {{kid}}",
+      "forceRetire": "Force the retirement of {{kid}}"
+    },
+    "why": {
+      "wait": "in {{left}}",
+      "behind": "not before {{cores}} follow",
+      "signs": "Signs: promote another key first",
+      "last": "The last key: retired only forced",
+      "full": "At most {{max}} keys: retire one first",
+      "unreadable": "The stored keys do not open on this core"
+    },
+    "confirm": {
+      "generateTitle": "Generate a signing key?",
+      "generateBody": "This core generates a new key and stores it, sealed, for every core: it is published at once and signs only once promoted (or at once when it is the only key).",
+      "promoteTitle": "Promote {{kid}}?",
+      "promoteBody": "{{kid}} signs the ID tokens from now on; the key that signed until now stays published until it is retired.",
+      "retireTitle": "Retire {{kid}}?",
+      "retireBody": "{{kid}} leaves the JWK Set of every core: an ID token it signed no longer verifies.",
+      "stepUp": "Needs a recent second factor."
+    },
+    "force": {
+      "title": {
+        "generate": "Force the generation of a key?",
+        "promote": "Force the promotion of {{kid}}?",
+        "retire": "Force the retirement of {{kid}}?"
+      },
+      "intro": "The core refuses this act now. Forced, this is what breaks:",
+      "promote": "Clients that cached the former JWK Set do not know {{kid}} yet: their sign-ins in progress fail once (the ID token is refused until they read the set again).",
+      "behind": "These cores did not load the current revision and publish a JWK Set without the new key until their next poll: {{cores}}.",
+      "retire": "ID tokens {{kid}} signed that have not expired no longer verify: sign-ins in progress fail once at clients that cached the former set.",
+      "behindRetire": "These cores did not load the promote yet and may still sign with {{kid}}: {{cores}}.",
+      "last": "No stored key left: each core uses the keys of its own files again, and OpenID Connect turns off on a core without any.",
+      "earlier": "These cores run a release that does not read the stored keys: they publish a JWK Set without them, so ID tokens signed elsewhere do not verify against them: {{cores}}.",
+      "filesNotAdopted": "This core's files hold {{count}} signing key(s): the stored row replaces them on every core, so ID tokens they signed no longer verify. Adopt them first on each core's shell (node bin/platform-config.js signing-keys adopt).",
+      "recorded": "The forced act is recorded with the guards it lifted.",
+      "confirm": "Force it"
+    },
+    "refused": {
+      "notPublishedWait": "{{kid}} is not published everywhere yet: promote it in {{left}}.",
+      "notPublishedCores": "{{kid}} is not published everywhere yet: these cores did not load it: {{cores}}.",
+      "inUseWait": "{{kid}} may still be in use: retire it in {{left}}.",
+      "inUseCores": "{{kid}} may still be in use: these cores did not load the promote: {{cores}}.",
+      "last": "{{kid}} is the last signing key: removing it turns OpenID Connect off on the cores without keys of their own.",
+      "coresBehind": "These cores run a release that does not read the stored keys: {{cores}}. Upgrade them first, or force it.",
+      "filesNotAdopted": "This core's files hold {{count}} signing key(s), which the stored row would replace: adopt them first on each core's shell (node bin/platform-config.js signing-keys adopt), or force it.",
+      "full": "The platform holds {{max}} keys, the most it may: retire one first.",
+      "unreadable": "The stored keys do not open on this core: {{message}}",
+      "stale": "The keys changed since they were read: read them again.",
+      "stepUp": "The act needs a recent second factor: nothing was changed, try again.",
+      "other": "The core refused: {{message}}",
+      "core": "The core said: {{message}}"
+    },
+    "done": {
+      "generate": "Key {{kid}} generated and published.",
+      "promote": "{{kid}} signs from now on.",
+      "retire": "{{kid}} is retired.",
+      "overridden": "Forced: {{guards}} (recorded)."
+    },
+    "guard": {
+      "cores-behind": "cores of an earlier release",
+      "not-published": "the publication wait",
+      "in-use": "the wait of the ID tokens",
+      "last-key": "the last key",
+      "files-not-adopted": "the keys of this core's files"
+    },
+    "summary": {
+      "pinned": "These cores keep the keys of their own files (pinned): the stored keys do not reach them: {{cores}}.",
+      "behind": "These cores did not load the current revision yet (they follow at their next poll): {{cores}}.",
+      "earlier": "These cores run a release that does not read the stored keys: {{cores}}."
+    },
+    "cores": {
+      "title": "Each core",
+      "intro": "What each core uses (its own view of the row) and what its public JWK Set publishes.",
+      "core": "Core",
+      "thisCore": "this core",
+      "release": "Release",
+      "uses": "Uses",
+      "publishes": "Publishes (JWK Set)",
+      "notListed": "not listed by this core",
+      "notReading": "does not read the stored keys",
+      "behind": "behind (revision {{rev}})",
+      "notHere": "No answer: an earlier release, or your roles do not reach it.",
+      "error": "Not read: {{message}}",
+      "none": "none",
+      "fromStore": "from the stored row",
+      "fromFiles": "from its own files",
+      "pinned": "Pinned: keeps the keys of its files",
+      "notApplied": "Does not apply the stored row: {{reason}}",
+      "problem": "Its keys do not load: {{problem}}",
+      "jwksNotRead": "not read here",
+      "jwksFailed": "not read: {{reason}}",
+      "jwksNone": "none (OpenID Connect off)",
+      "missing": "does not publish {{kids}}"
+    }
   },
   "secretBound": {
     "clears": "{{key}} says where the stored {{secrets}} is sent: this change removes that stored secret in the same write (its row of the platform, and the own row of this core). Set it again for the new destination afterwards.",
@@ -1199,8 +1336,14 @@
       "everyCore": "Applies on every core of the platform, except a core that pins the key to its files or has its own row.",
       "perCore": "A core may keep its own value: set it in the per-core tab."
     },
+    "json": {
+      "hint": "A JSON object, written whole: it replaces the stored one. Hidden as you type.",
+      "note": "The options are given to the OAuth extension at the start of each core's workers. A member name may not hold \":\", nor be __proto__, constructor or prototype."
+    },
     "field": {
       "value": "Value",
+      "json": "Value (JSON)",
+      "oauth.extensionOptions": "Options of the OAuth extension (JSON)",
       "services.email.key": "Mail service key",
       "smtpUser": "SMTP user",
       "smtpPass": "SMTP password"
@@ -1246,7 +1389,13 @@
       "headerValue": "The value of header {{name}} holds a line break or a control character (endpoint {{endpoint}}).",
       "successPath": "Give the JSON path of the success rule, or leave both success fields empty.",
       "noEndpoint": "Use at least one endpoint.",
-      "challengeVerify": "The challenge and verify endpoints go together."
+      "challengeVerify": "The challenge and verify endpoints go together.",
+      "json": "This is not valid JSON.",
+      "jsonObject": "The options are a JSON object ({ ... }).",
+      "jsonDepth": "The options are nested 8 levels deep at most.",
+      "jsonForbidden": "A member may not be named __proto__, constructor or prototype.",
+      "jsonColon": "A member name may not hold \":\" (the configuration's path separator).",
+      "jsonSize": "The options hold 16 KiB at most."
     },
     "done": {
       "set": "{{key}} is set."

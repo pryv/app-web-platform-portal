@@ -463,6 +463,17 @@ export type WriteFailure =
   | { kind: "secret-bound"; key: string; secrets: string[]; left: LeftSecret[]; message: string }
   /** A secret refused by its schema: the places refused only (the core never quotes a secret back). */
   | { kind: "secret-invalid"; paths: string[]; message: string }
+  /**
+   * A key written through its own acts only (409 `oauth-signing-keys-use-acts`, the OpenID Connect signing keys):
+   * `acts`, the paths of those acts.
+   */
+  | { kind: "use-acts"; key: string; acts: string[]; message: string }
+  /**
+   * A platform secret written while a change of the key root is declared (409
+   * `platform-config-key-root-change-declared`): the cores still under the other root could not open it. The
+   * same write with `force: true` goes through (recorded, answered with a warning).
+   */
+  | { kind: "key-root-change"; key: string; message: string }
   | { kind: "invalid"; messages: string[] }
   | { kind: "cross-check"; messages: string[] }
   | { kind: "owner-only" }
@@ -560,6 +571,14 @@ export function writeFailure(err: unknown): WriteFailure {
   if (err.status === 409 && err.id === "platform-config-secret-bound") {
     const data = (err.data ?? {}) as { key?: unknown; secrets?: unknown; leftSecrets?: unknown };
     return { kind: "secret-bound", key: typeof data.key === "string" ? data.key : "", secrets: stringsOf(data.secrets), left: leftSecretsOf(data.leftSecrets), message: err.message };
+  }
+  if (err.status === 409 && err.id === "oauth-signing-keys-use-acts") {
+    const data = (err.data ?? {}) as { key?: unknown; acts?: unknown };
+    return { kind: "use-acts", key: typeof data.key === "string" ? data.key : "", acts: stringsOf(data.acts), message: err.message };
+  }
+  if (err.status === 409 && err.id === "platform-config-key-root-change-declared") {
+    const key = (err.data as { key?: unknown } | null)?.key;
+    return { kind: "key-root-change", key: typeof key === "string" ? key : "", message: err.message };
   }
   if (err.status === 403 && err.id === "platform-config-secrets-off") return { kind: "secrets-off", message: err.message };
   if (err.status === 409) return { kind: "stale" };

@@ -44,6 +44,8 @@ export interface ObservabilityMockState {
   earlierRelease?: boolean;
   /** The cores of an earlier release, by id, on a platform of several cores (the others run this one). */
   earlierCores?: string[];
+  /** A change of the key root is declared: a header write is refused unless `force` (409 `platform-config-key-root-change-declared`). */
+  keyRootChangeDeclared?: boolean;
   eventTypes: Record<string, unknown>;
   audit: Record<string, unknown>;
 }
@@ -272,10 +274,11 @@ export default defineMock({
         const s = stateOf(call);
         headersRoute(s, call);
         const body = (call.body ?? {}) as Record<string, unknown>;
-        const extra = Object.keys(body).filter((k) => k !== "headers");
+        const extra = Object.keys(body).filter((k) => k !== "headers" && k !== "force");
         if (extra.length > 0) throw invalid(`Unknown parameter(s): ${extra.join(", ")}.`, { parameters: extra });
         const p = headersProblem(body.headers);
         if (p != null) throw invalid(p);
+        if (body.force !== undefined && typeof body.force !== "boolean") throw invalid("`force` must be `true` or `false`.");
         ownerCheck(call, "write");
       },
       handle(call) {
@@ -289,12 +292,24 @@ export default defineMock({
         if (s.headers === "local") {
           throw new ApiError(409, "observability-headers-local", "This core's configuration files set the OTLP headers: they win on this core over a stored value.");
         }
+        // The headers row is sealed under the key root: during a declared change, the cores under the other root cannot open it.
+        const duringChange = s.keyRootChangeDeclared === true;
+        if (duringChange && (call.body as { force?: unknown }).force !== true) {
+          throw new ApiError(
+            409,
+            "platform-config-key-root-change-declared",
+            "A change of the key root is declared: the OTLP headers would be sealed under the key root of the core that writes it, and the cores still running under the other root cannot open it until they are switched (they keep applying their earlier value, or send no telemetry header). Write it once the change is finished (`node bin/keys.js change-root status`), or repeat with `force: true` to write it now knowingly (recorded in the trail).",
+          );
+        }
         const headers = (call.body as { headers: Record<string, string> }).headers;
         // The mock keeps a count and a fingerprint, never a name nor a value.
         s.headers = "db";
         s.headersRow = { count: Object.keys(headers).length, fingerprint: headersFingerprint(headers), endpoint };
         s.headersUnopened = false;
-        return view(s, call);
+        return {
+          ...view(s, call),
+          ...(duringChange ? { warnings: ["written during a declared change of the key root (forced): the cores still running under the other root cannot open it until they are switched."] } : {}),
+        };
       },
     },
     {

@@ -118,7 +118,13 @@
     "shellOnly": "Set on a core's shell (bin/observability.js set-header): this core's release takes them from there only",
     "checking": "Checking that every core runs this release...",
     "earlierCores": "Set headers once every core runs this release: {{cores}} runs an earlier release, which cannot open headers set here (it would send none, and the backend would refuse its telemetry).",
-    "uncheckedCores": "Set headers once every core runs this release: {{cores}} did not say which release it runs (unreachable, or your roles do not reach it)."
+    "uncheckedCores": "Set headers once every core runs this release: {{cores}} did not say which release it runs (unreachable, or your roles do not reach it).",
+    "warning": "Warning: {{warning}}"
+  },
+  "keyRootChange": {
+    "title": "Set the OTLP headers during the change of the key root?",
+    "body": "Writing them now seals them under the key root of this core: the cores still running under the other root send no header until they are switched (their backend may refuse their telemetry). The write is recorded as forced.",
+    "confirm": "Set them anyway"
   },
   "headersDialog": {
     "setTitle": "Set the OTLP headers",
@@ -154,6 +160,7 @@
     "headersLocalWrite": "This core's configuration files set the OTLP headers (they win on this core over stored ones): the core refused. Change them in those files, or write the headers through another core.",
     "endpointUnset": "No endpoint is stored: the headers are bound to the endpoint they are entered for. Set the endpoint first, then the headers.",
     "keyRootUnset": "This core's files do not set auth.keyRoot, so it cannot seal the headers. Set auth.keyRoot on the cores first, or write through a core that sets it.",
+    "keyRootChange": "Refused: {{message}}",
     "ownerOnly": "The OTLP headers are the backend's credential: they are set by the owner (config:security at scope platform).",
     "stepUpCancelled": "Cancelled: the act needs a recent second factor.",
     "stepUpExpired": "The second factor expired before the write: nothing was stored, try again.",

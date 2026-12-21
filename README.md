@@ -30,7 +30,11 @@ Stack: React, TypeScript, Vite, Tailwind, React Router (history routing). Licens
 > its shell (`bin/observability.js set-header`). A stored endpoint change that would carry stored headers to a
 > new backend removes them in the same act, after a confirmation. The third-party sign-in of a core (its
 > settings and its providers, one at a time, the client secret written only) is in the per-core tab of the
-> platform configuration.
+> platform configuration. The OpenID Connect signing keys are rotated in their section of the platform
+> configuration (generate, promote, retire, each when its wait is over; force behind a confirmation): a key is
+> generated on a core and never typed nor shown; adopting the keys of a core's files stays a shell act
+> (`bin/platform-config.js signing-keys adopt`). The OAuth extension's options are a secret written whole in a
+> JSON editor.
 >
 > What the operations pages leave to a core's shell: for DNS records, the ACME challenge records (`_acme-challenge`, written by the
 > certificate renewal: listed without an act) and new records under a name the platform answers itself (a

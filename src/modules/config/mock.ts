@@ -307,6 +307,32 @@ export interface ConfigMockState {
   secretsOffByCore: string[];
   /** Secret keys whose removal after a change of their destination fails (`clearSecrets`): the row stays, answered in `notClearedSecrets`. */
   clearFails: string[];
+  /**
+   * The stored OpenID Connect signing keys (`oauth.signingKeys`), by their public part only: the mock never holds a
+   * private key. Kept with the row of the key (`rows`), which holds its fingerprint.
+   */
+  signingKeys: MockSigningKey[];
+  /** Each core's release for the signing keys (`readsRow: false`: an earlier release, no route, refused unless forced). */
+  signingCores: Record<string, { release?: string; readsRow?: boolean }>;
+  /** Cores that did not load the current revision (`behind`). */
+  signingBehind: string[];
+  /** Cores where the stored keys do not open (another key root). */
+  signingUnopened: string[];
+  /** The keys of a core's files (kid and thumbprint), used there when no row applies. */
+  signingFileKeys: Record<string, Array<{ kid: string; thumbprint: string }>>;
+  /** Added to the clock of the signing-key acts (ms): tests move time forward. */
+  clockOffset: number;
+  /** A change of the key root is declared: a platform secret write is refused unless `force` (409 `platform-config-key-root-change-declared`). */
+  keyRootChangeDeclared: boolean;
+}
+
+/** A stored signing key, as the mock keeps it (never a private key). */
+export interface MockSigningKey {
+  kid: string;
+  thumbprint: string;
+  createdAt: number;
+  signingSince?: number;
+  signedUntil?: number;
 }
 
 /** A sealed secret as the mock store holds it: a fingerprint and the destination it was sealed for, never the value. */
@@ -1077,6 +1103,21 @@ export function seedConfig(): ConfigMockState {
     "integrity.isActive.attachments": { local: true, localIsDefault: true, appliesAt: "restart", stepUp: true, ownerOnly: true, capability: "config", early: true, check: only(true) },
     "integrity.isActive.accesses": { local: true, localIsDefault: true, appliesAt: "host-restart", stepUp: true, ownerOnly: true, capability: "config", early: true, check: only(true) },
     ...siteKeys(),
+    // The OpenID Connect signing keys: rotated by their acts only (a write of the whole value is refused, its removal
+    // stays). The options of the OAuth extension: a JSON object, read when the workers start.
+    [SIGNING_KEYS]: { local: null, localIsDefault: false, appliesAt: "live", stepUp: true, ownerOnly: true, sensitive: true, capability: "oauthClients", secret: { boundTo: [] } },
+    "oauth.extensionOptions": {
+      local: null,
+      localIsDefault: false,
+      appliesAt: "restart",
+      stepUp: true,
+      ownerOnly: true,
+      sensitive: true,
+      early: true,
+      capability: "oauthClients",
+      secret: { boundTo: [] },
+      check: extensionOptionsCheck,
+    },
   };
   return {
     rev: 3,
@@ -1116,6 +1157,13 @@ export function seedConfig(): ConfigMockState {
     secretsKeyByCore: {},
     secretsOffByCore: [],
     clearFails: [],
+    signingKeys: [],
+    signingCores: {},
+    signingBehind: [],
+    signingUnopened: [],
+    signingFileKeys: {},
+    clockOffset: 0,
+    keyRootChangeDeclared: false,
     history: [
       {
         rev: 3,
@@ -1201,6 +1249,13 @@ function stateOf(call: MockCall): ConfigMockState {
   s.secretsKeyByCore ??= {};
   s.secretsOffByCore ??= [];
   s.clearFails ??= [];
+  s.signingKeys ??= [];
+  s.signingCores ??= {};
+  s.signingBehind ??= [];
+  s.signingUnopened ??= [];
+  s.signingFileKeys ??= {};
+  s.clockOffset ??= 0;
+  s.keyRootChangeDeclared ??= false;
   return s as ConfigMockState;
 }
 
@@ -2417,10 +2472,21 @@ export const SECRET_SEED_SKIP = "secret: set it again, or seed it from this core
 function putPlatformSecret(call: MockCall, s: ConfigMockState, key: string, def: MockKeyDef, body: Record<string, unknown>, validateOnly: boolean): unknown {
   const coreId = coreIdOf(call);
   secretWriteCheck(s, coreId, key, "platform");
+  // A change of the key root is declared: the cores still under the other root could not open the row (dry run too).
+  const duringChange = s.keyRootChangeDeclared;
+  if (duringChange && body.force !== true) {
+    throw new ApiError(
+      409,
+      "platform-config-key-root-change-declared",
+      `A change of the key root is declared: the secret "${key}" would be sealed under the key root of the core that writes it, and the cores still running under the other root cannot open it until they are switched (they keep applying their earlier value, or send no telemetry header). Write it once the change is finished (\`node bin/keys.js change-root status\`), or repeat with \`force: true\` to write it now knowingly (recorded in the trail).`,
+      { key },
+    );
+  }
   checkSecretValue(key, def, body.value);
+  const changeWarning = duringChange ? { warnings: [KEY_ROOT_CHANGE_FORCED_WARNING] } : {};
   if (validateOnly) {
     checkRev(s, body.ifRev);
-    return { valid: true, key, appliesAt: def.appliesAt, stepUp: true, secret: true, wouldApplyHere: true };
+    return { valid: true, key, appliesAt: def.appliesAt, stepUp: true, secret: true, wouldApplyHere: true, ...changeWarning };
   }
   if (!call.stepUpFresh) throw STEP_UP_REFUSAL();
   checkRev(s, body.ifRev);
@@ -2430,8 +2496,12 @@ function putPlatformSecret(call: MockCall, s: ConfigMockState, key: string, def:
   s.rows[key] = { value: sealed, updatedAt: Date.now(), updatedBy };
   written(call, s, key, def, before, updatedBy);
   const row = s.rows[key];
-  return { entry: entryView(s, coreId, key, def, row), appliesAt: def.appliesAt, rev: s.rev, key, secret: true, set: true, fingerprint: sealed.fp, updatedAt: row.updatedAt, updatedBy };
+  return { entry: entryView(s, coreId, key, def, row), appliesAt: def.appliesAt, rev: s.rev, key, secret: true, set: true, fingerprint: sealed.fp, updatedAt: row.updatedAt, updatedBy, ...changeWarning };
 }
+
+/** The warning of a platform secret written, forced, during a declared change of the key root (the core's words). */
+export const KEY_ROOT_CHANGE_FORCED_WARNING =
+  "written during a declared change of the key root (forced): the cores still running under the other root cannot open it until they are switched.";
 
 /**
  * As the core's guard of a destination of a core's secrets: a change of `key` (undefined: its row removed) that moves
@@ -2693,6 +2763,283 @@ const CORE_ROUTES: MockRoute[] = [
   },
 ];
 
+// --- the OpenID Connect signing keys (`oauth.signingKeys`, `oauth/signing-keys`) --- //
+
+const SIGNING_KEYS = "oauth.signingKeys";
+/** As the core: at most 4 keys; the waits of a promote and a retire (poll 15 s, ID token lifetime 3600 s). */
+const SIGNING_MAX = 4;
+const SIGNING_WAITS = { publishSeconds: 300 + 2 * 15, retireSeconds: 3600 + 2 * 15 + 60 };
+const SIGNING_RELEASE = "2.0.0-rc.111";
+
+/** As the core's value check of the extension's options: an object, plain JSON, no member named so or holding ":", nested 8 deep, 16 KiB. */
+function extensionOptionsCheck(value: unknown): string | null {
+  const walk = (v: unknown, depth: number): string | null => {
+    if (v === null || typeof v === "string" || typeof v === "boolean") return null;
+    if (typeof v === "number") return Number.isFinite(v) ? null : "a number is not finite";
+    if (depth > 8) return "nested more than 8 levels deep";
+    if (Array.isArray(v)) {
+      for (const item of v) {
+        const p = walk(item, depth + 1);
+        if (p != null) return p;
+      }
+      return null;
+    }
+    if (!isObj(v)) return "not plain JSON";
+    for (const name of Object.keys(v)) {
+      if (["__proto__", "constructor", "prototype"].includes(name)) return "a member named __proto__, constructor or prototype";
+      if (name.includes(":")) return 'a member name holding ":"';
+      const p = walk(v[name], depth + 1);
+      if (p != null) return p;
+    }
+    return null;
+  };
+  if (!isObj(value)) return "the options of the OAuth extension: an object";
+  const shape = walk(value, 1);
+  if (shape != null) return `the options of the OAuth extension: ${shape}`;
+  return JSON.stringify(value).length > 16 * 1024 ? "the options of the OAuth extension: at most 16384 bytes serialised" : null;
+}
+
+const actsOnlyRefusal = () =>
+  new ApiError(
+    409,
+    "oauth-signing-keys-use-acts",
+    `"${SIGNING_KEYS}" is not written whole through the API (no route takes a private key): rotate the keys with POST /system/admin/oauth/signing-keys/generate, /promote and /retire. A key that exists already is stored from a core's shell: \`node bin/platform-config.js signing-keys adopt\` (that core's file keys) or \`set --secret oauth.signingKeys\`. The removal of the row stays.`,
+    { key: SIGNING_KEYS, acts: ["generate", "promote", "retire"].map((a) => `/system/admin/oauth/signing-keys/${a}`) },
+  );
+
+const signingNow = (s: ConfigMockState) => Date.now() + s.clockOffset;
+const secondsLeft = (since: number, wait: number, now: number) => Math.max(0, Math.ceil((since + wait * 1000 - now) / 1000));
+
+/** As the core's thumbprint (RFC 7638, base64url of a SHA-256): a stand-in of the same shape. */
+function mockThumbprint(kid: string): string {
+  const fp = mockFingerprint("jwk", kid, kid);
+  return `${fp}${fp.split("").reverse().join("")}`.repeat(3).slice(0, 43);
+}
+
+/** The cores of the mock platform, as the core answering lists their readiness. */
+function signingReadiness(s: ConfigMockState, call: MockCall) {
+  const ids = [...new Set([...call.cores.map((c) => c.id), ...Object.keys(s.signingCores)])].sort();
+  return ids.map((coreId) => {
+    const c = s.signingCores[coreId] ?? {};
+    const behind = s.signingBehind.includes(coreId);
+    return { coreId, release: c.release ?? SIGNING_RELEASE, readsRow: c.readsRow !== false, rev: behind ? s.rev - 1 : null, behind };
+  });
+}
+
+/** As the core's GET: the stored keys by their public part, what the answering core uses, the waits, the cores. Never a private key. */
+function signingView(s: ConfigMockState, call: MockCall): Record<string, unknown> {
+  const coreId = coreIdOf(call);
+  const row = s.rows[SIGNING_KEYS];
+  const pinned = (s.pinnedByCore[coreId] ?? []).includes(SIGNING_KEYS);
+  const unopened = row != null && s.signingUnopened.includes(coreId);
+  const stored = s.signingKeys.map((k, i) => ({ kid: k.kid, thumbprint: k.thumbprint, signing: i === 0, createdAt: k.createdAt, ...(k.signingSince != null ? { signingSince: k.signingSince } : {}), ...(k.signedUntil != null ? { signedUntil: k.signedUntil } : {}) }));
+  const applied = row != null && !pinned && !unopened;
+  const files = (s.signingFileKeys[coreId] ?? []).map((k, i) => ({ kid: k.kid, thumbprint: k.thumbprint, signing: i === 0, source: "files" }));
+  const effective = applied ? stored.map((k) => ({ kid: k.kid, thumbprint: k.thumbprint, signing: k.signing, source: "store" })) : files;
+  const out: Record<string, unknown> = {
+    stored: unopened ? null : stored,
+    effective,
+    applied,
+    pinnedLocal: pinned,
+    oidc: effective.length > 0,
+    idTokenTTL: 3600,
+    waits: SIGNING_WAITS,
+    cores: signingReadiness(s, call),
+    coreId,
+    rev: s.rev,
+  };
+  if (unopened) out.storedNotOpened = { reason: "secret-key", detail: "sealed under another key root" };
+  if (row != null) {
+    out.fingerprint = isSealed(row.value) ? row.value.fp : null;
+    out.updatedAt = row.updatedAt;
+    out.updatedBy = row.updatedBy;
+    if (pinned) Object.assign(out, { notApplied: "pinned to this core's files (platform.configStore.localOnly)", notAppliedReason: "pinned" });
+    else if (unopened) Object.assign(out, { notApplied: "this core has not the key this row is sealed under: the local value stays", notAppliedReason: "secret-key" });
+  }
+  return out;
+}
+
+/** As the core: an act lifts a guard with `force` (recorded in `overridden`), else refuses with it. */
+function guard(force: boolean, overridden: string[], name: string, refusal: () => ApiError): void {
+  if (!force) throw refusal();
+  overridden.push(name);
+}
+
+function releaseGuard(s: ConfigMockState, call: MockCall, force: boolean, overridden: string[]): void {
+  const earlier = signingReadiness(s, call).filter((c) => !c.readsRow).map((c) => c.coreId);
+  if (earlier.length > 0) {
+    guard(force, overridden, "cores-behind", () =>
+      new ApiError(409, "oauth-signing-keys-cores-behind", `Not now: the core(s) ${earlier.join(", ")} run a release that does not read the stored signing keys: they would publish a JWK Set without them. Upgrade them first, or force it.`, { key: SIGNING_KEYS, cores: earlier }),
+    );
+  }
+}
+
+let mockKidCounter = 0;
+
+/** As the core's acts: the guards in its order, the row written (its fingerprint), never a private key. */
+function signingAct(call: MockCall, act: "generate" | "promote" | "retire"): unknown {
+  const s = stateOf(call);
+  const coreId = coreIdOf(call);
+  const body = (call.body ?? {}) as Record<string, unknown>;
+  for (const permission of ["config:security", "oauthClients:write"]) {
+    if (!call.permissions.includes(permission)) {
+      throw new ApiError(403, "forbidden", `Rotating the OpenID Connect signing keys also needs the permission "${permission}" from a role granted at scope platform.`, { permission });
+    }
+  }
+  if ((s.pinnedByCore[coreId] ?? []).includes(SIGNING_KEYS)) {
+    throw new ApiError(403, "platform-config-pinned", `This core takes "${SIGNING_KEYS}" from its own files (platform.configStore.localOnly): the stored keys are not rotated through it. Use another core.`, { key: SIGNING_KEYS });
+  }
+  secretWriteCheck(s, coreId, SIGNING_KEYS, "platform");
+  if (!call.stepUpFresh) throw STEP_UP_REFUSAL();
+  checkRev(s, body.ifRev);
+  if (s.rows[SIGNING_KEYS] != null && s.signingUnopened.includes(coreId)) {
+    throw new ApiError(409, "platform-config-secret-unreadable", `The stored "${SIGNING_KEYS}" does not open on this core (secret-key): it is not changed partly. Act through a core that opens it, or set the whole value again.`, { key: SIGNING_KEYS, reason: "secret-key" });
+  }
+  const force = body.force === true;
+  const overridden: string[] = [];
+  const now = signingNow(s);
+  const list = s.signingKeys.map((k) => ({ ...k }));
+  const before = list.length;
+  let kid = typeof body.kid === "string" ? body.kid : null;
+  let next: MockSigningKey[] | null;
+  const behind = s.signingBehind.slice();
+  if (act === "generate") {
+    if (list.length >= SIGNING_MAX) throw new ApiError(409, "oauth-signing-keys-full", `The platform holds the most signing keys it may (${SIGNING_MAX}): retire one first.`, { key: SIGNING_KEYS, max: SIGNING_MAX });
+    releaseGuard(s, call, force, overridden);
+    const files = s.signingFileKeys[coreId]?.length ?? 0;
+    if (list.length === 0 && files > 0) {
+      guard(force, overridden, "files-not-adopted", () =>
+        new ApiError(409, "oauth-signing-keys-files-not-adopted", `Not now: this core's files hold ${files} signing key(s), which the stored row would replace: adopt them first (\`node bin/platform-config.js signing-keys adopt\` on the shell of each core that has some); or force it.`, { key: SIGNING_KEYS, count: files }),
+      );
+    }
+    mockKidCounter += 1;
+    kid = `${new Date(now).toISOString().slice(0, 10)}-${(0x1000 + ((mockKidCounter * 2654435761) >>> 0) % 0xefff).toString(16)}`;
+    const entry: MockSigningKey = { kid, thumbprint: mockThumbprint(kid), createdAt: now, ...(list.length === 0 ? { signingSince: now } : {}) };
+    next = [...list, entry];
+  } else {
+    const i = list.findIndex((k) => k.kid === kid);
+    if (i < 0) throw new ApiError(404, "unknown-resource", `Unknown OpenID Connect signing key "${kid}".`, { id: kid });
+    if (act === "promote") {
+      if (i === 0) throw new ApiError(400, "invalid-operation", `Signing key "${kid}": this key signs already.`, { kid });
+      releaseGuard(s, call, force, overridden);
+      const left = secondsLeft(list[i].createdAt, SIGNING_WAITS.publishSeconds, now);
+      if (left > 0 || behind.length > 0) {
+        guard(force, overridden, "not-published", () =>
+          new ApiError(409, "oauth-signing-key-not-published", `Signing key "${kid}" is not yet published everywhere: ${left > 0 ? `wait ${left} s` : ""}${behind.length > 0 ? `${left > 0 ? "; " : ""}the core(s) ${behind.join(", ")} did not load the current revision` : ""}. Promote it then, or force it.`, {
+            key: SIGNING_KEYS,
+            kid,
+            secondsLeft: left,
+            cores: behind,
+          }),
+        );
+      }
+      const promoted: MockSigningKey = { ...list[i], signingSince: now };
+      delete promoted.signedUntil;
+      next = [promoted, { ...list[0], signedUntil: now }, ...list.filter((_k, j) => j !== 0 && j !== i)];
+    } else {
+      if (i === 0 && list.length > 1) throw new ApiError(400, "invalid-operation", `Signing key "${kid}": this key signs: promote another key first.`, { kid });
+      if (list.length === 1) {
+        guard(force, overridden, "last-key", () =>
+          new ApiError(409, "oauth-signing-key-in-use", `Signing key "${kid}": the last signing key: removing it turns OpenID Connect off on every core that applies the row (force it to do so).`, { key: SIGNING_KEYS, kid, secondsLeft: null, last: true, cores: [] }),
+        );
+        next = null;
+      } else {
+        const until = list[i].signedUntil;
+        if (until != null) {
+          const left = secondsLeft(until, SIGNING_WAITS.retireSeconds, now);
+          if (left > 0 || behind.length > 0) {
+            guard(force, overridden, "in-use", () =>
+              new ApiError(409, "oauth-signing-key-in-use", `Signing key "${kid}": the key may still be in use: ${left > 0 ? `wait ${left} s` : `the core(s) ${behind.join(", ")} did not load the promote`}.`, {
+                key: SIGNING_KEYS,
+                kid,
+                secondsLeft: left,
+                last: false,
+                cores: behind,
+              }),
+            );
+          }
+        }
+        next = list.filter((_k, j) => j !== i);
+      }
+    }
+  }
+  const def = s.keys[SIGNING_KEYS];
+  const prior = s.rows[SIGNING_KEYS];
+  const updatedBy = updatedByOf(call);
+  s.signingKeys = next ?? [];
+  if (next == null) delete s.rows[SIGNING_KEYS];
+  else s.rows[SIGNING_KEYS] = { value: { sealed: "v1", fp: mockFingerprint("platform", SIGNING_KEYS, next), sealedFor: "platform" } satisfies MockSealed, updatedAt: Date.now(), updatedBy };
+  written(call, s, SIGNING_KEYS, def, prior, updatedBy);
+  const after = s.signingKeys.length;
+  const warnings =
+    before === 0 && after > 0
+      ? ["the first stored signing key turns OpenID Connect on on every core that applies the row (the openid scope, the discovery document and the JWK Set)"]
+      : before > 0 && after === 0
+        ? ["no stored signing key left: each core uses the keys of its own files again, OpenID Connect is off on a core without any"]
+        : [];
+  const subject = s.signingKeys.find((k) => k.kid === kid);
+  return {
+    ...signingView(s, call),
+    action: act,
+    kid,
+    thumbprint: subject?.thumbprint ?? mockThumbprint(kid ?? ""),
+    rev: s.rev,
+    ...(force ? { overridden } : {}),
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
+}
+
+/** As the core: an act's body takes the kid (but generate), `force` and `ifRev` only. */
+function signingActCheck(call: MockCall, act: "generate" | "promote" | "retire"): void {
+  const s = stateOf(call);
+  if (s.signingCores[coreIdOf(call)]?.readsRow === false) throw new ApiError(404, "unknown-resource", "Unknown resource");
+  const body = (call.body ?? {}) as Record<string, unknown>;
+  const allowed = act === "generate" ? ["force", "ifRev"] : ["kid", "force", "ifRev"];
+  const extra = Object.keys(body).filter((k) => !allowed.includes(k));
+  if (extra.length > 0) throw new ApiError(400, "invalid-parameters-format", `Unknown parameter(s): ${extra.join(", ")}.`, { parameters: extra });
+  if (body.force !== undefined && typeof body.force !== "boolean") throw new ApiError(400, "invalid-parameters-format", "`force` must be `true` or `false`.", { key: SIGNING_KEYS });
+  if (body.ifRev !== undefined && !(typeof body.ifRev === "number" && Number.isInteger(body.ifRev) && body.ifRev >= 0)) {
+    throw new ApiError(400, "invalid-parameters-format", "`ifRev` must be a revision (a non-negative integer).", { key: SIGNING_KEYS });
+  }
+  if (act !== "generate" && (typeof body.kid !== "string" || body.kid === "" || body.kid.length > 128)) {
+    throw new ApiError(400, "invalid-parameters-format", "`kid` must name a stored signing key.", { key: SIGNING_KEYS });
+  }
+}
+
+/** As the core: the routes of the signing keys exist on a core of this release only. */
+const SIGNING_ROUTES: MockRoute[] = [
+  {
+    method: "GET",
+    path: "admin/oauth/signing-keys",
+    permission: "config:read",
+    handle(call) {
+      const s = stateOf(call);
+      if (s.signingCores[coreIdOf(call)]?.readsRow === false) throw new ApiError(404, "unknown-resource", "Unknown resource");
+      return signingView(s, call);
+    },
+  },
+  ...(["generate", "promote", "retire"] as const).map(
+    (act): MockRoute => ({
+      method: "POST",
+      path: `admin/oauth/signing-keys/${act}`,
+      permission: "config:write",
+      stepUp: true,
+      check: (call) => signingActCheck(call, act),
+      handle: (call) => signingAct(call, act),
+    }),
+  ),
+];
+
+/** The public JWK Set of a core of the mock (its kids), as `readJwks` reads it: for the tests. */
+export function mockJwks(state: Record<string, unknown>, coreId: string): { kids: string[] } | { none: true } {
+  const s = state as unknown as ConfigMockState;
+  const row = s.rows?.[SIGNING_KEYS];
+  const pinned = (s.pinnedByCore?.[coreId] ?? []).includes(SIGNING_KEYS);
+  const applied = row != null && !pinned && !(s.signingUnopened ?? []).includes(coreId);
+  const kids = applied ? (s.signingKeys ?? []).map((k) => k.kid) : (s.signingFileKeys?.[coreId] ?? []).map((k) => k.kid);
+  return kids.length > 0 ? { kids } : { none: true };
+}
+
 export default defineMock({
   admin: [
     {
@@ -2828,13 +3175,16 @@ export default defineMock({
         const s = stateOf(call);
         const [key, def] = keyOf(call, s);
         const body = (call.body ?? {}) as Record<string, unknown>;
-        const extra = Object.keys(body).filter((k) => k !== "value" && k !== "ifRev" && k !== "validateOnly" && k !== "clearSecrets");
+        const extra = Object.keys(body).filter((k) => k !== "value" && k !== "ifRev" && k !== "validateOnly" && k !== "clearSecrets" && k !== "force");
         if (extra.length > 0) throw new ApiError(400, "invalid-parameters-format", `Unknown parameter(s): ${extra.join(", ")}.`, { parameters: extra });
         if (!("value" in body)) throw new ApiError(400, "invalid-parameters-format", 'The body must be `{ "value": ... }`.', { key });
+        if (body.force !== undefined && typeof body.force !== "boolean") throw new ApiError(400, "invalid-parameters-format", "`force` must be `true` or `false`.", { key });
         // `validateOnly`, in the body or the query: every check of the write but the step-up, nothing written.
         const query = call.query.get("validateOnly");
         const validateOnly = body.validateOnly === true || query === "true";
         checkAllowed(call, key, def, true);
+        // As the core: no route takes a private key; the acts rotate the signing keys (their dry run still answers).
+        if (key === SIGNING_KEYS && !validateOnly) throw actsOnlyRefusal();
         if (def.secret != null) return putPlatformSecret(call, s, key, def, body, validateOnly);
         checkValue(key, def, body.value);
         // `@mail`: whether the called core's mail is configured (not a key); a key the store
@@ -2913,6 +3263,7 @@ export default defineMock({
         const before = s.rows[key];
         if (before == null && def === UNKNOWN_KEY) throw unknownKey(key);
         delete s.rows[key];
+        if (key === SIGNING_KEYS) s.signingKeys = [];
         if (before != null) written(call, s, key, def, before, updatedByOf(call));
         const deleted = before != null;
         const cleared = deleted ? clearPlatformBound(call, s, guard.clear, guard.left) : {};
@@ -2995,6 +3346,7 @@ export default defineMock({
     },
     ...CORE_ROUTES,
     ...SSO_ROUTES,
+    ...SIGNING_ROUTES,
   ],
   seed: () => seedConfig() as unknown as Record<string, unknown>,
 });

@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "pryv/open-pryv.io",
-    "commit": "ad6e266499418075700da6abba986df6c3a184e6"
+    "commit": "f9fd9dae4fea6b8da25acf889f4091f2970ebe16"
   },
   "routes": [
     {
@@ -1009,6 +1009,42 @@
       "permission": "managedStorage:delete",
       "breakGlass": false,
       "accepts": null
+    },
+    {
+      "method": "GET",
+      "path": "/system/admin/oauth/signing-keys",
+      "methodId": "system.oauthSigningKeys.get",
+      "auth": "admin",
+      "permission": "config:read",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/oauth/signing-keys/generate",
+      "methodId": "system.oauthSigningKeys.generate",
+      "auth": "admin",
+      "permission": "config:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/oauth/signing-keys/promote",
+      "methodId": "system.oauthSigningKeys.promote",
+      "auth": "admin",
+      "permission": "config:write",
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/oauth/signing-keys/retire",
+      "methodId": "system.oauthSigningKeys.retire",
+      "auth": "admin",
+      "permission": "config:write",
+      "breakGlass": false,
+      "accepts": null
     }
   ],
   "permissions": [
@@ -1355,6 +1391,9 @@
     "system.cores.setAvailability",
     "system.dnsRecords.delete",
     "system.dnsRecords.set",
+    "system.oauthSigningKeys.generate",
+    "system.oauthSigningKeys.promote",
+    "system.oauthSigningKeys.retire",
     "system.observability.clearHeaders",
     "system.observability.set",
     "system.observability.setHeaders",

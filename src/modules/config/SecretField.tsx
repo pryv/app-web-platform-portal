@@ -175,7 +175,8 @@ export function SecretDialog(props: {
   );
 
   return (
-    <Modal wide open title={props.title} onClose={props.onClose}>
+    // Not closed while the write is on its way (a confirmation of the core's refusal may be open over it).
+    <Modal wide open title={props.title} onClose={() => !sending && props.onClose()}>
       <form
         aria-label={props.title}
         autoComplete="off"
@@ -201,6 +202,23 @@ export function SecretDialog(props: {
             </>
           )}
           {draft.form === "smsEndpoints" && <SmsEndpointsForm draft={draft} show={show} onChange={setDraft} />}
+          {draft.form === "json" && (
+            <FormField label={t(`secret.field.${props.keyName}`, { defaultValue: t("secret.field.json") })} hint={t("secret.json.hint")}>
+              <TextArea
+                aria-label={t(`secret.field.${props.keyName}`, { defaultValue: t("secret.field.json") })}
+                name="secret-json"
+                rows={8}
+                spellCheck={false}
+                autoComplete="off"
+                // A text area has no password type: its characters are masked (the browsers that know this property).
+                className={`font-mono ${show ? "" : "[-webkit-text-security:disc]"}`}
+                data-masked={show ? undefined : "true"}
+                value={draft.text}
+                onChange={(ev) => setDraft({ form: "json", text: ev.target.value })}
+                {...NOT_A_LOGIN}
+              />
+            </FormField>
+          )}
         </div>
         <label className="mb-3 inline-flex items-center gap-2 text-sm">
           <input type="checkbox" aria-controls={fields} checked={show} onChange={(ev) => setShow(ev.target.checked)} />
@@ -216,7 +234,7 @@ export function SecretDialog(props: {
           <Button type="submit" disabled={busy}>
             {t(props.replacing ? "secret.action.replaceSave" : "secret.action.setSave")}
           </Button>
-          <Button variant="secondary" onClick={props.onClose}>
+          <Button variant="secondary" disabled={sending} onClick={props.onClose}>
             {t("action.cancel")}
           </Button>
         </div>

@@ -13,7 +13,7 @@ import {
   LOG_LEVELS,
   parseView,
   refusalOf,
-  setHeaders,
+  setHeadersAnswer,
   setObservability,
   type AuditStatus,
   type Change,
@@ -46,6 +46,8 @@ function refusalText(err: unknown, t: T): string {
       return t("error.endpointUnset");
     case "key-root-unset":
       return t("error.keyRootUnset");
+    case "key-root-change":
+      return t("error.keyRootChange", { message: r.message });
     case "owner-only":
       return t("error.ownerOnly");
     case "step-up":
@@ -210,17 +212,45 @@ export default function ObservabilityPage() {
    * Store the headers typed in the dialog: the second factor first (the values go out once), then the write. Null when
    * done (the dialog closes and drops them), else why the core refused (the dialog keeps them).
    */
-  async function saveHeaders(headers: Record<string, string>): Promise<string | null> {
+  async function saveHeaders(headers: Record<string, string>, force = false): Promise<string | null> {
     setMessage(null);
     try {
       await api.stepUp?.();
-      const after = await setHeaders(api, headers);
+      const { view: after, warnings } = await setHeadersAnswer(api, headers, force);
       setHeadersOpen(false);
-      setMessage({ tone: "success", text: <span data-testid="headers-done">{t("headers.done", { count: after.headers?.count ?? Object.keys(headers).length, fingerprint: after.headers?.fingerprint ?? "-" })}</span> });
+      setMessage({
+        tone: "success",
+        text: (
+          <span data-testid="headers-done">
+            {t("headers.done", { count: after.headers?.count ?? Object.keys(headers).length, fingerprint: after.headers?.fingerprint ?? "-" })}
+            {warnings.map((w, i) => (
+              <span key={i} className="block text-sm" data-testid="headers-warning">
+                {t("headers.warning", { warning: w })}
+              </span>
+            ))}
+          </span>
+        ),
+      });
       setRound((r) => r + 1);
       return null;
     } catch (err) {
-      return refusalOf(err).kind === "headers-local" ? t("error.headersLocalWrite") : refusalText(err, t);
+      const r = refusalOf(err);
+      // A change of the key root is declared: the owner may write them anyway, knowingly (sent again with `force`).
+      if (r.kind === "key-root-change" && !force && owner) {
+        const anyway = await confirm({
+          title: t("keyRootChange.title"),
+          message: (
+            <div className="text-sm" data-testid="key-root-change">
+              <p className="mb-2">{r.message}</p>
+              <p>{t("keyRootChange.body")}</p>
+            </div>
+          ),
+          confirmLabel: t("keyRootChange.confirm"),
+          tone: "danger",
+        });
+        if (anyway) return saveHeaders(headers, true);
+      }
+      return r.kind === "headers-local" ? t("error.headersLocalWrite") : refusalText(err, t);
     }
   }
 
@@ -323,7 +353,6 @@ export default function ObservabilityPage() {
 
   return (
     <section>
-      {dialog}
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
       <p className="mb-1 text-muted">{t("intro", { core: core?.id ?? "" })}</p>
       <Notice tone="warning">{t("restart")}</Notice>
@@ -348,7 +377,9 @@ export default function ObservabilityPage() {
         </div>
       )}
       {view != null && mayWrite && <EditForm key={key} view={view} busy={busy} onSubmit={submit} onEdit={() => setBound(null)} />}
-      {headersOpen && view != null && <HeadersDialog endpoint={view.endpoint} replacing={view.headers?.set === true} onSubmit={saveHeaders} onClose={() => setHeadersOpen(false)} />}
+      {headersOpen && view != null && <HeadersDialog endpoint={view.endpoint} replacing={view.headers?.set === true} onSubmit={(h) => saveHeaders(h)} onClose={() => setHeadersOpen(false)} />}
+      {/* After the headers dialog, so a confirmation asked from it shows over it. */}
+      {dialog}
       <Status />
     </section>
   );

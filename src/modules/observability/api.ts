@@ -168,9 +168,21 @@ export async function setObservability(api: ModuleApi, change: Change): Promise<
  * repeated after a step-up (the values are in the body): the caller asks for the second factor first.
  */
 export async function setHeaders(api: ModuleApi, headers: Record<string, string>): Promise<ObservabilityView> {
-  return parseView(
-    await api.admin<unknown>("admin/observability/headers", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ headers }) }, { once: true }),
+  return (await setHeadersAnswer(api, headers)).view;
+}
+
+/**
+ * The same write, with `force` (while a change of the key root is declared: written knowingly, recorded) and the
+ * answer's `warnings`. `force` is sent only when true: a core of an earlier release refuses the unknown parameter.
+ */
+export async function setHeadersAnswer(api: ModuleApi, headers: Record<string, string>, force = false): Promise<{ view: ObservabilityView; warnings: string[] }> {
+  const body = await api.admin<unknown>(
+    "admin/observability/headers",
+    { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ headers, ...(force ? { force: true } : {}) }) },
+    { once: true },
   );
+  const w = (body as { warnings?: unknown } | null)?.warnings;
+  return { view: parseView(body), warnings: Array.isArray(w) ? w.filter((x): x is string => typeof x === "string") : [] };
 }
 
 /** Remove the stored OTLP headers. */
@@ -293,6 +305,8 @@ export type Refusal =
   | { kind: "headers-local" }
   | { kind: "endpoint-unset" }
   | { kind: "key-root-unset" }
+  /** A change of the key root is declared (409 `platform-config-key-root-change-declared`): the same write with `force` goes. */
+  | { kind: "key-root-change"; message: string }
   | { kind: "owner-only" }
   | { kind: "step-up-cancelled" }
   | { kind: "step-up" }
@@ -307,6 +321,7 @@ export function refusalOf(err: unknown): Refusal {
   if (err.id === "observability-headers-local") return { kind: "headers-local" };
   if (err.id === "observability-endpoint-unset") return { kind: "endpoint-unset" };
   if (err.id === "platform-config-key-root-unset") return { kind: "key-root-unset" };
+  if (err.id === "platform-config-key-root-change-declared") return { kind: "key-root-change", message: err.message };
   if (err.id === "step-up-cancelled") return { kind: "step-up-cancelled" };
   if (err.stepUpRequired) return { kind: "step-up" };
   if (err.status === 403 && (err.data as { permission?: unknown } | null)?.permission === "config:security") return { kind: "owner-only" };

@@ -13,14 +13,67 @@
  */
 export const NOT_A_LOGIN = { "data-1p-ignore": "true", "data-lpignore": "true", "data-bwignore": "true", "data-form-type": "other" } as const;
 
-/** How a secret is typed in: one password, an SMTP user and password, the SMS endpoints. */
-export type SecretForm = "password" | "smtpAuth" | "smsEndpoints";
+/** How a secret is typed in: one password, an SMTP user and password, the SMS endpoints, a JSON object. */
+export type SecretForm = "password" | "smtpAuth" | "smsEndpoints" | "json";
 
 export const SECRET_FORMS: Readonly<Record<string, SecretForm>> = {
   "services.email.smtp.auth": "smtpAuth",
   "services.email.key": "password",
   "services.mfa.methods.sms.endpoints": "smsEndpoints",
+  "oauth.extensionOptions": "json",
 };
+
+/** The OpenID Connect signing keys: no form, the rotation acts of their own section write them (the core refuses a write of the whole value). */
+export const ROTATED_KEYS: readonly string[] = ["oauth.signingKeys"];
+
+/** As the core's check of the OAuth extension's options: nesting, size. */
+export const JSON_SECRET_MAX_DEPTH = 8;
+export const JSON_SECRET_MAX_BYTES = 16 * 1024;
+const FORBIDDEN_MEMBERS = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * Why a JSON value is not one the core takes as the extension's options, as a
+ * message key of `config:secret.invalid.*` (never a member name nor a value),
+ * or null. The core checks again; its refusal names the rule only.
+ */
+export function jsonSecretProblem(value: unknown): string | null {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) return "secret.invalid.jsonObject";
+  const walk = (v: unknown, depth: number): string | null => {
+    if (v === null || typeof v === "string" || typeof v === "boolean" || typeof v === "number") return null;
+    if (depth > JSON_SECRET_MAX_DEPTH) return "secret.invalid.jsonDepth";
+    if (Array.isArray(v)) {
+      for (const item of v) {
+        const p = walk(item, depth + 1);
+        if (p != null) return p;
+      }
+      return null;
+    }
+    for (const name of Object.keys(v as object)) {
+      if (FORBIDDEN_MEMBERS.has(name)) return "secret.invalid.jsonForbidden";
+      // The configuration's path separator: the core refuses such a member name.
+      if (name.includes(":")) return "secret.invalid.jsonColon";
+      const p = walk((v as Record<string, unknown>)[name], depth + 1);
+      if (p != null) return p;
+    }
+    return null;
+  };
+  const shape = walk(value, 1);
+  if (shape != null) return shape;
+  if (new TextEncoder().encode(JSON.stringify(value)).length > JSON_SECRET_MAX_BYTES) return "secret.invalid.jsonSize";
+  return null;
+}
+
+/**
+ * The parsed JSON text of a secret (`JSON.parse` keeps a member named
+ * `__proto__` as an own member, which the check above then refuses).
+ */
+function parseJsonSecret(text: string): { value: unknown } | { error: string } {
+  try {
+    return { value: JSON.parse(text) as unknown };
+  } catch {
+    return { error: "secret.invalid.json" };
+  }
+}
 
 /**
  * The keys of a core's SMTP delivery, in the order they are written: where mails go (host, port, TLS: the
@@ -66,13 +119,15 @@ export type SmsDraft = Record<SmsEndpointId, EndpointDraft>;
 export type SecretDraft =
   | { form: "password"; value: string }
   | { form: "smtpAuth"; user: string; pass: string }
-  | { form: "smsEndpoints"; endpoints: SmsDraft };
+  | { form: "smsEndpoints"; endpoints: SmsDraft }
+  | { form: "json"; text: string };
 
 const emptyEndpoint = (use: boolean): EndpointDraft => ({ use, url: "", method: "POST", body: "", headers: [], successPath: "", successType: "text", successEquals: "" });
 
 export function emptyDraft(form: SecretForm): SecretDraft {
   if (form === "smtpAuth") return { form, user: "", pass: "" };
   if (form === "smsEndpoints") return { form, endpoints: { single: emptyEndpoint(true), challenge: emptyEndpoint(false), verify: emptyEndpoint(false) } };
+  if (form === "json") return { form, text: "" };
   return { form, value: "" };
 }
 
@@ -116,6 +171,13 @@ export function secretValue(d: SecretDraft): { value: unknown } | SecretProblem 
     const user = d.user.trim();
     if (user === "" || d.pass === "") return { error: "secret.invalid.smtpAuth" };
     return { value: { user, pass: d.pass } };
+  }
+  if (d.form === "json") {
+    if (d.text.trim() === "") return { error: "secret.invalid.empty" };
+    const parsed = parseJsonSecret(d.text);
+    if ("error" in parsed) return parsed;
+    const problem = jsonSecretProblem(parsed.value);
+    return problem != null ? { error: problem } : parsed;
   }
   const out: Record<string, unknown> = {};
   for (const id of SMS_ENDPOINTS) {

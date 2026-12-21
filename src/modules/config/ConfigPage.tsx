@@ -59,7 +59,12 @@ import PerCoreTab from "./PerCore";
 import { EarlyBadge } from "./BootCache";
 import { MERGED_ROW_KEYS, mergedParts } from "./sites";
 import { Fingerprint, NewFingerprint, SecretDialog, SecretState, type SecretSubmit } from "./SecretField";
-import { secretFormOf, secretReasonKey } from "./secrets";
+import { ROTATED_KEYS, secretFormOf, secretReasonKey } from "./secrets";
+import SigningKeys from "./SigningKeys";
+import { SIGNING_KEYS_KEY } from "./signingKeysApi";
+
+/** Where the signing keys are rotated: their section of this page. */
+const SIGNING_KEYS_LINK = "?section=oauth-secrets#signing-keys";
 
 /** The text of `config:appliesAt.*` for a key. */
 const appliesKey = (e: Pick<ConfigEntry, "appliesAt">) =>
@@ -215,7 +220,9 @@ export default function ConfigPage() {
     }
     if (f.kind === "wrong-core" || f.kind === "hosting-unknown" || f.kind === "boot-required") return t("error.other", { message: f.message });
     if (f.kind === "secret-bound") return t("error.secret-bound", { key: f.key, secrets: f.secrets.join(", ") });
-    if (f.kind === "secret-invalid") return f.paths.length > 0 ? t("error.secret-invalid-at", { paths: f.paths.join(", ") }) : t("error.secret-invalid");
+    if (f.kind === "secret-invalid") return f.paths.length > 0 ? t("error.secret-invalid-at", { paths: f.paths.join(", ") }) : t("error.secret-invalid", { message: f.message });
+    if (f.kind === "use-acts") return t("error.use-acts", { key: f.key !== "" ? f.key : SIGNING_KEYS_KEY });
+    if (f.kind === "key-root-change") return t("error.key-root-change", { message: f.message });
     if (f.kind === "key-root-unset" || f.kind === "secrets-key-missing" || f.kind === "secrets-off") return t(`error.${f.kind}`, { core: coreId ?? "" });
     return t(`error.${f.kind}`);
   }
@@ -226,16 +233,16 @@ export default function ConfigPage() {
    * the revision read; the core answers its fingerprint, never the value. The
    * dialog drops what was typed.
    */
-  async function saveSecret(entry: ConfigEntry, value: unknown): Promise<SecretSubmit> {
+  async function saveSecret(entry: ConfigEntry, value: unknown, force = false): Promise<SecretSubmit> {
     if (list == null) return { error: t("stale") };
     setMessage(null);
     setLockout(null);
     setInUse(null);
     try {
       if (entry.stepUp === true) await api.stepUp?.();
-      const answer = parseWriteAnswer(
-        await api.admin(keyPath(entry.key), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value, ifRev: list.rev }) }, { once: true }),
-      );
+      const body = { value, ifRev: list.rev, ...(force ? { force: true } : {}) };
+      const raw = await api.admin(keyPath(entry.key), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, { once: true });
+      const answer = parseWriteAnswer(raw);
       setSecretEditing(null);
       setMessage({
         tone: "success",
@@ -243,6 +250,7 @@ export default function ConfigPage() {
           <span data-testid="secret-done">
             {t("secret.done.set", { key: entry.key })}
             <NewFingerprint fp={answer.fingerprint} /> {t(appliesKey(entry))}
+            {warningLines(warningsOf(raw))}
           </span>
         ),
       });
@@ -254,6 +262,26 @@ export default function ConfigPage() {
         setSecretEditing(null);
         setStale(true);
         return { done: true };
+      }
+      if (f.kind === "use-acts") {
+        setSecretEditing(null);
+        failed(f);
+        return { done: true };
+      }
+      // A change of the key root is declared: the owner may write it anyway, knowingly (sent again with `force`).
+      if (f.kind === "key-root-change" && !force && permissions.includes("config:security")) {
+        const anyway = await confirm({
+          title: t("keyRootChange.title", { key: entry.key }),
+          message: (
+            <div className="text-sm" data-testid="key-root-change">
+              <p className="mb-2">{f.message}</p>
+              <p>{t("keyRootChange.body")}</p>
+            </div>
+          ),
+          confirmLabel: t("keyRootChange.confirm"),
+          tone: "danger",
+        });
+        if (anyway) return saveSecret(entry, value, true);
       }
       return { error: failureText(f) };
     }
@@ -303,6 +331,22 @@ export default function ConfigPage() {
     }
     if (f.kind === "in-use") {
       setInUse(f);
+      return;
+    }
+    // The signing keys are written by their acts: the refusal points there.
+    if (f.kind === "use-acts") {
+      setEditing(null);
+      setMessage({
+        tone: "danger",
+        text: (
+          <span data-testid="use-acts">
+            {failureText(f)}{" "}
+            <Link to={SIGNING_KEYS_LINK} className="text-primary underline">
+              {t("signingKeys.open")}
+            </Link>
+          </span>
+        ),
+      });
       return;
     }
     if (inForm) setEditing((prev) => (prev == null ? prev : { ...prev, error: failureText(f) }));
@@ -712,6 +756,17 @@ export default function ConfigPage() {
       key: "actions",
       header: t("col.actions"),
       render: (e) => {
+        // The signing keys are rotated by their acts (their section), never written whole.
+        if (ROTATED_KEYS.includes(e.key)) {
+          return (
+            <span className="text-sm text-muted" data-testid="rotated-key">
+              {t("signingKeys.rowHint")}{" "}
+              <Link to={SIGNING_KEYS_LINK} className="text-primary underline">
+                {t("signingKeys.open")}
+              </Link>
+            </span>
+          );
+        }
         const why = blocked(e);
         if (why != null) return <span className="text-sm text-muted">{why}</span>;
         const secret = secretView(e);
@@ -890,6 +945,8 @@ export default function ConfigPage() {
           if (rows.length === 0 && (section == null || inGroup || s === "other")) return null;
           const open = !folded.includes(s);
           const copyable = takeOverKeys(rows);
+          // A core that lists the signing keys has their acts: the section of the keys holds them.
+          const signingEntry = rows.find((e) => e.key === SIGNING_KEYS_KEY) ?? null;
           return (
             <div key={s} className="mb-6" data-section={s}>
               {/* A section is the root of its keys: it folds away. */}
@@ -918,6 +975,7 @@ export default function ConfigPage() {
                   {t("takeOver.open")}
                 </Button>
               )}
+              {open && signingEntry != null && <SigningKeys blocked={blocked(signingEntry)} onChanged={() => setRound((r) => r + 1)} />}
               {open && <Table columns={columns} rows={rows} rowKey={(e) => e.key} empty={t("sectionEmpty")} />}
             </div>
           );
@@ -976,6 +1034,8 @@ export default function ConfigPage() {
             <ul className="mb-2 text-sm text-muted">
               <li>{t("secret.dialog.everyCore")}</li>
               {secretEntry.perCore === true && <li>{t("secret.dialog.perCore")}</li>}
+              {secretForm === "json" && <li>{t("secret.json.note")}</li>}
+              {secretEntry.appliesAt !== "live" && <li data-testid="secret-applies">{t(appliesKey(secretEntry))}</li>}
               <li>{t("state.stepUp")}</li>
             </ul>
           }

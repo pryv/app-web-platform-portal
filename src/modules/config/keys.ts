@@ -147,6 +147,8 @@ export const STORE_SECTIONS: ReadonlyArray<{ id: string; keys?: readonly string[
     prefixes: [],
   },
   { id: "client-metadata", prefixes: ["oauth.clientMetadataDocuments."] },
+  // The OpenID Connect signing keys (rotated by their acts) and the OAuth extension's options: secrets of the OAuth server.
+  { id: "oauth-secrets", keys: ["oauth.signingKeys", "oauth.extensionOptions"], prefixes: [] },
   { id: "cmc", prefixes: ["cmc."] },
   { id: "delegation", prefixes: ["delegation."] },
   { id: "shared-secrets", prefixes: ["sharedSecrets."] },
@@ -212,6 +214,7 @@ export type SectionId =
   | "certificates"
   | "oauth-tokens"
   | "client-metadata"
+  | "oauth-secrets"
   | "cmc"
   | "delegation"
   | "shared-secrets"
@@ -241,6 +244,7 @@ export const ALL_SECTIONS: readonly SectionId[] = [
   "certificates",
   "oauth-tokens",
   "client-metadata",
+  "oauth-secrets",
   "cmc",
   "delegation",
   "shared-secrets",

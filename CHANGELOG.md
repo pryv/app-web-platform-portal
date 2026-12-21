@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+OpenID Connect signing keys and the OAuth extension's options from the portal, for the open-pryv.io release after
+2.0.0-rc.110. Server snapshot and key descriptions from that core's branch (`f9fd9dae`). Against a core of an earlier
+release the new parts are not offered: its list has neither key, so the section is not drawn.
+
+### Added
+
+- Platform configuration, section "OpenID Connect signing keys and OAuth extension": the signing keys of the platform
+  (`/system/admin/oauth/signing-keys`), one stored set for every core. The stored keys by kid and thumbprint, with
+  their state (signs, published, retiring until hh:mm) and the row's fingerprint; whether OpenID Connect is on here.
+  The three acts: "Generate a key" (generated on the core called, never typed, uploaded nor shown), "Promote" and
+  "Retire", each confirmed and offered once its wait is over (a countdown before, from the key's times and the core's
+  waits, or from the `secondsLeft` the core answered). "Force" (owner only) sits behind a confirmation that says
+  what breaks (sign-ins in progress fail once at clients that cached the former set; ID tokens no longer verify; the
+  last key: each core falls back to its files' keys); the answer's lifted guards and warnings are said. The first
+  key says it turns OpenID Connect on on every core. Each core: what it uses (its own answer of the same route,
+  read on each core) and what its public JWK Set (`<core>/oauth2/jwks`) publishes, cores that pin the key to their
+  files, cores behind the current revision, cores of an earlier release (generate and promote wait for them). The
+  owner acts (`config:security` and `oauthClients:write`); the others read. The answers' named public members only
+  are kept: no private key reaches the page.
+- `oauth.extensionOptions`: set or replaced in a JSON editor (masked as typed, never prefilled, sent once after the
+  second factor, dropped with the dialog), checked before anything is sent (an object; no member named `__proto__`,
+  `constructor` or `prototype`, nor holding ":"; 8 levels; 16 KiB); the core's refusal is shown in its words; it
+  applies after a restart of each core's workers.
+- A platform secret or the telemetry headers written while a change of the key root is declared (409
+  `platform-config-key-root-change-declared`): the reason is shown, and the owner may confirm to write it anyway
+  (sent again with `force: true`, the core's warning said).
+
+### Changed
+
+- The `oauth.signingKeys` row of the platform table offers no value editor (the core refuses the whole value, 409
+  `oauth-signing-keys-use-acts`): it points to the signing keys; that refusal, if it comes, says so with the link.
+- A secret the core refuses without naming a place now shows the core's message.
+- The confirmation of the telemetry page shows over the headers dialog.
+
 ## 0.15.1 - 2026-12-21
 
 Narrow windows and sign-in by email, for open-pryv.io 2.0.0-rc.110. Server snapshot and key descriptions from the
