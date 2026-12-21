@@ -90,12 +90,27 @@ export interface Column<T> {
   className?: string;
 }
 
+/**
+ * The frame of a table: on a narrow window a wide table scrolls sideways on
+ * its own, at its natural width, and the page never does. Every table of
+ * the portal sits directly in one (`Table` does). Positioned, so that an
+ * absolutely placed descendant (a `sr-only` header label) scrolls with it
+ * instead of widening the page.
+ */
+export function TableScroll(props: { children: ReactNode; className?: string }) {
+  return (
+    <div data-table-scroll="" className={`relative max-w-full overflow-x-auto ${props.className ?? ""}`}>
+      {props.children}
+    </div>
+  );
+}
+
 /** A plain data table; `empty` is shown when there is no row. */
 export function Table<T>(props: { columns: Column<T>[]; rows: readonly T[]; rowKey: (row: T) => string; empty?: ReactNode; caption?: ReactNode }) {
   const { t } = useTranslation();
   if (props.rows.length === 0) return <p className="text-muted">{props.empty ?? t("kit.empty")}</p>;
   return (
-    <div className="overflow-x-auto">
+    <TableScroll>
       <table className="w-full border-collapse text-left">
         {props.caption != null && <caption className="mb-2 text-left text-muted">{props.caption}</caption>}
         <thead>
@@ -119,7 +134,7 @@ export function Table<T>(props: { columns: Column<T>[]; rows: readonly T[]; rowK
           ))}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }
 

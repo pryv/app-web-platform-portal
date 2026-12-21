@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Select, TextArea, TextInput } from "../../contract";
+import { Button, Select, TableScroll, TextArea, TextInput } from "../../contract";
 import { ROW_SITE_HEADERS, type RouteItem, type SiteItem } from "./sites";
 
 /** The form's lists of a draft (JSON of the items), empty when it is not one. */
@@ -175,44 +175,46 @@ export function AdapterRoutesField(props: FieldProps) {
   return (
     <fieldset ref={items.root} className="mb-3" data-testid="routes-editor">
       <legend className="font-medium">{props.label}</legend>
-      <table className="mb-2 w-full text-sm">
-        <thead>
-          <tr>
-            <th className="text-left">{t("routes.name")}</th>
-            <th className="text-left">{t("routes.paths")}</th>
-            <th>
-              <span className="sr-only">{t("col.actions")}</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {model.map((r, i) => {
-            const name = named(r.name, t("routes.routeN", { n: i + 1 }));
-            return (
-              <tr key={items.keys[i]} data-testid="route">
-                <td className="pr-2 align-top">
-                  <TextInput data-name-field aria-label={t("routes.nameOf", { n: i + 1 })} {...aria} value={r.name} onChange={(ev) => set(i, { name: ev.target.value })} />
-                </td>
-                <td className="pr-2">
-                  <TextArea rows={2} aria-label={t("routes.pathsOf", { route: name })} {...aria} value={r.paths.join("\n")} onChange={(ev) => set(i, { paths: ev.target.value.split("\n") })} />
-                </td>
-                <td className="align-top">
-                  <Button
-                    variant="secondary"
-                    aria-label={t("routes.remove", { route: name })}
-                    onClick={() => {
-                      items.removed(i);
-                      write(model.filter((_, k) => k !== i));
-                    }}
-                  >
-                    {t("routes.removeShort")}
-                  </Button>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <TableScroll>
+        <table className="mb-2 w-full text-sm">
+          <thead>
+            <tr>
+              <th className="text-left">{t("routes.name")}</th>
+              <th className="text-left">{t("routes.paths")}</th>
+              <th>
+                <span className="sr-only">{t("col.actions")}</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {model.map((r, i) => {
+              const name = named(r.name, t("routes.routeN", { n: i + 1 }));
+              return (
+                <tr key={items.keys[i]} data-testid="route">
+                  <td className="pr-2 align-top">
+                    <TextInput data-name-field aria-label={t("routes.nameOf", { n: i + 1 })} {...aria} value={r.name} onChange={(ev) => set(i, { name: ev.target.value })} />
+                  </td>
+                  <td className="pr-2">
+                    <TextArea rows={2} aria-label={t("routes.pathsOf", { route: name })} {...aria} value={r.paths.join("\n")} onChange={(ev) => set(i, { paths: ev.target.value.split("\n") })} />
+                  </td>
+                  <td className="align-top">
+                    <Button
+                      variant="secondary"
+                      aria-label={t("routes.remove", { route: name })}
+                      onClick={() => {
+                        items.removed(i);
+                        write(model.filter((_, k) => k !== i));
+                      }}
+                    >
+                      {t("routes.removeShort")}
+                    </Button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </TableScroll>
       <Button
         variant="secondary"
         onClick={() => {

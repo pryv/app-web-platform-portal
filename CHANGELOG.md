@@ -5,6 +5,9 @@
 - Narrow windows (below the `lg` breakpoint, 1024 px, where the navigation used to stack above the page as a long
   list): the navigation is a "Menu" bar naming the current page, closed by default, opening the list over the page; it
   closes on a navigation, on Escape (focus back to the bar) and on a press outside. Wide windows unchanged.
+- Wide tables scroll sideways in their own frame on a narrow window, at their natural width; the page no longer
+  does. Module contract: `TableScroll`, the frame (the kit's `Table` already uses it); every table of the portal
+  sits in one.
 
 ## 0.15.0 - 2026-12-21
 

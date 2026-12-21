@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, Button, FormField, Modal, Notice, TextInput, useConfirm, type CoreRef } from "../../contract";
+import { ApiError, Button, FormField, Modal, Notice, TableScroll, TextInput, useConfirm, type CoreRef } from "../../contract";
 import { writeFailure, type WriteFailure } from "./api";
 import { removeCoreRow, validateCoreWrite, writeCoreRowAnswer, type CoreConfigEntry, type CoreConfigList } from "./coreConfig";
 import { Fingerprint } from "./SecretField";
@@ -261,7 +261,7 @@ export default function SsoSection(props: {
       {view?.notApplied != null && view.stored != null && <p className="mb-2 text-sm text-danger">{t("perCore.notApplied", { reason: view.notApplied.detail })}</p>}
       {list.secretsOff && <p className="mb-2 text-sm text-muted">{t("perCore.secret.off")}</p>}
       {view != null && (
-        <div className="overflow-x-auto">
+        <TableScroll>
           <table className="mb-2 w-full border-collapse text-left text-sm" data-testid="sso-providers">
             <thead>
               <tr className="border-b border-divider">
@@ -334,7 +334,7 @@ export default function SsoSection(props: {
           </table>
           {(view.stored ?? []).length === 0 && fromFiles.length === 0 && <p className="mb-2 text-sm text-muted">{t("sso.provider.none")}</p>}
           {fromFiles.length > 0 && <p className="mb-2 text-sm text-muted">{t("sso.provider.filesReplaced", { core: core.id })}</p>}
-        </div>
+        </TableScroll>
       )}
       {providersBlocked != null ? (
         <p className="text-sm text-muted">{blockedText(providersBlocked)}</p>

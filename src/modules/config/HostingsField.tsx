@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Button, TextInput } from "../../contract";
+import { Button, TableScroll, TextInput } from "../../contract";
 import { DEFAULT_HOSTING, type HostingItem, type RegionItem, type ZoneItem } from "./hostings";
 import { hostingsDraft } from "./keys";
 
@@ -72,56 +72,58 @@ export default function HostingsField(props: { label: string; hint: string; erro
                       {t("hostings.remove")}
                     </Button>
                   </div>
-                  <table className="mb-1 ml-4 text-sm">
-                    <thead>
-                      <tr>
-                        <th className="pr-2 text-left">{t("hostings.hostingKey")}</th>
-                        <th className="pr-2 text-left">{t("hostings.name")}</th>
-                        <th className="pr-2 text-left">{t("hostings.url")}</th>
-                        <th className="pr-2 text-left">{t("hostings.description")}</th>
-                        <th className="pr-2 text-left">{t("hostings.cores")}</th>
-                        <th>
-                          <span className="sr-only">{t("col.actions")}</span>
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {z.hostings.map((h, k) => {
-                        const hName = named(h.key, t("hostings.hostingN", { n: k + 1 }));
-                        const cores = props.cores.filter((c) => hostingOf(c) === h.key.trim()).map((c) => c.id);
-                        return (
-                          <tr key={k} data-testid="hostings-hosting">
-                            <td className="pr-2">
-                              <TextInput aria-label={t("hostings.hostingKeyOf", { zone: zName, n: k + 1 })} value={h.key} onChange={(ev) => setHosting(i, j, k, { key: ev.target.value })} />
-                            </td>
-                            <td className="pr-2">
-                              <TextInput aria-label={t("hostings.hostingNameOf", { hosting: hName })} value={h.name} onChange={(ev) => setHosting(i, j, k, { name: ev.target.value })} />
-                            </td>
-                            <td className="pr-2">
-                              <TextInput inputMode="url" aria-label={t("hostings.hostingUrlOf", { hosting: hName })} value={h.url} onChange={(ev) => setHosting(i, j, k, { url: ev.target.value })} />
-                            </td>
-                            <td className="pr-2">
-                              <TextInput
-                                aria-label={t("hostings.hostingDescriptionOf", { hosting: hName })}
-                                value={h.description}
-                                onChange={(ev) => setHosting(i, j, k, { description: ev.target.value })}
-                              />
-                            </td>
-                            <td className="pr-2 whitespace-nowrap">{cores.length === 0 ? <span className="text-muted">{t("hostings.noCore")}</span> : cores.join(", ")}</td>
-                            <td>
-                              <Button
-                                variant="secondary"
-                                aria-label={t("hostings.removeHosting", { hosting: hName })}
-                                onClick={() => setZone(i, j, { hostings: z.hostings.filter((_, n) => n !== k) })}
-                              >
-                                {t("hostings.remove")}
-                              </Button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                  <TableScroll>
+                    <table className="mb-1 ml-4 text-sm">
+                      <thead>
+                        <tr>
+                          <th className="pr-2 text-left">{t("hostings.hostingKey")}</th>
+                          <th className="pr-2 text-left">{t("hostings.name")}</th>
+                          <th className="pr-2 text-left">{t("hostings.url")}</th>
+                          <th className="pr-2 text-left">{t("hostings.description")}</th>
+                          <th className="pr-2 text-left">{t("hostings.cores")}</th>
+                          <th>
+                            <span className="sr-only">{t("col.actions")}</span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {z.hostings.map((h, k) => {
+                          const hName = named(h.key, t("hostings.hostingN", { n: k + 1 }));
+                          const cores = props.cores.filter((c) => hostingOf(c) === h.key.trim()).map((c) => c.id);
+                          return (
+                            <tr key={k} data-testid="hostings-hosting">
+                              <td className="pr-2">
+                                <TextInput aria-label={t("hostings.hostingKeyOf", { zone: zName, n: k + 1 })} value={h.key} onChange={(ev) => setHosting(i, j, k, { key: ev.target.value })} />
+                              </td>
+                              <td className="pr-2">
+                                <TextInput aria-label={t("hostings.hostingNameOf", { hosting: hName })} value={h.name} onChange={(ev) => setHosting(i, j, k, { name: ev.target.value })} />
+                              </td>
+                              <td className="pr-2">
+                                <TextInput inputMode="url" aria-label={t("hostings.hostingUrlOf", { hosting: hName })} value={h.url} onChange={(ev) => setHosting(i, j, k, { url: ev.target.value })} />
+                              </td>
+                              <td className="pr-2">
+                                <TextInput
+                                  aria-label={t("hostings.hostingDescriptionOf", { hosting: hName })}
+                                  value={h.description}
+                                  onChange={(ev) => setHosting(i, j, k, { description: ev.target.value })}
+                                />
+                              </td>
+                              <td className="pr-2 whitespace-nowrap">{cores.length === 0 ? <span className="text-muted">{t("hostings.noCore")}</span> : cores.join(", ")}</td>
+                              <td>
+                                <Button
+                                  variant="secondary"
+                                  aria-label={t("hostings.removeHosting", { hosting: hName })}
+                                  onClick={() => setZone(i, j, { hostings: z.hostings.filter((_, n) => n !== k) })}
+                                >
+                                  {t("hostings.remove")}
+                                </Button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </TableScroll>
                   <Button variant="secondary" className="ml-4" aria-label={t("hostings.addHostingTo", { zone: zName })} onClick={() => setZone(i, j, { hostings: [...z.hostings, newHosting()] })}>
                     {t("hostings.addHosting")}
                   </Button>

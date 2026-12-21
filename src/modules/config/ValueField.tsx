@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, FormField, Select, TextArea, TextInput } from "../../contract";
+import { Button, FormField, Select, TableScroll, TextArea, TextInput } from "../../contract";
 import { DURATION_UNITS, PORTAL_APP_ID, entryTrusts, hintKey, hintParams, rowParts, trustedRow, type Editor, type Translate } from "./keys";
 import HostingsField, { type HostingCore } from "./HostingsField";
 import { AdapterRoutesField, HostedSitesField } from "./SitesField";
@@ -208,39 +208,41 @@ function TrustedAppsField(props: { label: string; hint: string; error: string | 
   return (
     <fieldset className="mb-3">
       <legend className="font-medium">{props.label}</legend>
-      <table className="mb-2 w-full text-sm">
-        <thead>
-          <tr>
-            <th className="text-left">{t("trustedApps.appId")}</th>
-            <th className="text-left">{t("trustedApps.origin")}</th>
-            <th>
-              <span className="sr-only">{t("col.actions")}</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => {
-            const mine = trustsPortal(r);
-            const only = mine && portalRows === 1;
-            return (
-              <tr key={i} data-testid="trusted-row">
-                <td className="pr-2">
-                  <TextInput aria-label={t("trustedApps.appIdOf", { n: i + 1 })} value={r.appId} onChange={(ev) => write(rows.map((x, j) => (j === i ? { ...x, appId: ev.target.value } : x)))} />
-                </td>
-                <td className="pr-2">
-                  <TextInput aria-label={t("trustedApps.originOf", { n: i + 1 })} value={r.origin} onChange={(ev) => write(rows.map((x, j) => (j === i ? { ...x, origin: ev.target.value } : x)))} />
-                  {mine && <span className="block text-sm text-muted">{only ? t("trustedApps.thisPortalOnly") : t("trustedApps.thisPortal")}</span>}
-                </td>
-                <td>
-                  <Button variant="secondary" disabled={only} aria-label={t("trustedApps.remove", { n: i + 1 })} onClick={() => write(rows.filter((_, j) => j !== i))}>
-                    {t("trustedApps.removeShort")}
-                  </Button>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <TableScroll>
+        <table className="mb-2 w-full text-sm">
+          <thead>
+            <tr>
+              <th className="text-left">{t("trustedApps.appId")}</th>
+              <th className="text-left">{t("trustedApps.origin")}</th>
+              <th>
+                <span className="sr-only">{t("col.actions")}</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => {
+              const mine = trustsPortal(r);
+              const only = mine && portalRows === 1;
+              return (
+                <tr key={i} data-testid="trusted-row">
+                  <td className="pr-2">
+                    <TextInput aria-label={t("trustedApps.appIdOf", { n: i + 1 })} value={r.appId} onChange={(ev) => write(rows.map((x, j) => (j === i ? { ...x, appId: ev.target.value } : x)))} />
+                  </td>
+                  <td className="pr-2">
+                    <TextInput aria-label={t("trustedApps.originOf", { n: i + 1 })} value={r.origin} onChange={(ev) => write(rows.map((x, j) => (j === i ? { ...x, origin: ev.target.value } : x)))} />
+                    {mine && <span className="block text-sm text-muted">{only ? t("trustedApps.thisPortalOnly") : t("trustedApps.thisPortal")}</span>}
+                  </td>
+                  <td>
+                    <Button variant="secondary" disabled={only} aria-label={t("trustedApps.remove", { n: i + 1 })} onClick={() => write(rows.filter((_, j) => j !== i))}>
+                      {t("trustedApps.removeShort")}
+                    </Button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </TableScroll>
       {portalRows === 0 && props.portalOrigin !== "" && (
         <p className="mb-2 text-sm text-danger" data-testid="no-portal-entry">
           {t("trustedApps.noPortal", { appId: PORTAL_APP_ID, origin: props.portalOrigin })}

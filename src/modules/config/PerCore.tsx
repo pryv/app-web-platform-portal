@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Modal, Notice, useConfirm, useFanOut, usePortal, type CoreRef, type FanOutResult } from "../../contract";
+import { Button, Modal, Notice, TableScroll, useConfirm, useFanOut, usePortal, type CoreRef, type FanOutResult } from "../../contract";
 import { parseWriteAnswer, secretView, shownValue, writeFailure, type DryRun, type SeedResult, type WriteFailure } from "./api";
 import {
   coreBlocked,
@@ -666,7 +666,7 @@ export default function PerCoreTab() {
       {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
       <RestartBanner pending={pending} hostPending={hostPending} keys={restartKeys} onDone={() => setRound((r) => r + 1)} />
       {lists.size === 0 && results.every((r) => r.status !== "loading") && <Notice>{t("perCore.noCore")}</Notice>}
-      <div className="overflow-x-auto">
+      <TableScroll>
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="border-b border-divider">
@@ -729,7 +729,7 @@ export default function PerCoreTab() {
             ])}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
       {ssoCores.length > 0 && cores.length > 1 ? (
         // Third-party sign-in is single-core only in this release (each core refuses it with the embedded DNS).
         <section aria-label={t("sso.titlePlatform")} className="mt-6" data-testid="sso-section">

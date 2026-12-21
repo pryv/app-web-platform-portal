@@ -38,6 +38,7 @@ export {
   Notice,
   Select,
   Table,
+  TableScroll,
   TextArea,
   TextInput,
 } from "./ui";

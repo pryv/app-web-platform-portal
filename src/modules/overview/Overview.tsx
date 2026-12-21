@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { ApiError, Button, Notice, Table, useConfirm, usePortal } from "../../contract";
+import { ApiError, Button, Notice, Table, TableScroll, useConfirm, usePortal } from "../../contract";
 import { AVAILABILITY_PERMISSIONS, availabilityAct, availabilityAnswer, availabilityState, warningsOf, type CoreAvailability } from "./availability";
 import { anyPublished, secretDrift, type DriftRow } from "./drift";
 import { hostingKeys } from "../config/hostings";
@@ -235,28 +235,30 @@ export default function Overview() {
       )}
       {rows == null && error == null && <p role="status">{t("loading")}</p>}
       {rows && (
-        <table className="w-full border-collapse text-left">
-          <thead>
-            <tr className="border-b border-divider">
-              <th className="py-1 pr-3">{t("col.id")}</th>
-              <th className="py-1 pr-3">{t("col.hosting")}</th>
-              <th className="py-1 pr-3">{t("col.status")}</th>
-              <th className="py-1 pr-3">{t("col.release")}</th>
-              <th className="py-1 pr-3">{t("col.users")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id} className="border-b border-divider align-top">
-                <td className="py-1 pr-3">{r.id}</td>
-                <td className="py-1 pr-3">{hostingCell(r)}</td>
-                <td className="py-1 pr-3">{statusCell(r)}</td>
-                <td className="py-1 pr-3">{typeof r.release === "string" ? r.release : "-"}</td>
-                <td className="py-1 pr-3">{r.userCount ?? "-"}</td>
+        <TableScroll>
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-divider">
+                <th className="py-1 pr-3">{t("col.id")}</th>
+                <th className="py-1 pr-3">{t("col.hosting")}</th>
+                <th className="py-1 pr-3">{t("col.status")}</th>
+                <th className="py-1 pr-3">{t("col.release")}</th>
+                <th className="py-1 pr-3">{t("col.users")}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id} className="border-b border-divider align-top">
+                  <td className="py-1 pr-3">{r.id}</td>
+                  <td className="py-1 pr-3">{hostingCell(r)}</td>
+                  <td className="py-1 pr-3">{statusCell(r)}</td>
+                  <td className="py-1 pr-3">{typeof r.release === "string" ? r.release : "-"}</td>
+                  <td className="py-1 pr-3">{r.userCount ?? "-"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
       {rows && (
         <p className="mt-2 text-sm text-muted">
