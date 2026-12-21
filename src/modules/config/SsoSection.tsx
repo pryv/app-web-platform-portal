@@ -398,6 +398,8 @@ export default function SsoSection(props: {
                 reload();
                 return null;
               }
+              // Sent once, after the second factor: refused for it, it expired before the write (nothing was cancelled).
+              if (err instanceof ApiError && err.stepUpRequired) return t("sso.error.stepUpExpired", { core: core.id });
               return refusalText(err);
             }
           }}
@@ -451,7 +453,15 @@ function Done(props: { text: string; fingerprint?: string | null; warnings: stri
 function SettingsDialog(props: { core: CoreRef; list: CoreConfigList; admin: Admin; stepUp: () => Promise<void>; refusalText: (err: unknown) => string; onClose: (wrote: boolean) => void }) {
   const { t } = useTranslation("config");
   const { core, list } = props;
-  const now = (key: string): unknown => list.entries.find((e) => e.key === key)?.effective;
+  const listed = (key: string): unknown => list.entries.find((e) => e.key === key)?.effective;
+  const listedText = (key: string) => (typeof listed(key) === "string" ? (listed(key) as string) : "");
+  // What the core holds as far as this dialog knows: the list read before it opened, then what its saves wrote (with
+  // the revision the last write answered), so a later save sends only what changed since.
+  const [base, setBase] = useState<{ values: Record<string, unknown>; rev: number }>(() => ({
+    values: { [ENABLED]: listed(ENABLED) === true, [LANDING]: listedText(LANDING), [CALLBACK]: listedText(CALLBACK) },
+    rev: list.rev,
+  }));
+  const now = (key: string): unknown => base.values[key];
   const text = (key: string) => (typeof now(key) === "string" ? (now(key) as string) : "");
   const [enabled, setEnabled] = useState(now(ENABLED) === true);
   const [landing, setLanding] = useState(text(LANDING));
@@ -460,6 +470,8 @@ function SettingsDialog(props: { core: CoreRef; list: CoreConfigList; admin: Adm
   const [outcomes, setOutcomes] = useState<Array<{ key: string; ok: boolean; text: string }> | null>(null);
   const [busy, setBusy] = useState(false);
   const [wrote, setWrote] = useState(false);
+  // After a save that wrote something, Save waits for a change (a second Save would send nothing new).
+  const changed = enabled !== (now(ENABLED) === true) || landing.trim() !== text(LANDING) || callback.trim() !== text(CALLBACK);
   const close = () => {
     if (!busy) props.onClose(wrote);
   };
@@ -501,7 +513,8 @@ function SettingsDialog(props: { core: CoreRef; list: CoreConfigList; admin: Adm
       return;
     }
     const done: Array<{ key: string; ok: boolean; text: string }> = [];
-    let rev = list.rev;
+    const values = { ...base.values };
+    let rev = base.rev;
     let stopped = false;
     for (const s of steps) {
       if (stopped) {
@@ -511,6 +524,7 @@ function SettingsDialog(props: { core: CoreRef; list: CoreConfigList; admin: Adm
       try {
         const answer = await writeCoreRowAnswer(props.admin, core.id, s.key, s.value, rev);
         rev = answer.rev ?? rev;
+        values[s.key] = s.value;
         setWrote(true);
         done.push({ key: s.key, ok: true, text: t("mailDelivery.written", { step: s.label }) });
       } catch (err) {
@@ -518,6 +532,7 @@ function SettingsDialog(props: { core: CoreRef; list: CoreConfigList; admin: Adm
         done.push({ key: s.key, ok: false, text: t("mailDelivery.refused", { step: s.label, reason: props.refusalText(err) }) });
       }
     }
+    setBase({ values, rev });
     setOutcomes(done);
     setBusy(false);
   }
@@ -559,7 +574,7 @@ function SettingsDialog(props: { core: CoreRef; list: CoreConfigList; admin: Adm
           </Notice>
         )}
         <div className="flex gap-2">
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" disabled={busy || (wrote && !changed)}>
             {t("action.save")}
           </Button>
           <Button variant="secondary" disabled={busy} onClick={close}>
@@ -594,6 +609,10 @@ function ProviderDialog(props: {
   const set = (patch: Partial<ProviderDraft>) => setDraft({ ...draft, ...patch });
   const title = p != null ? t("sso.provider.editTitle", { id: p.id, core: props.core.id }) : t("sso.provider.addTitle", { core: props.core.id });
   const keeps = p != null && draft.issuer.trim() === p.issuer;
+  // Not closed while the write is on its way: its answer belongs to this dialog.
+  const close = () => {
+    if (!sending) props.onClose();
+  };
 
   async function submit() {
     const v = providerBody(draft, p);
@@ -617,7 +636,7 @@ function ProviderDialog(props: {
   }
 
   return (
-    <Modal wide open title={title} onClose={props.onClose}>
+    <Modal wide open title={title} onClose={close}>
       <form
         aria-label={title}
         autoComplete="off"
@@ -677,7 +696,7 @@ function ProviderDialog(props: {
           <Button type="submit" disabled={sending}>
             {t(p != null ? "sso.provider.saveChange" : "sso.provider.saveAdd")}
           </Button>
-          <Button variant="secondary" onClick={props.onClose}>
+          <Button variant="secondary" disabled={sending} onClick={close}>
             {t("action.cancel")}
           </Button>
         </div>

@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { ApiError, ModuleContext, type CoreRef, type ModuleApi, type PortalContext, type PortalModuleContext, type SetupSessionState } from "../../contract";
+import { ApiError, ModuleContext, type AdminCallOptions, type CoreRef, type ModuleApi, type PortalContext, type PortalModuleContext, type SetupSessionState } from "../../contract";
 import { matchPattern, type MockCall, type MockMethod, type MockRoute, type ModuleMock } from "../../contract/mock";
 
 /**
@@ -42,6 +42,8 @@ export interface Harness {
   state: Record<string, unknown>;
   /** Every call, as `<kind> <method> <path>`. */
   calls: string[];
+  /** The calls sent `once` (never repeated after a step-up), as in `calls`. */
+  onceCalls: string[];
   /** Run a call against the mock outside the page (another administrator). */
   call(kind: "admin" | "setup", path: string, init?: RequestInit): Promise<unknown>;
 }
@@ -51,16 +53,19 @@ const CORE = { id: "core-a", url: "https://core-a.mock.test/", hosting: "eu-1", 
 export function renderModulePage(page: ReactNode, opts: HarnessOptions): Harness {
   const state = opts.state ?? opts.mock.seed?.() ?? {};
   const calls: string[] = [];
+  const onceCalls: string[] = [];
   const permissions =
     opts.permissions ?? [...new Set((opts.mock.admin ?? []).map((r) => r.permission).filter((p): p is string => p != null))];
 
   const cores = opts.cores ?? [CORE];
 
-  function dispatch(kind: "admin" | "setup" | "account", path: string, init?: RequestInit, core: CoreRef = CORE): Promise<unknown> {
+  function dispatch(kind: "admin" | "setup" | "account", path: string, init?: RequestInit, core: CoreRef = CORE, once = false): Promise<unknown> {
     const [bare, query = ""] = path.split("?");
     const method = (init?.method ?? "GET").toUpperCase() as MockMethod;
     // A call to another core than the current one is recorded with it (`admin POST <path> @core-b`).
-    calls.push(`${kind} ${method} ${bare}${core.id === CORE.id ? "" : ` @${core.id}`}`);
+    const recorded = `${kind} ${method} ${bare}${core.id === CORE.id ? "" : ` @${core.id}`}`;
+    calls.push(recorded);
+    if (once) onceCalls.push(recorded);
     const body = typeof init?.body === "string" && init.body !== "" ? (JSON.parse(init.body) as unknown) : null;
     for (const route of (opts.mock[kind] ?? []) as MockRoute[]) {
       if (route.method !== method) continue;
@@ -92,17 +97,31 @@ export function renderModulePage(page: ReactNode, opts: HarnessOptions): Harness
     return Promise.reject(new ApiError(404, "unknown-resource", `harness: no route ${method} ${bare}`));
   }
 
+  const stepUp = (): Promise<void> => {
+    calls.push("stepUp");
+    if (opts.onStepUp != null) {
+      opts.onStepUp();
+      return Promise.resolve();
+    }
+    return (opts.stepUpFresh?.() ?? true) ? Promise.resolve() : Promise.reject(new ApiError(0, "step-up-cancelled", "step-up cancelled"));
+  };
+
+  /** As the shell: a call refused for a recent second factor asks for it, then is sent again; never a call sent `once` (its refusal is thrown). */
+  async function admin(path: string, init: RequestInit | undefined, core: CoreRef, options?: AdminCallOptions): Promise<unknown> {
+    const once = options?.once === true;
+    try {
+      return await dispatch("admin", path, init, core, once);
+    } catch (err) {
+      if (once || !(err instanceof ApiError) || !err.stepUpRequired) throw err;
+      await stepUp();
+      return await dispatch("admin", path, init, core, once);
+    }
+  }
+
   const api: ModuleApi = {
-    admin: <T,>(path: string, init?: RequestInit) => dispatch("admin", path, init) as Promise<T>,
-    adminOn: <T,>(core: CoreRef, path: string, init?: RequestInit) => dispatch("admin", path, init, core) as Promise<T>,
-    stepUp: () => {
-      calls.push("stepUp");
-      if (opts.onStepUp != null) {
-        opts.onStepUp();
-        return Promise.resolve();
-      }
-      return (opts.stepUpFresh?.() ?? true) ? Promise.resolve() : Promise.reject(new ApiError(0, "step-up-cancelled", "step-up cancelled"));
-    },
+    admin: <T,>(path: string, init?: RequestInit, options?: AdminCallOptions) => admin(path, init, CORE, options) as Promise<T>,
+    adminOn: <T,>(core: CoreRef, path: string, init?: RequestInit, options?: AdminCallOptions) => admin(path, init, core, options) as Promise<T>,
+    stepUp,
     account: <T,>(path: string, init?: RequestInit) => dispatch("account", path, init) as Promise<T>,
     setup: <T,>(path: string, init?: RequestInit) => dispatch("setup", path, init) as Promise<T>,
     setupFirstAdmin: <T,>() => {
@@ -153,6 +172,7 @@ export function renderModulePage(page: ReactNode, opts: HarnessOptions): Harness
   return {
     state,
     calls,
+    onceCalls,
     call: (kind, path, init) => dispatch(kind, path, init),
   };
 }

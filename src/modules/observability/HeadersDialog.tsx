@@ -30,6 +30,10 @@ export default function HeadersDialog(props: {
   const [sending, setSending] = useState(false);
   const set = (i: number, patch: Partial<HeaderRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const title = t(props.replacing ? "headersDialog.replaceTitle" : "headersDialog.setTitle");
+  // Not closed while the write is on its way: its answer belongs to this dialog.
+  const close = () => {
+    if (!sending) props.onClose();
+  };
 
   async function submit() {
     const v = headersOf(rows);
@@ -48,7 +52,7 @@ export default function HeadersDialog(props: {
   }
 
   return (
-    <Modal wide open title={title} onClose={props.onClose}>
+    <Modal wide open title={title} onClose={close}>
       <form
         aria-label={title}
         autoComplete="off"
@@ -103,6 +107,7 @@ export default function HeadersDialog(props: {
         <ul className="mb-2 text-sm text-muted">
           <li>{t("headersDialog.whole")}</li>
           <li>{t("headersDialog.restart")}</li>
+          <li>{t("headersDialog.release")}</li>
           <li>{t("headersDialog.stepUp")}</li>
         </ul>
         {error != null && (
@@ -114,7 +119,7 @@ export default function HeadersDialog(props: {
           <Button type="submit" disabled={sending}>
             {t(props.replacing ? "headersDialog.replaceSave" : "headersDialog.setSave")}
           </Button>
-          <Button variant="secondary" onClick={props.onClose}>
+          <Button variant="secondary" disabled={sending} onClick={close}>
             {t("headersDialog.cancel")}
           </Button>
         </div>

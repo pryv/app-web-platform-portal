@@ -1,5 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import type { CoreRef } from "../../contract";
+import type { MockCall, MockRoute, ModuleMock } from "../../contract/mock";
 import { renderModulePage } from "../config/testHarness";
 import { headersOf, headersShown, parseView } from "./api";
 import observabilityMock, { seedObservability, type ObservabilityMockState } from "./mock";
@@ -11,6 +13,24 @@ const stateOf = (h: { state: Record<string, unknown> }) => h.state as unknown as
 /** Typed in the tests: never kept by the page nor by the mock store, never answered. */
 const NAME = "X-Canary-Name-4e1";
 const VALUE = "canary-header-value-8c2d";
+const HEADERS_PUT = "admin PUT admin/observability/headers";
+const CORE_A: CoreRef = { id: "core-a", url: "https://core-a.mock.test/", hosting: "eu-1", available: true };
+const CORE_B: CoreRef = { id: "core-b", url: "https://core-b.mock.test/", hosting: "eu-2", available: true };
+
+/** The observability mock with one route's answer wrapped (an answer held back). */
+function wrapped(method: MockRoute["method"], path: string, wrap: (call: MockCall, handle: () => unknown) => unknown): ModuleMock {
+  return {
+    ...observabilityMock,
+    admin: (observabilityMock.admin ?? []).map((r) => (r.method === method && r.path === path ? { ...r, handle: (call: MockCall) => wrap(call, () => r.handle(call)) } : r)),
+  };
+}
+
+/** Type one header in the dialog and send it. */
+function typeAndSend(dialog: HTMLElement, save: string) {
+  fireEvent.change(within(dialog).getByLabelText("Name of header 1"), { target: { value: NAME } });
+  fireEvent.change(within(dialog).getByLabelText("Value of header 1"), { target: { value: VALUE } });
+  fireEvent.click(within(dialog).getByRole("button", { name: save }));
+}
 
 function seeded(edit: (s: ObservabilityMockState) => void): Record<string, unknown> {
   const s = seedObservability();
@@ -40,6 +60,7 @@ describe("[PBOH] telemetry headers", () => {
     expect(value.value).toBe("");
     expect(value.type).toBe("password");
     expect(within(dialog).getByText(/Bound to the stored endpoint \(this core sends to https:\/\/otel\.mock\.test:4318\/\)/)).toBeTruthy();
+    expect(within(dialog).getByText(/^Set headers once every core runs this release: a core of an earlier release cannot open them/)).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText("Name of header 1"), { target: { value: NAME } });
     fireEvent.change(value, { target: { value: VALUE } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add a header" }));
@@ -47,8 +68,11 @@ describe("[PBOH] telemetry headers", () => {
     fireEvent.change(within(dialog).getByLabelText("Value of header 2"), { target: { value: "Bearer abc" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Replace them" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Replace the OTLP headers" })).toBeNull());
-    expect(h.calls).toContain("stepUp");
-    expect(h.calls.filter((c) => c === "admin PUT admin/observability/headers")).toHaveLength(1);
+    // The second factor before the write, which is sent once (never repeated after a step-up).
+    expect(h.calls.indexOf("stepUp")).toBeGreaterThanOrEqual(0);
+    expect(h.calls.indexOf("stepUp")).toBeLessThan(h.calls.indexOf(HEADERS_PUT));
+    expect(h.calls.filter((c) => c === HEADERS_PUT)).toHaveLength(1);
+    expect(h.onceCalls).toEqual([HEADERS_PUT]);
     expect((await screen.findByTestId("headers-done")).textContent).toMatch(/2 header\(s\), fingerprint [0-9a-f]{8}, bound to the stored endpoint/);
     await waitFor(() => expect(screen.getByTestId("headers-state").textContent).toMatch(/^Set: 2 header\(s\)/));
     // Kept nowhere: the page (its fields), the mock store; the core is not asked for them either.
@@ -103,8 +127,10 @@ describe("[PBOH] telemetry headers", () => {
     fireEvent.change(within(dialog).getByLabelText("Name of header 1"), { target: { value: "x-api-key" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Set them" }));
     await waitFor(() => expect(within(dialog).getByTestId("headers-error").textContent).toMatch(/No endpoint is stored: the headers are bound to the endpoint they are entered for/));
-    // Refused: what was typed stays in the dialog to try again, and nothing is stored.
+    // Refused: what was typed stays in the dialog to try again, and nothing is stored; no text repeats it.
     expect((within(dialog).getByLabelText("Value of header 1") as HTMLInputElement).value).toBe(VALUE);
+    expect(within(dialog).getByTestId("headers-error").textContent).not.toContain(VALUE);
+    expect(document.body.textContent).not.toContain(VALUE);
     expect(stateOf(h).headersRow).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set the OTLP headers" })).toBeNull());
@@ -129,5 +155,80 @@ describe("[PBOH] telemetry headers", () => {
     expect(headersOf([{ name: "a", value: "x\ny" }])).toEqual({ error: "headersDialog.invalid.value", row: 1 });
     expect(headersOf([{ name: "a", value: "" }])).toEqual({ error: "headersDialog.invalid.value", row: 1 });
     expect(headersOf(Array.from({ length: 17 }, (_, i) => ({ name: `h${i}`, value: "v" })))).toEqual({ error: "headersDialog.invalid.many" });
+  });
+
+  it("[PBOH7] a second factor expired before the write: the headers are sent once, not again after a step-up; the refusal says so, without a value; tried again, they go", async () => {
+    let fresh = true;
+    let stepUps = 0;
+    // The first confirmation is already stale when the write reaches the core; the next one is recent.
+    const h = renderModulePage(<ObservabilityPage />, { mock: observabilityMock, permissions: OWNER, stepUpFresh: () => fresh, onStepUp: () => ((stepUps += 1), (fresh = stepUps > 1)) });
+    await screen.findByRole("table");
+    fresh = false;
+    fireEvent.click(within(headersRow()).getByRole("button", { name: "Replace headers" }));
+    const dialog = await screen.findByRole("dialog", { name: "Replace the OTLP headers" });
+    typeAndSend(dialog, "Replace them");
+    const error = await within(dialog).findByTestId("headers-error");
+    expect(error.textContent).toBe("The second factor expired before the write: nothing was stored, try again.");
+    expect(h.calls.filter((c) => c === "stepUp")).toHaveLength(1);
+    expect(h.calls.filter((c) => c === HEADERS_PUT)).toHaveLength(1);
+    expect(h.onceCalls).toEqual([HEADERS_PUT]);
+    expect((within(dialog).getByLabelText("Value of header 1") as HTMLInputElement).value).toBe(VALUE);
+    for (const s of [NAME, VALUE]) expect(document.body.textContent).not.toContain(s);
+    expect(stateOf(h).headersRow).toMatchObject({ count: 1, fingerprint: "4c5d6e7f" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Replace them" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Replace the OTLP headers" })).toBeNull());
+    expect(h.calls.filter((c) => c === HEADERS_PUT)).toHaveLength(2);
+    expect(h.onceCalls).toEqual([HEADERS_PUT, HEADERS_PUT]);
+    await screen.findByTestId("headers-done");
+    for (const s of [NAME, VALUE]) {
+      expect(document.body.innerHTML).not.toContain(s);
+      expect(JSON.stringify(h.state)).not.toContain(s);
+    }
+  });
+
+  it("[PBOH8] headers are set once every core runs this release: another core of an earlier release, or one that does not answer, keeps the buttons off and is named", async () => {
+    // core-b of an earlier release: no `headers` object in its answer.
+    const h = renderModulePage(<ObservabilityPage />, { mock: observabilityMock, permissions: OWNER, cores: [CORE_A, CORE_B], state: seeded((s) => (s.earlierCores = ["core-b"])) });
+    await screen.findByRole("table");
+    expect((await within(headersRow()).findByTestId("headers-release")).textContent).toMatch(/^Set headers once every core runs this release: core-b runs an earlier release/);
+    expect(within(headersRow()).queryByRole("button", { name: "Replace headers" })).toBeNull();
+    // Removing them writes no row an earlier core cannot open.
+    expect(within(headersRow()).getByRole("button", { name: "Remove the stored OTLP headers" })).toBeTruthy();
+    expect(h.calls).toContain("admin GET admin/observability @core-b");
+    cleanup();
+
+    // core-b does not answer.
+    const failing = wrapped("GET", "admin/observability", (call, handle) => {
+      if (call.core?.id === "core-b") throw new Error("unreachable");
+      return handle();
+    });
+    renderModulePage(<ObservabilityPage />, { mock: failing, permissions: OWNER, cores: [CORE_A, CORE_B] });
+    await screen.findByRole("table");
+    expect((await within(headersRow()).findByTestId("headers-release")).textContent).toMatch(/^Set headers once every core runs this release: core-b did not say which release it runs/);
+    expect(within(headersRow()).queryByRole("button", { name: "Replace headers" })).toBeNull();
+    cleanup();
+
+    // Every core on this release: offered.
+    renderModulePage(<ObservabilityPage />, { mock: observabilityMock, permissions: OWNER, cores: [CORE_A, CORE_B] });
+    await screen.findByRole("table");
+    expect(await within(headersRow()).findByRole("button", { name: "Replace headers" })).toBeTruthy();
+    expect(within(headersRow()).queryByTestId("headers-release")).toBeNull();
+  });
+
+  it("[PBOH9] the headers dialog is not closed while its write is on its way", async () => {
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((r) => (answer = r));
+    renderModulePage(<ObservabilityPage />, { mock: wrapped("PUT", "admin/observability/headers", (_call, handle) => held.then(handle)), permissions: OWNER });
+    await screen.findByRole("table");
+    fireEvent.click(within(headersRow()).getByRole("button", { name: "Replace headers" }));
+    const dialog = await screen.findByRole("dialog", { name: "Replace the OTLP headers" });
+    typeAndSend(dialog, "Replace them");
+    const cancel = within(dialog).getByRole("button", { name: "Cancel" }) as HTMLButtonElement;
+    await waitFor(() => expect(cancel.disabled).toBe(true));
+    fireEvent.click(cancel);
+    expect(screen.getByRole("dialog", { name: "Replace the OTLP headers" })).toBeTruthy();
+    answer();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Replace the OTLP headers" })).toBeNull());
+    expect(await screen.findByTestId("headers-done")).toBeTruthy();
   });
 });

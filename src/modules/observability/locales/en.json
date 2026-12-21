@@ -115,7 +115,10 @@
     "done": "The OTLP headers are stored: {{count}} header(s), fingerprint {{fingerprint}}, bound to the stored endpoint. Each core loads them at its next restart.",
     "ownerOnly": "Set by the owner (config:security)",
     "localOnly": "Changed in this core's configuration files",
-    "shellOnly": "Set on a core's shell (bin/observability.js set-header): this core's release takes them from there only"
+    "shellOnly": "Set on a core's shell (bin/observability.js set-header): this core's release takes them from there only",
+    "checking": "Checking that every core runs this release...",
+    "earlierCores": "Set headers once every core runs this release: {{cores}} runs an earlier release, which cannot open headers set here (it would send none, and the backend would refuse its telemetry).",
+    "uncheckedCores": "Set headers once every core runs this release: {{cores}} did not say which release it runs (unreachable, or your roles do not reach it)."
   },
   "headersDialog": {
     "setTitle": "Set the OTLP headers",
@@ -132,6 +135,7 @@
     "show": "Show what I type",
     "whole": "The whole set is written: headers not typed here are not kept.",
     "restart": "Each core loads them at its next restart.",
+    "release": "Set headers once every core runs this release: a core of an earlier release cannot open them (it sends none, and the backend refuses its telemetry).",
     "stepUp": "Owner only, with a recent second factor.",
     "setSave": "Set them",
     "replaceSave": "Replace them",
@@ -152,6 +156,7 @@
     "keyRootUnset": "This core's files do not set auth.keyRoot, so it cannot seal the headers. Set auth.keyRoot on the cores first, or write through a core that sets it.",
     "ownerOnly": "The OTLP headers are the backend's credential: they are set by the owner (config:security at scope platform).",
     "stepUpCancelled": "Cancelled: the act needs a recent second factor.",
+    "stepUpExpired": "The second factor expired before the write: nothing was stored, try again.",
     "locked": "The operator locked observability on this core: the settings cannot be changed here.",
     "notHere": "Your roles do not let you do this on this core.",
     "invalid": "The core refused the values: {{message}}",

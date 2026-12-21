@@ -29,6 +29,11 @@ the new parts are not offered: its list has no sign-in rows, and its observabili
   shows the count and the fingerprint, never a name nor a value, and the states "entered for another endpoint: not
   sent", "set from a core's shell, not bound", "this core cannot open them", "set in this core's files". The refusals
   `observability-endpoint-unset` and `platform-config-key-root-unset` are said in the dialog, which keeps the rows.
+  Set headers once every core runs this release: the row is read by every core, and a core of an earlier release
+  cannot open the form this release writes (it sends no header, and the backend then refuses its telemetry). So
+  "Set headers" / "Replace headers" are offered only once every other listed core answers the `headers` object of
+  this release; otherwise the row names the cores of an earlier release (or that did not answer). The dialog says it
+  too. "Remove" stays offered (it writes no row an earlier core cannot open).
 - The platform key form handles a destination of stored platform secrets (no key of this release is one: the core's
   guard is generic): the core's 409 `platform-config-secret-bound` leads to its dry run with `clearSecrets`, whose
   confirmation names the secrets removed with the change and the rows of other cores left (`leftSecrets`: only their

@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ApiError, type CoreRef } from "../../contract";
+import type { MockCall, MockRoute, ModuleMock } from "../../contract/mock";
 import ConfigPage from "./ConfigPage";
 import configMock, { type ConfigMockState } from "./mock";
 import { cannotRunProblems, parseSsoView, providerBody, providerRefusal, settingProblem } from "./sso";
@@ -51,6 +52,16 @@ async function addProvider(s: HTMLElement, p: { id: string; issuer: string; clie
   return dialog;
 }
 
+/** The config mock with one route's answer wrapped (another administrator's write, an answer held back). */
+function wrapped(method: MockRoute["method"], path: string, wrap: (call: MockCall, handle: () => unknown) => unknown): ModuleMock {
+  return {
+    ...configMock,
+    admin: (configMock.admin ?? []).map((r) => (r.method === method && r.path === path ? { ...r, handle: (call: MockCall) => wrap(call, () => r.handle(call)) } : r)),
+  };
+}
+
+const PROVIDER_PUT = "admin PUT admin/sso/core-a/providers/acme";
+
 /** No secret typed anywhere left: the page (its fields included), the mock store. */
 function noSecretLeft(h: { state: Record<string, unknown> }, ...secrets: string[]) {
   const inputs = [...document.querySelectorAll("input")].map((i) => i.value);
@@ -81,8 +92,11 @@ describe("[PBSN] third-party sign-in of a core", () => {
     const dialog = await addProvider(s, { id: "acme", label: "Acme login", issuer: "https://login.acme.example", clientId: "portal-client", secret: SECRET });
     expect((within(dialog).getByLabelText("Client secret") as HTMLInputElement).type).toBe("password");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add a sign-in provider on core-a" })).toBeNull());
-    expect(h.calls).toContain("stepUp");
-    expect(h.calls.filter((c) => c === "admin PUT admin/sso/core-a/providers/acme")).toHaveLength(1);
+    // The second factor before the write, which is sent once (never repeated after a step-up).
+    expect(h.calls.indexOf("stepUp")).toBeGreaterThanOrEqual(0);
+    expect(h.calls.indexOf("stepUp")).toBeLessThan(h.calls.indexOf(PROVIDER_PUT));
+    expect(h.calls.filter((c) => c === PROVIDER_PUT)).toHaveLength(1);
+    expect(h.onceCalls).toEqual([PROVIDER_PUT]);
     const done = await screen.findByTestId("sso-done");
     expect(done.textContent).toMatch(/The provider acme is stored on core-a\. Client secret fingerprint [0-9a-f]{4} [0-9a-f]{4}/);
     await waitFor(() => expect(providerRow("acme")).not.toBeNull());
@@ -283,5 +297,128 @@ describe("[PBSN] third-party sign-in of a core", () => {
     expect(cannotRunProblems(["x ('dns.active: true') y", "sso.landingPageURL is missing", "sso.stateKey is missing"])).toEqual(["x ('dns.active: true') y", "sso.stateKey is missing"]);
     expect(providerRefusal(new ApiError(409, "platform-config-secret-unreadable", "m", { reason: "secret-damaged" }))).toEqual({ key: "sso.error.unreadable" });
     expect(providerRefusal(new ApiError(409, "platform-config-rev-moved", "m"))).toBeNull();
+  });
+
+  it("[PBSN13] a second factor expired before the write: the provider is sent once, not again after a step-up; the refusal says so, without the secret; tried again, it goes", async () => {
+    let fresh = true;
+    let stepUps = 0;
+    // The first confirmation is already stale when the write reaches the core; the next one is recent.
+    const h = open({ stepUpFresh: () => fresh, onStepUp: () => ((stepUps += 1), (fresh = stepUps > 1)) });
+    const s = await section();
+    fresh = false;
+    const dialog = await addProvider(s, { id: "acme", issuer: "https://login.acme.example", clientId: "c", secret: SECRET });
+    const error = await within(dialog).findByTestId("provider-error");
+    expect(error.textContent).toBe("The second factor expired before the write: nothing was stored on core-a, try again.");
+    expect(h.calls.filter((c) => c === "stepUp")).toHaveLength(1);
+    expect(h.calls.filter((c) => c === PROVIDER_PUT)).toHaveLength(1);
+    expect(h.onceCalls).toEqual([PROVIDER_PUT]);
+    // The dialog keeps what was typed to try again; no text of the page repeats it (the refusal, the notices).
+    expect((within(dialog).getByLabelText("Client secret") as HTMLInputElement).value).toBe(SECRET);
+    expect(error.textContent).not.toContain(SECRET);
+    expect(document.body.textContent).not.toContain(SECRET);
+    expect(screen.queryByTestId("sso-done")).toBeNull();
+    expect(stateOf(h).coreRows["core-a"]?.["sso.providers"]).toBeUndefined();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add it" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add a sign-in provider on core-a" })).toBeNull());
+    expect(h.calls.filter((c) => c === PROVIDER_PUT)).toHaveLength(2);
+    expect(h.onceCalls).toEqual([PROVIDER_PUT, PROVIDER_PUT]);
+    await screen.findByTestId("sso-done");
+    noSecretLeft(h, SECRET);
+  });
+
+  it("[PBSN14] turning sign-in off goes first: off, then the landing page cleared", async () => {
+    const by = { kind: "session", userId: "id-owner", coreId: "core-a" };
+    const h = open({
+      state: seeded((s) => {
+        s.coreRows["core-a"] = {
+          ...(s.coreRows["core-a"] ?? {}),
+          "sso.enabled": { value: true, updatedAt: 1, updatedBy: by },
+          "sso.landingPageURL": { value: "https://auth.example/sso", updatedAt: 1, updatedBy: by },
+        } as ConfigMockState["coreRows"][string];
+      }),
+    });
+    const s = await section();
+    fireEvent.click(within(s).getByRole("button", { name: "Change the sign-in settings of core-a" }));
+    const dialog = await screen.findByRole("dialog", { name: "Sign-in settings of core-a" });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Third-party sign-in on" }));
+    fireEvent.change(within(dialog).getByLabelText(/Sign-in landing page/), { target: { value: "" } });
+    const sent = h.calls.length;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    const outcomes = await within(dialog).findByTestId("sso-settings-outcomes");
+    expect(within(outcomes).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Written: third-party sign-in: off.", "Written: the landing page: (none)."]);
+    const writes = h.calls.slice(sent).filter((c) => c.startsWith("admin PUT admin/core-config/core-a/sso."));
+    expect(writes).toEqual(["admin PUT admin/core-config/core-a/sso.enabled", "admin PUT admin/core-config/core-a/sso.landingPageURL"]);
+    expect(stateOf(h).coreRows["core-a"]["sso.enabled"].value).toBe(false);
+  });
+
+  it("[PBSN15] a refusal in the middle stops the remaining writes: written, refused, not written, the last row untouched", async () => {
+    // Another administrator writes once the callback base is written: the next write carries a revision that moved.
+    const mock = wrapped("PUT", "admin/core-config/:coreId/:key", (call, handle) => {
+      const out = handle();
+      if (call.params.key === "sso.callbackBaseURL" && (call.body as { validateOnly?: unknown } | null)?.validateOnly !== true) (call.state as unknown as ConfigMockState).rev += 1;
+      return out;
+    });
+    const h = open({ mock });
+    const s = await section();
+    fireEvent.click(within(s).getByRole("button", { name: "Change the sign-in settings of core-a" }));
+    const dialog = await screen.findByRole("dialog", { name: "Sign-in settings of core-a" });
+    fireEvent.change(within(dialog).getByLabelText(/Callback base URL/), { target: { value: "https://cb.example" } });
+    fireEvent.change(within(dialog).getByLabelText(/Sign-in landing page/), { target: { value: "https://auth.example/sso" } });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Third-party sign-in on" }));
+    const sent = h.calls.length;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    const outcomes = await within(dialog).findByTestId("sso-settings-outcomes");
+    const lines = within(outcomes).getAllByRole("listitem").map((li) => li.textContent);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toBe("Written: the callback base: https://cb.example.");
+    expect(lines[1]).toMatch(/^Refused: the landing page: https:\/\/auth\.example\/sso\. /);
+    expect(lines[2]).toBe("Not written (a step before was refused): third-party sign-in: on.");
+    // The third write is not even sent.
+    expect(h.calls.slice(sent).filter((c) => c.startsWith("admin PUT admin/core-config/core-a/sso."))).toEqual([
+      "admin PUT admin/core-config/core-a/sso.callbackBaseURL",
+      "admin PUT admin/core-config/core-a/sso.landingPageURL",
+    ]);
+    const rows = stateOf(h).coreRows["core-a"];
+    expect(rows["sso.callbackBaseURL"].value).toBe("https://cb.example");
+    expect(rows["sso.landingPageURL"]).toBeUndefined();
+    expect(rows["sso.enabled"]).toBeUndefined();
+  });
+
+  it("[PBSN16] after a save that wrote something, Save waits for a change; the next save sends only that change, with the revision the core answered", async () => {
+    const h = open();
+    const s = await section();
+    fireEvent.click(within(s).getByRole("button", { name: "Change the sign-in settings of core-a" }));
+    const dialog = await screen.findByRole("dialog", { name: "Sign-in settings of core-a" });
+    const save = () => within(dialog).getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    fireEvent.change(within(dialog).getByLabelText(/Sign-in landing page/), { target: { value: "https://auth.example/a" } });
+    fireEvent.click(save());
+    await within(dialog).findByTestId("sso-settings-outcomes");
+    expect(save().disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText(/Sign-in landing page/), { target: { value: "https://auth.example/b" } });
+    expect(save().disabled).toBe(false);
+    const sent = h.calls.length;
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(within(within(dialog).getByTestId("sso-settings-outcomes")).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Written: the landing page: https://auth.example/b."]),
+    );
+    expect(h.calls.slice(sent).filter((c) => c.startsWith("admin PUT admin/core-config/"))).toEqual(["admin PUT admin/core-config/core-a/sso.landingPageURL"]);
+    expect(stateOf(h).coreRows["core-a"]["sso.landingPageURL"].value).toBe("https://auth.example/b");
+    expect(save().disabled).toBe(true);
+  });
+
+  it("[PBSN17] the provider dialog is not closed while its write is on its way", async () => {
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((r) => (answer = r));
+    const mock = wrapped("PUT", "admin/sso/:coreId/providers/:id", (_call, handle) => held.then(handle));
+    open({ mock });
+    const s = await section();
+    const dialog = await addProvider(s, { id: "acme", issuer: "https://login.acme.example", clientId: "c", secret: SECRET });
+    const cancel = within(dialog).getByRole("button", { name: "Cancel" }) as HTMLButtonElement;
+    await waitFor(() => expect(cancel.disabled).toBe(true));
+    fireEvent.click(cancel);
+    expect(screen.getByRole("dialog", { name: "Add a sign-in provider on core-a" })).toBeTruthy();
+    answer();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add a sign-in provider on core-a" })).toBeNull());
+    expect((await screen.findByTestId("sso-done")).textContent).toMatch(/The provider acme is stored on core-a/);
   });
 });

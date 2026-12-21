@@ -1302,7 +1302,8 @@
       "secretBound": "Refused by {{core}}: type the client secret for this issuer (a new provider, or another issuer, never takes a stored client secret).",
       "unreadable": "The stored providers of {{core}} do not open there (damaged or edited): they are not changed one by one. Set the whole list again from its shell (node bin/platform-config.js core set --secret sso.providers).",
       "unreadableKey": "The stored providers of {{core}} do not open there: core.secretsKey is not set in its files, or is not the key they were sealed under. Add the key, or set the whole list again from its shell.",
-      "notStored": "This provider is not stored on {{core}} (removed meanwhile?): reload."
+      "notStored": "This provider is not stored on {{core}} (removed meanwhile?): reload.",
+      "stepUpExpired": "The second factor expired before the write: nothing was stored on {{core}}, try again."
     },
     "provider": {
       "title": "Providers",

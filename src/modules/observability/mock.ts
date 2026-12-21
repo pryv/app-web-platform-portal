@@ -15,7 +15,9 @@ import { defineMock, type MockCall } from "../../contract/mock";
  * step-up), a recent second factor, then 409 `observability-endpoint-unset`,
  * `platform-config-key-root-unset`, `observability-headers-local`; the mock keeps
  * a count, a fingerprint and the stored endpoint they are bound to, never a name
- * nor a value. Plus this core's event-types and audit status.
+ * nor a value. A core of an earlier release (`earlierRelease`, or by id in
+ * `earlierCores`) answers no `headers` object and has no headers route. Plus
+ * this core's event-types and audit status.
  */
 
 type Field = "enabled" | "endpoint" | "flushIntervalSeconds" | "appName" | "logLevel";
@@ -40,6 +42,8 @@ export interface ObservabilityMockState {
   keyRootUnset?: boolean;
   /** A core of an earlier release: no `headers` object in the view, no headers route. */
   earlierRelease?: boolean;
+  /** The cores of an earlier release, by id, on a platform of several cores (the others run this one). */
+  earlierCores?: string[];
   eventTypes: Record<string, unknown>;
   audit: Record<string, unknown>;
 }
@@ -121,7 +125,10 @@ function headersView(s: ObservabilityMockState, effectiveEndpoint: unknown) {
   };
 }
 
-function view(s: ObservabilityMockState) {
+/** The answering core runs an earlier release. */
+const earlierHere = (s: ObservabilityMockState, call: MockCall) => s.earlierRelease === true || (call.core != null && (s.earlierCores ?? []).includes(call.core.id));
+
+function view(s: ObservabilityMockState, call: MockCall) {
   const r = Object.fromEntries(FIELDS.map((f) => [f, resolve(s, f)])) as Record<Field, { value: unknown; origin: string }>;
   const headers = headersView(s, r.endpoint.value);
   return {
@@ -133,7 +140,7 @@ function view(s: ObservabilityMockState) {
       logLevel: r.logLevel.value,
       // What this core sends: its files' headers, or the stored ones it opens and that were entered for its endpoint.
       headersSet: s.headers === "local" || (headers.set && headers.opensHere && headers.endpointMatches !== false),
-      ...(s.earlierRelease === true ? {} : { headers }),
+      ...(earlierHere(s, call) ? {} : { headers }),
       origins: { ...Object.fromEntries(FIELDS.map((f) => [f, r[f].origin])), headers: s.headers ?? "default" },
       appliesAt: "restart",
     },
@@ -182,8 +189,8 @@ function ownerCheck(call: MockCall, act: "write" | "remove"): void {
 const STEP_UP_REFUSAL = () => new ApiError(403, "forbidden", "This act needs a recent second factor: renew it with POST /system/admin/session/step-up, then repeat the request.", { stepUp: true });
 
 /** As the core: the headers route exists on a core of this release only. */
-function headersRoute(s: ObservabilityMockState): void {
-  if (s.earlierRelease === true) throw new ApiError(404, "unknown-resource", "Unknown resource");
+function headersRoute(s: ObservabilityMockState, call: MockCall): void {
+  if (earlierHere(s, call)) throw new ApiError(404, "unknown-resource", "Unknown resource");
 }
 
 const invalid = (message: string, data: unknown = null) => new ApiError(400, "invalid-parameters-format", message, data);
@@ -211,7 +218,7 @@ function problem(field: Field, v: unknown): string | null {
 
 export default defineMock({
   admin: [
-    { method: "GET", path: "admin/observability", permission: "observability:read", handle: (call) => view(stateOf(call)) },
+    { method: "GET", path: "admin/observability", permission: "observability:read", handle: (call) => view(stateOf(call), call) },
     {
       method: "PUT",
       path: "admin/observability",
@@ -252,7 +259,7 @@ export default defineMock({
           if (body[f] === null) delete s.stored[f];
           else s.stored[f] = body[f];
         }
-        return view(s);
+        return view(s, call);
       },
     },
     {
@@ -263,7 +270,7 @@ export default defineMock({
       stepUp: true,
       check(call) {
         const s = stateOf(call);
-        headersRoute(s);
+        headersRoute(s, call);
         const body = (call.body ?? {}) as Record<string, unknown>;
         const extra = Object.keys(body).filter((k) => k !== "headers");
         if (extra.length > 0) throw invalid(`Unknown parameter(s): ${extra.join(", ")}.`, { parameters: extra });
@@ -287,7 +294,7 @@ export default defineMock({
         s.headers = "db";
         s.headersRow = { count: Object.keys(headers).length, fingerprint: headersFingerprint(headers), endpoint };
         s.headersUnopened = false;
-        return view(s);
+        return view(s, call);
       },
     },
     {
@@ -296,7 +303,7 @@ export default defineMock({
       permission: "observability:write",
       stepUp: true,
       check(call) {
-        headersRoute(stateOf(call));
+        headersRoute(stateOf(call), call);
         ownerCheck(call, "remove");
       },
       handle(call) {
@@ -306,7 +313,7 @@ export default defineMock({
           s.headers = null;
           s.headersRow = null;
         }
-        return view(s);
+        return view(s, call);
       },
     },
     { method: "GET", path: "event-types-status", permission: "observability:read", handle: (call) => ({ eventTypes: stateOf(call).eventTypes }) },

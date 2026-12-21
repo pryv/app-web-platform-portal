@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, FormField, Notice, Select, Table, TextInput, useConfirm, usePortal, type Column } from "../../contract";
+import { Button, FormField, Notice, Select, Table, TextInput, useConfirm, useFanOut, usePortal, type Column } from "../../contract";
 import {
   changeOf,
   clearHeaders,
@@ -11,6 +11,7 @@ import {
   getObservability,
   headersShown,
   LOG_LEVELS,
+  parseView,
   refusalOf,
   setHeaders,
   setObservability,
@@ -48,6 +49,8 @@ function refusalText(err: unknown, t: T): string {
     case "owner-only":
       return t("error.ownerOnly");
     case "step-up":
+      // The core still asks for the second factor after it was given (a call sent once is not repeated): it expired.
+      return t("error.stepUpExpired");
     case "step-up-cancelled":
       return t("error.stepUpCancelled");
     case "locked":
@@ -85,10 +88,14 @@ function shownChange(t: T, field: Field, value: unknown): string {
 
 export default function ObservabilityPage() {
   const { t } = useTranslation("observability");
-  const { api, core, context, readOnly } = usePortal();
+  const { api, core, cores, context, readOnly } = usePortal();
   const mayWrite = !readOnly && (context?.permissions ?? []).includes("observability:write");
   // The headers are the backend's credential: the owner's (config:security) besides observability:write.
   const owner = (context?.permissions ?? []).includes("config:security");
+  // The headers row is one row of the platform store, read by every core: a core of an earlier release cannot open the
+  // form this core writes. Headers are set once every other listed core answers the `headers` object of this release.
+  const others = cores.filter((c) => c.id !== core?.id && c.joined !== false).map((c) => c.id);
+  const { results: releases } = useFanOut((c) => api.adminOn(c, "admin/observability").then(parseView), [], others);
   const [headersOpen, setHeadersOpen] = useState(false);
   const [round, setRound] = useState(0);
   const key = `${core?.id}:${round}`;
@@ -254,11 +261,28 @@ export default function ObservabilityPage() {
     if (v.headers == null) return <span className="text-sm text-muted">{t("headers.shellOnly")}</span>;
     if (!owner) return <span className="text-sm text-muted">{t("headers.ownerOnly")}</span>;
     if (v.headers.origin === "local") return <span className="text-sm text-muted">{t("headers.localOnly")}</span>;
+    // Setting them waits for every core to run this release; removing them creates no row an earlier core cannot open.
+    const checking = releases.some((r) => r.status === "loading");
+    const earlier = releases.filter((r) => r.status === "ok" && r.data.headers == null).map((r) => r.core.id);
+    const unchecked = releases.filter((r) => r.status === "not-here" || r.status === "error").map((r) => r.core.id);
+    const why = checking
+      ? t("headers.checking")
+      : earlier.length > 0
+        ? t("headers.earlierCores", { cores: earlier.join(", ") })
+        : unchecked.length > 0
+          ? t("headers.uncheckedCores", { cores: unchecked.join(", ") })
+          : null;
     return (
       <span className="flex flex-wrap gap-2">
-        <Button variant="secondary" disabled={busy} onClick={() => setHeadersOpen(true)}>
-          {t(v.headers.set ? "headers.replace" : "headers.set")}
-        </Button>
+        {why != null ? (
+          <span className="text-sm text-muted" data-testid="headers-release">
+            {why}
+          </span>
+        ) : (
+          <Button variant="secondary" disabled={busy} onClick={() => setHeadersOpen(true)}>
+            {t(v.headers.set ? "headers.replace" : "headers.set")}
+          </Button>
+        )}
         {v.headers.set && (
           <Button variant="secondary" disabled={busy} aria-label={t("headers.removeId")} onClick={() => void removeHeaders()}>
             {t("headers.remove")}
