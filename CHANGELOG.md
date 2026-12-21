@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.15.0 - 2026-12-21
 
-Third-party sign-in providers and telemetry headers from the portal, for the open-pryv.io release line after
-2.0.0-rc.109. Server snapshot and key descriptions from that line (`784cb817`). Against a core of an earlier release
+Third-party sign-in providers and telemetry headers from the portal, for open-pryv.io 2.0.0-rc.110. Server snapshot
+and key descriptions from the release line after 2.0.0-rc.109 (`a8abed87`). Against a core of an earlier release
 the new parts are not offered: its list has no sign-in rows, and its observability answer has no `headers` object
 (the headers stay a shell act there).
 
