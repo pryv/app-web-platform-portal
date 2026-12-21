@@ -559,7 +559,7 @@ describe("[PCDN] DNS records", () => {
         </ShellProvider>
       </MemoryRouter>,
     );
-    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "owner" } });
+    fireEvent.change(await screen.findByLabelText("Username or email"), { target: { value: "owner" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     const form = await openNew();
@@ -585,7 +585,7 @@ describe("[PCDN] DNS records", () => {
         </ShellProvider>
       </MemoryRouter>,
     );
-    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "owner" } });
+    fireEvent.change(await screen.findByLabelText("Username or email"), { target: { value: "owner" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete status" }));

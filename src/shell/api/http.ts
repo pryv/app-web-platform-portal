@@ -1,6 +1,7 @@
 import type { CoreRef, PortalContext } from "../../contract";
 import { parseControlled, sanitizeEndpoint, UNSAFE_PATH_CHARS } from "../acting";
 import { apiEndpointFor, homeCoreRoot, isPlatformUrl, withSlash } from "../platform";
+import { EMAIL_LOOKUP_UNAVAILABLE, invalidIdentifier, parseSignInIdentifier, UNKNOWN_EMAIL } from "../signInIdentifier";
 import {
   ApiError,
   type ActingCredentials,
@@ -35,8 +36,9 @@ type FetchImpl = typeof fetch;
 
 /**
  * The portal API over HTTP. It only ever calls the platform's API root (service
- * info, registration), the core it sends `/system/*` to (`systemRoot`, see
- * `findSystemRoot`), core URLs listed by the platform, and the signed-in
+ * info, registration, the email lookup of a sign-in by email), the core it
+ * sends `/system/*` to (`systemRoot`, see `findSystemRoot`), core URLs listed
+ * by the platform, and the signed-in
  * account's API endpoint; never another path of the site the portal is served from.
  */
 export class HttpPortalApi implements PortalApi {
@@ -86,7 +88,8 @@ export class HttpPortalApi implements PortalApi {
     }
   }
 
-  async login(username: string, password: string): Promise<LoginResult> {
+  async login(identifier: string, password: string): Promise<LoginResult> {
+    const username = await this.usernameOf(identifier);
     const apiEndpoint = await this.endpointFor(username);
     const body = await this.json<{ token?: string; mfaToken?: string }>(apiEndpoint + "auth/login", {
       method: "POST",
@@ -291,6 +294,36 @@ export class HttpPortalApi implements PortalApi {
       });
     }
     return this.serviceInfo;
+  }
+
+  /**
+   * The username to sign in with: the one typed, or the account an email
+   * belongs to (`GET <API root>reg/<email>/username`, which carries the email
+   * and nothing else). A platform that keeps addresses hashed on several cores
+   * answers with a redirect to the account's home core: followed, since no
+   * credential travels. Anything that is neither is refused before any request.
+   */
+  private async usernameOf(identifier: string): Promise<string> {
+    const id = parseSignInIdentifier(identifier);
+    if (id.kind === "invalid") throw invalidIdentifier();
+    if (id.kind === "username") return id.username;
+    let body: { username?: unknown; uid?: unknown } | null;
+    try {
+      body = await this.json<{ username?: unknown; uid?: unknown } | null>(this.apiRoot + "reg/" + encodeURIComponent(id.email) + "/username", {
+        redirect: "follow",
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        throw err.id === UNKNOWN_EMAIL
+          ? new ApiError(404, UNKNOWN_EMAIL, "no account with this email")
+          : new ApiError(404, EMAIL_LOOKUP_UNAVAILABLE, "this platform does not resolve emails");
+      }
+      throw err;
+    }
+    const raw = typeof body?.username === "string" ? body.username : typeof body?.uid === "string" ? body.uid : "";
+    const resolved = parseSignInIdentifier(raw);
+    if (resolved.kind !== "username") throw new ApiError(0, "invalid-answer", "the email lookup answer holds no username");
+    return resolved.username;
   }
 
   private async endpointFor(username: string): Promise<string> {

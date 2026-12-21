@@ -652,7 +652,7 @@ describe("[PDMS] my apps in the shell", () => {
         </ShellProvider>
       </MemoryRouter>,
     );
-    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "developer" } });
+    fireEvent.change(await screen.findByLabelText("Username or email"), { target: { value: "developer" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("link", { name: "Step counter" }, { timeout: 10000 })).toBeTruthy();

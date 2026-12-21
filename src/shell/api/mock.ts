@@ -1,6 +1,7 @@
 import type { CoreRef, DeniedPermission, LocalPolicyView, PortalContext } from "../../contract";
 import { matchPattern, type MockCall, type MockMethod, type MockRoute, type ModuleMock } from "../../contract/mock";
 import { ROLE_PERMISSIONS, SERVER_CAPABILITIES, SERVER_PERMISSIONS, STEP_UP_PERMISSIONS } from "../serverNames";
+import { invalidIdentifier, parseSignInIdentifier, UNKNOWN_EMAIL } from "../signInIdentifier";
 import {
   ApiError,
   defaultPortalSettings,
@@ -29,7 +30,8 @@ import {
  *
  * Accounts: `owner` (every permission, second factor on), `support` (reads
  * users; without `cores:read` it works on its home core only), `developer`
- * (no admin role; a delegate of the group account `acme`). The home core of
+ * (no admin role; a delegate of the group account `acme`); `owner` and
+ * `developer` also sign in by email (`<username>@mock.test`). The home core of
  * every account is the first core. `acme` has a delegate: the core refuses it
  * every administrator session act (`withDelegate`).
  *
@@ -80,6 +82,8 @@ export interface MockScenario {
   withDelegate: string[];
   /** The platform's account app (service info `account`), or null when it names none. */
   accountAppUrl: string | null;
+  /** Account emails: a sign-in with one of them signs in its username; any other email is unknown. */
+  emails: Record<string, string>;
 }
 
 export interface MockDelegation {
@@ -136,6 +140,7 @@ export function defaultScenario(): MockScenario {
     delegations: { developer: [{ relId: MOCK_DELEGATION_REL_ID, username: "acme", hostSlug: "mock-test", status: "active" }] },
     withDelegate: ["acme"],
     accountAppUrl: MOCK_ACCOUNT_APP_URL,
+    emails: { "owner@mock.test": "owner", "developer@mock.test": "developer" },
   };
 }
 
@@ -232,9 +237,13 @@ export class MockPortalApi implements PortalApi {
     return this.scenario.settings ?? defaultPortalSettings();
   }
 
-  async login(username: string, password: string): Promise<LoginResult> {
+  async login(identifier: string, password: string): Promise<LoginResult> {
     this.calls.push("login");
-    if (username === "" || password === "") throw new ApiError(401, "invalid-credentials", "Invalid username or password");
+    const id = parseSignInIdentifier(identifier);
+    if (id.kind === "invalid") throw invalidIdentifier();
+    const username = id.kind === "username" ? id.username : this.scenario.emails[id.email.toLowerCase()];
+    if (username == null) throw new ApiError(404, UNKNOWN_EMAIL, "no account with this email");
+    if (password === "") throw new ApiError(401, "invalid-credentials", "Invalid username or password");
     const apiEndpoint = `https://${username}.mock.test/`;
     if (this.scenario.mfa.includes(username)) {
       return { kind: "mfa-required", username, apiEndpoint, mfaToken: `mfa-${username}` };

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { ApiError, type SpaceId } from "../../contract";
 import { ADMIN_HAS_DELEGATE, ADMIN_MFA_REQUIRED } from "../session";
+import { SIGN_IN_REFUSALS } from "../signInIdentifier";
 import { useShell } from "../shellContext";
 import { Card } from "./parts";
 import SecondFactorSetup from "./SecondFactorSetup";
@@ -38,7 +39,9 @@ export default function SignIn(props: { space: SpaceId; setup?: boolean }) {
   };
 
   const reason = session.status === "signed-out" ? session.error : null;
-  const error = session.status === "mfa" ? session.error : reason === "idle" || reason === "session-ended" || reason === ADMIN_HAS_DELEGATE ? null : reason;
+  const failure = session.status === "mfa" ? session.error : reason === "idle" || reason === "session-ended" || reason === ADMIN_HAS_DELEGATE ? null : reason;
+  // A refusal before the password was sent (not a username or an email, no account with the email): a sentence.
+  const error = failure != null && session.status === "signed-out" && SIGN_IN_REFUSALS.includes(failure) ? t(`signIn.refusal.${failure}`) : failure;
 
   if (session.status === "mfa") {
     return (
@@ -66,7 +69,7 @@ export default function SignIn(props: { space: SpaceId; setup?: boolean }) {
         {reason === ADMIN_HAS_DELEGATE && <p role="alert" className="text-danger">{t("signIn.hasDelegateEnded")}</p>}
         <p className="text-muted">{t(admin ? "signIn.adminIntro" : "signIn.developerIntro")}</p>
         <label className="block">
-          {t("signIn.username")}
+          {t("signIn.identifier")}
           <input className={input} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
         </label>
         <label className="block">

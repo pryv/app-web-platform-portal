@@ -137,7 +137,7 @@ describe("[PBST] setup steps", () => {
     fireEvent.click(within(screen.getByRole("main")).getByRole("link", { name: "Checks" }));
     expect(await screen.findByRole("list", { name: "Checks" })).toBeTruthy();
     fireEvent.click(screen.getByRole("link", { name: "Next: the first administrator" }));
-    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "developer" } });
+    fireEvent.change(await screen.findByLabelText("Username or email"), { target: { value: "developer" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     fireEvent.click(await screen.findByRole("button", { name: "Make developer the first administrator" }));
@@ -211,7 +211,7 @@ describe("[PBST] setup steps", () => {
   it("[PBST11] an account with a delegate does not become the first administrator: the step says why, nothing is granted", async () => {
     const api = new MockPortalApi({ setup: "pending", mfa: [], withDelegate: ["developer"] });
     await onFirstAdminStep(api);
-    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "developer" } });
+    fireEvent.change(await screen.findByLabelText("Username or email"), { target: { value: "developer" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     fireEvent.click(await screen.findByRole("button", { name: "Make developer the first administrator" }));

@@ -25,8 +25,14 @@
     "adminIntro": "Sign in with your {{product}} account. Administrators are accounts that hold a role on this platform.",
     "developerIntro": "Sign in with your {{product}} account to manage your apps.",
     "username": "Username",
+    "identifier": "Username or email",
     "password": "Password",
     "submit": "Sign in",
+    "refusal": {
+      "invalid-identifier": "Enter your {{product}} username or the email of your account.",
+      "unknown-email": "No account with this email.",
+      "email-lookup-unavailable": "This platform does not sign in by email: enter your {{product}} username."
+    },
     "mfaTitle": "Second factor",
     "mfaIntro": "Enter the code from your authentication app.",
     "mfaCode": "Code",

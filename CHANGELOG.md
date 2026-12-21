@@ -8,6 +8,12 @@
 - Wide tables scroll sideways in their own frame on a narrow window, at their natural width; the page no longer
   does. Module contract: `TableScroll`, the frame (the kit's `Table` already uses it); every table of the portal
   sits in one.
+- Sign-in with the email of the account: the field is "Username or email". An email is first resolved to its
+  username with the platform's public lookup (`GET <API root>reg/<email>/username`, the email only, a home-core
+  redirect followed), then the sign-in goes to that account's endpoint, on DNS and dnsLess platforms alike. Fixes a
+  raw "Failed to parse URL" error when an email was typed: a value that is neither a username nor an email is now
+  refused before any request ("Enter your username or the email of your account"), an unknown email says "No
+  account with this email", and a core without the lookup route says to sign in with the username.
 
 ## 0.15.0 - 2026-12-21
 

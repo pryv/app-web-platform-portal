@@ -23,7 +23,7 @@ function renderShell(opts: { path?: string; scenario?: Partial<MockScenario>; mo
 }
 
 async function signIn(username: string) {
-  fireEvent.change(await screen.findByLabelText("Username"), { target: { value: username } });
+  fireEvent.change(await screen.findByLabelText("Username or email"), { target: { value: username } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 }
@@ -166,7 +166,7 @@ describe("[SHELL] portal shell against the mock API", () => {
     const api = renderShell({ path: "/", scenario: { mfa: [] } });
     await signIn("owner");
     fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
-    expect(await screen.findByLabelText("Username")).toBeTruthy();
+    expect(await screen.findByLabelText("Username or email")).toBeTruthy();
     expect(api.calls).toContain("closeAdminSession");
     expect(api.calls).toContain("logout");
     expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
@@ -336,7 +336,7 @@ describe("[SHMF] a sign-in without the second factor administrators need: set on
     const api = renderShell({ path: "/", scenario: { mfa: [], adminMfaRequired: true } });
     await signIn("owner");
     fireEvent.click(within(await screen.findByTestId("second-factor-setup")).getByRole("button", { name: "Sign out" }));
-    expect(await screen.findByLabelText("Username")).toBeTruthy();
+    expect(await screen.findByLabelText("Username or email")).toBeTruthy();
     expect(api.calls).toContain("logout");
     expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
   });
@@ -407,7 +407,7 @@ describe("[SHAM] the username in the header opens the account menu", () => {
     await signIn("developer");
     const { menu } = await openMenu("developer");
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Sign out" }));
-    expect(await screen.findByLabelText("Username")).toBeTruthy();
+    expect(await screen.findByLabelText("Username or email")).toBeTruthy();
     expect(api.calls).toContain("logout");
   });
 

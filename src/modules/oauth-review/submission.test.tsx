@@ -170,7 +170,7 @@ describe("[OARB] oauth-review submissions", () => {
         </ShellProvider>
       </MemoryRouter>,
     );
-    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "owner" } });
+    fireEvent.change(await screen.findByLabelText("Username or email"), { target: { value: "owner" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText(/Read on core-b/, undefined, { timeout: 10000 })).toBeTruthy();

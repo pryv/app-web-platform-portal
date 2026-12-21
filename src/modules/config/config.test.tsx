@@ -333,7 +333,7 @@ describe("[PBCF] platform configuration editor", () => {
         </ShellProvider>
       </MemoryRouter>,
     );
-    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "owner" } });
+    fireEvent.change(await screen.findByLabelText("Username or email"), { target: { value: "owner" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("heading", { name: "Platform configuration" })).toBeTruthy();
@@ -350,7 +350,7 @@ describe("[PBCF] platform configuration editor", () => {
         </ShellProvider>
       </MemoryRouter>,
     );
-    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "owner" } });
+    fireEvent.change(await screen.findByLabelText("Username or email"), { target: { value: "owner" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await screen.findByText("Mock Platform");

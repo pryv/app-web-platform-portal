@@ -79,7 +79,7 @@ function renderErase(path: string, refuse?: (path: string, body: Record<string, 
 }
 
 async function signIn(username = "owner") {
-  fireEvent.change(await screen.findByLabelText("Username"), { target: { value: username } });
+  fireEvent.change(await screen.findByLabelText("Username or email"), { target: { value: username } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 }

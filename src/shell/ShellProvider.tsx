@@ -26,6 +26,7 @@ import {
   saveSetupSession,
   sessionReducer,
 } from "./session";
+import { signInFailure } from "./signInIdentifier";
 import { ShellContext, type ActingNotice, type BootState, type ShellValue, type StepUpPrompt } from "./shellContext";
 
 function message(err: unknown): string {
@@ -384,7 +385,7 @@ export function ShellProvider(props: {
         dispatch({ type: "signed-in", account: result.account });
         if (options.admin && boot.status === "ready" && boot.setup === "ready") await openAdminFor(result.account);
       } catch (err) {
-        dispatch({ type: "failed", error: message(err) });
+        dispatch({ type: "failed", error: signInFailure(err) });
       }
     },
     [api, openAdminFor, boot],

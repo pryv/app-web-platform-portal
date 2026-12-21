@@ -31,7 +31,7 @@ function renderShell(opts: {
 }
 
 async function signIn(username: string, mfa = false) {
-  fireEvent.change(await screen.findByLabelText("Username"), { target: { value: username } });
+  fireEvent.change(await screen.findByLabelText("Username or email"), { target: { value: username } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "any-password" } });
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
   if (mfa) {
@@ -655,7 +655,7 @@ describe("[ACTF] acting for a publisher account in the developer space", () => {
     expect(api.delegateTokens).toHaveLength(2);
     expect(await who()).toBe("as acme");
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    await screen.findByLabelText("Username");
+    await screen.findByLabelText("Username or email");
     await waitFor(() => expect(api.loggedOut).toHaveLength(1));
     expect(api.loggedOut).toEqual([api.personal[0]]);
     for (const t of api.delegateTokens) expect(api.loggedOut).not.toContain(t);
@@ -792,7 +792,7 @@ describe("[ACTF] acting for a publisher account in the developer space", () => {
     await actFor("acme");
     const ownerAcmeApi = givenApis.at(-1) as ModuleApi;
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    await screen.findByLabelText("Username");
+    await screen.findByLabelText("Username or email");
     // A choice stored for the first account (as a restored tab could hold) does not apply to another.
     sessionStorage.setItem("platform-portal.publisher", JSON.stringify({ signedIn: "owner", acting: "acme" }));
     await signIn("developer");
