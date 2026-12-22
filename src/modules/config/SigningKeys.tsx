@@ -49,7 +49,9 @@ type OtherRead = { status: "ok"; view: SigningKeysView } | { status: "not-here" 
  * offered once its wait is over (a countdown before) and, for a promote, once
  * every core whose JWK Set was read publishes the key; `force` lifts the waits
  * and the guards, behind a confirmation that says what breaks and asks for the
- * key's id to be typed. The keys, the cores and the JWK Sets are read again
+ * key's id to be typed. While a change of the key root is declared, every act
+ * is refused unless forced: said above the keys, offered forced, and named in
+ * the confirmation. The keys, the cores and the JWK Sets are read again
  * when a countdown ends, while a core has not followed, and on "Read again".
  * The owner acts (`config:security` and `oauthClients:write`); the others read.
  */
@@ -234,6 +236,8 @@ export default function SigningKeys(props: {
     const s = stateOf(act, k);
     const answeredLeft = refusal != null && "secondsLeft" in refusal && refusal.secondsLeft != null ? refusal.secondsLeft : 0;
     const left = Math.max(s.state === "wait" ? s.secondsLeft : 0, answeredLeft);
+    // During a declared change of the key root, the same force also writes the row under this core's key root.
+    if (refusal?.kind === "key-root-change" || view?.keyRootChangeDeclared === true) lines.push(t("signingKeys.force.keyRootChange"));
     if (act === "generate") {
       // On an empty row, the stored row replaces the keys of the cores' own files (pinned cores keep theirs).
       if (view?.stored?.length === 0) {
@@ -459,7 +463,7 @@ export default function SigningKeys(props: {
             {why}
           </span>
         )}
-        {((s.state !== "ready" && s.state !== "checking") || refused != null) && forceButton}
+        {((s.state !== "ready" && s.state !== "checking") || refused != null || view?.keyRootChangeDeclared === true) && forceButton}
       </span>
     );
   }
@@ -600,6 +604,11 @@ export default function SigningKeys(props: {
             )}
           </p>
           {view.storedNotOpened != null && <Notice tone="danger">{t("signingKeys.notOpened", { reason: view.storedNotOpened.detail || view.storedNotOpened.reason })}</Notice>}
+          {view.keyRootChangeDeclared && (
+            <Notice tone="warning">
+              <p data-testid="signing-keys-key-root-change">{t("signingKeys.keyRootChange")}</p>
+            </Notice>
+          )}
           {(pinnedCores.length > 0 || behind.length > 0 || earlier.length > 0) && (
             <Notice tone="warning">
               <div data-testid="cores-summary">

@@ -66,6 +66,11 @@ export interface SigningKeysView {
   idTokenTTL: number | null;
   waits: { publishSeconds: number; retireSeconds: number };
   cores: CoreReadiness[];
+  /**
+   * A change of the platform key root is declared: every act is refused unless forced, and a forced act writes the
+   * row under the answering core's key root (false from a core that does not say).
+   */
+  keyRootChangeDeclared: boolean;
   coreId: string;
   rev: number;
 }
@@ -163,6 +168,7 @@ export function parseSigningKeys(body: unknown): SigningKeysView {
     idTokenTTL: num(b.idTokenTTL),
     waits: { publishSeconds: num(waits.publishSeconds) ?? 0, retireSeconds: num(waits.retireSeconds) ?? 0 },
     cores: Array.isArray(b.cores) ? b.cores.map(readiness).filter((c): c is CoreReadiness => c != null) : [],
+    keyRootChangeDeclared: b.keyRootChangeDeclared === true,
     coreId: str(b.coreId, ID_MAX) ?? "",
     rev: num(b.rev) ?? 0,
   };
@@ -188,7 +194,7 @@ export function actBody(act: SigningAct, kid: string | null, ifRev: number, forc
 /**
  * Why an act was refused. `liftable`: the core would take it with `force`
  * (the guards it names: a wait, cores behind, an earlier release, the files'
- * keys not adopted, the last key).
+ * keys not adopted, the last key, a declared change of the key root).
  */
 export type ActRefusal =
   | { kind: "not-published"; kid: string; secondsLeft: number; cores: string[]; message: string }
@@ -207,15 +213,16 @@ export type ActRefusal =
   | { kind: "state"; message: string }
   | { kind: "unknown-kid"; message: string }
   /**
-   * A change of the key root is declared (409 `platform-config-key-root-change-declared`, once the core refuses the
-   * acts during one): never sent again with `force`, whose meaning on an act is "lift the rotation's guards".
+   * A change of the key root is declared (409 `platform-config-key-root-change-declared`): the core takes the act with
+   * `force`, which also lifts the rotation's guards, and writes the row under its own key root (the cores still under
+   * the other root cannot open it until they are switched).
    */
   | { kind: "key-root-change"; message: string }
   /** No answer of the core (network, an answer the portal does not read): the act may have been applied. */
   | { kind: "no-answer"; message: string }
   | { kind: "other"; message: string };
 
-export const LIFTABLE: ReadonlyArray<ActRefusal["kind"]> = ["not-published", "in-use", "cores-behind", "files-not-adopted"];
+export const LIFTABLE: ReadonlyArray<ActRefusal["kind"]> = ["not-published", "in-use", "cores-behind", "files-not-adopted", "key-root-change"];
 
 /** Status 0 ids that mean the call may have reached the core, with no answer read back. */
 const NO_ANSWER_IDS = ["unreachable", "invalid-answer"];

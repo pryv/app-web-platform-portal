@@ -2853,6 +2853,7 @@ function signingView(s: ConfigMockState, call: MockCall): Record<string, unknown
     idTokenTTL: 3600,
     waits: SIGNING_WAITS,
     cores: signingReadiness(s, call),
+    keyRootChangeDeclared: s.keyRootChangeDeclared === true,
     coreId,
     rev: s.rev,
   };
@@ -2899,6 +2900,16 @@ function signingAct(call: MockCall, act: "generate" | "promote" | "retire"): unk
   }
   secretWriteCheck(s, coreId, SIGNING_KEYS, "platform");
   if (!call.stepUpFresh) throw STEP_UP_REFUSAL();
+  // A change of the key root is declared: the row would be sealed under this core's root (refused unless forced, before any key is generated).
+  const duringChange = s.keyRootChangeDeclared === true;
+  if (duringChange && body.force !== true) {
+    throw new ApiError(
+      409,
+      "platform-config-key-root-change-declared",
+      "A change of the key root is declared: the OpenID Connect signing keys would be sealed under the key root of the core that writes it, and the cores still running under the other root cannot open it until they are switched (they keep applying their earlier value, or send no telemetry header). Write it once the change is finished (`node bin/keys.js change-root status`), or repeat with `force: true` to write it now knowingly (recorded in the trail).",
+      { key: SIGNING_KEYS },
+    );
+  }
   checkRev(s, body.ifRev);
   if (s.rows[SIGNING_KEYS] != null && s.signingUnopened.includes(coreId)) {
     throw new ApiError(409, "platform-config-secret-unreadable", `The stored "${SIGNING_KEYS}" does not open on this core (secret-key): it is not changed partly. Act through a core that opens it, or set the whole value again.`, { key: SIGNING_KEYS, reason: "secret-key" });
@@ -2979,12 +2990,16 @@ function signingAct(call: MockCall, act: "generate" | "promote" | "retire"): unk
   else s.rows[SIGNING_KEYS] = { value: { sealed: "v1", fp: mockFingerprint("platform", SIGNING_KEYS, next), sealedFor: "platform" } satisfies MockSealed, updatedAt: Date.now(), updatedBy };
   written(call, s, SIGNING_KEYS, def, prior, updatedBy);
   const after = s.signingKeys.length;
-  const warnings =
-    before === 0 && after > 0
+  const warnings = [
+    ...(duringChange ? [KEY_ROOT_CHANGE_FORCED_WARNING] : []),
+    ...(before === 0 && after > 0
       ? ["the first stored signing key turns OpenID Connect on on every core that applies the row (the openid scope, the discovery document and the JWK Set)"]
       : before > 0 && after === 0
         ? ["no stored signing key left: each core uses the keys of its own files again, OpenID Connect is off on a core without any"]
-        : [];
+        : []),
+  ];
+  // As the core: a forced act during a change names the change first among the guards it lifted.
+  if (duringChange) overridden.unshift("key-root-change");
   const subject = s.signingKeys.find((k) => k.kid === kid);
   return {
     ...signingView(s, call),

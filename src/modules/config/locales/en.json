@@ -740,6 +740,7 @@
     "oidcOn": "OpenID Connect is on on this core.",
     "oidcOff": "OpenID Connect is off on this core (no signing key).",
     "notOpened": "The stored keys do not open on this core ({{reason}}): act through a core that opens them.",
+    "keyRootChange": "A change of the key root is declared: the core refuses every act on the keys unless it is forced, until the change is finished (node bin/keys.js change-root status on a core's shell). A forced act writes the row under this core's key root.",
     "empty": "No stored signing key.",
     "firstKey": "The first key turns OpenID Connect on on every core that applies the stored row (the openid scope, the discovery document and the JWK Set).",
     "waits": "A new key is promoted {{publish}} after its creation at the earliest (the clients' cache of the JWK Set and the polls of the cores); a former key is retired {{retire}} after it stopped signing (the ID tokens it signed expire).",
@@ -809,6 +810,7 @@
       "last": "No stored key left: each core uses the keys of its own files again, and OpenID Connect turns off on a core without any.",
       "earlier": "These cores run a release that does not read the stored keys: they publish a JWK Set without them, so ID tokens signed elsewhere do not verify against them: {{cores}}.",
       "filesNotAdopted": "These cores sign with keys of their own files (how many in brackets), which the stored row replaces on every core: ID tokens they signed no longer verify. Adopt them first on each core's shell (node bin/platform-config.js signing-keys adopt): {{cores}}.",
+      "keyRootChange": "A change of the key root is declared: the row is written under this core's key root, and the cores still under the other root cannot open it until they are switched (node bin/keys.js change-root status on a core's shell).",
       "all": "Forced, the core lifts every wait and guard of this act, also any this page could not see.",
       "recorded": "The forced act is recorded with the guards it lifted.",
       "confirm": "Force it"
@@ -825,7 +827,7 @@
       "unreadable": "The stored keys do not open on this core: {{message}}",
       "stale": "The platform configuration changed since the keys were read: read them again.",
       "stepUp": "The act needs a recent second factor: nothing was changed, try again.",
-      "keyRootChange": "A change of the key root is declared: the keys are not rotated until it is finished (node bin/keys.js change-root status on a core's shell).",
+      "keyRootChange": "A change of the key root is declared: the keys are rotated only forced until it is finished (node bin/keys.js change-root status on a core's shell). Forced, the row is written under this core's key root.",
       "noAnswer": "No answer from the core: the act may have been applied. The keys are read again.",
       "other": "The core refused: {{message}}",
       "core": "The core said: {{message}}"
@@ -841,7 +843,8 @@
       "not-published": "the publication wait",
       "in-use": "the wait of the ID tokens",
       "last-key": "the last key",
-      "files-not-adopted": "the keys of this core's files"
+      "files-not-adopted": "the keys of this core's files",
+      "key-root-change": "the declared change of the key root"
     },
     "summary": {
       "pinned": "These cores keep the keys of their own files (pinned): the stored keys do not reach them: {{cores}}.",

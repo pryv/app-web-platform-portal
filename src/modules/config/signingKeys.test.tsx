@@ -6,6 +6,7 @@ import ConfigPage from "./ConfigPage";
 import configMock, { mockJwks, mockThumbprint, type ConfigMockState, type MockSigningKey } from "./mock";
 import SigningKeys from "./SigningKeys";
 import {
+  LIFTABLE,
   WITHHELD,
   actBody,
   actRefusal,
@@ -462,6 +463,11 @@ describe("[PBSK] OpenID Connect signing keys", () => {
     expect(refusal("platform-config-secret-unreadable", { reason: "secret-key" })).toMatchObject({ kind: "unreadable", reason: "secret-key" });
     expect(refusal("platform-config-rev-moved", { rev: 9 })).toMatchObject({ kind: "stale" });
     expect(refusal("platform-config-key-root-change-declared", { key: "oauth.signingKeys" })).toEqual({ kind: "key-root-change", message: "the core's words" });
+    // A declared change of the key root is lifted by force; a core that does not say it declares none.
+    expect(LIFTABLE).toContain("key-root-change");
+    expect(v.keyRootChangeDeclared).toBe(false);
+    expect(parseSigningKeys({ keyRootChangeDeclared: true }).keyRootChangeDeclared).toBe(true);
+    expect(parseSigningKeys({ keyRootChangeDeclared: "yes" }).keyRootChangeDeclared).toBe(false);
     expect(refusal("forbidden", { permission: "oauthClients:write" }, 403)).toMatchObject({ kind: "permission", permission: "oauthClients:write" });
     expect(refusal("forbidden", { stepUp: true }, 403)).toMatchObject({ kind: "step-up" });
     expect(refusal("step-up-cancelled", null, 0)).toMatchObject({ kind: "step-up" });
@@ -677,12 +683,43 @@ describe("[PBSK] OpenID Connect signing keys", () => {
     expect(buttonsIn(sec)).toEqual(["Read again"]);
   });
 
-  it("[PBSK22] a declared change of the key root refuses an act: said, never offered forced; an act with no answer is read again", async () => {
+  it("[PBSK22] a change of the key root declared after the read refuses an act: said, offered forced; the confirmation names it, the kid or word typed; the forced answer says it", async () => {
+    const s = seeded((x) => {
+      withKeys(x, threeKeys(Date.now()));
+      x.keyRootChangeDeclared = true;
+    });
+    const sent: Sent = [];
+    // The keys were read before the change was declared: the view does not say it, the core's refusal does.
+    const before = (body: unknown) => ({ ...(body as Record<string, unknown>), keyRootChangeDeclared: false });
+    open(s, { mock: recording(sent, before) });
+    const sec = await section();
+    expect(within(sec).queryByTestId("signing-keys-key-root-change")).toBeNull();
+    // A ready act, not forced: no force offered before the refusal.
+    expect(screen.queryByRole("button", { name: /^Generate now/ })).toBeNull();
+    fireEvent.click(button("Generate a key"));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Generate a signing key?" })).getByRole("button", { name: "Generate a key" }));
+    const refused = await screen.findByTestId("act-refused");
+    expect(refused.textContent).toContain("A change of the key root is declared: the keys are rotated only forced until it is finished (node bin/keys.js change-root status on a core's shell).");
+    expect(refused.textContent).toContain("The core said: A change of the key root is declared");
+    expect(s.signingKeys).toHaveLength(3);
+    // The refusal is liftable: offered forced, and the confirmation names the change.
+    fireEvent.click(button("Generate now: force the generation of a key"));
+    const dialog = await screen.findByRole("dialog", { name: "Force the generation of a key?" });
+    const text = within(dialog).getByTestId("force-dialog").textContent ?? "";
+    expect(text).toContain("A change of the key root is declared: the row is written under this core's key root, and the cores still under the other root cannot open it until they are switched");
+    expect(text).toContain("lifts every wait and guard of this act");
+    typeAndForce(dialog, "generate");
+    await waitFor(() => expect(screen.getByTestId("act-done").textContent).toMatch(/generated and published\./));
+    expect(screen.getByTestId("act-done").textContent).toContain("Forced: the declared change of the key root (recorded).");
+    expect(screen.getAllByTestId("act-warning")[0].textContent).toContain("written during a declared change of the key root (forced): the cores still running under the other root cannot open it until they are switched.");
+    expect(sent.map((x) => x.body)).toEqual([{ ifRev: 3 }, { ifRev: 3, force: true }]);
+    expect(s.signingKeys).toHaveLength(4);
+  });
+
+  it("[PBSK24] an act with no answer is read again (the act may have been applied)", async () => {
     const s = seeded((x) => withKeys(x, threeKeys(Date.now())));
     const sent: Sent = [];
-    let mode: "key-root" | "no-answer" = "key-root";
     const onAct = (_call: MockCall, next: () => unknown) => {
-      if (mode === "key-root") throw new ApiError(409, "platform-config-key-root-change-declared", "A change of the key root is declared: repeat with `force: true`.", { key: "oauth.signingKeys" });
       // Applied by the core, the answer lost on the way.
       next();
       throw new ApiError(0, "unreachable", "The core did not answer.");
@@ -691,17 +728,49 @@ describe("[PBSK] OpenID Connect signing keys", () => {
     await section();
     fireEvent.click(button("Generate a key"));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Generate a signing key?" })).getByRole("button", { name: "Generate a key" }));
-    const refused = await screen.findByTestId("act-refused");
-    expect(refused.textContent).toContain("A change of the key root is declared: the keys are not rotated until it is finished");
-    expect(refused.textContent).toContain("The core said: A change of the key root is declared");
-    expect(screen.queryByRole("button", { name: /^Generate now/ })).toBeNull();
-    mode = "no-answer";
-    fireEvent.click(button("Generate a key"));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Generate a signing key?" })).getByRole("button", { name: "Generate a key" }));
     await waitFor(() => expect(screen.getByTestId("act-refused").textContent).toContain("No answer from the core: the act may have been applied. The keys are read again."));
     const kid = s.signingKeys[3].kid;
     await waitFor(() => expect(screen.getByTestId(`key-state-${kid}`)).toBeTruthy());
-    expect(sent.map((x) => x.body)).toEqual([{ ifRev: 3 }, { ifRev: 3 }]);
+    expect(sent.map((x) => x.body)).toEqual([{ ifRev: 3 }]);
+  });
+
+  it("[PBSK25] a change of the key root declared in the view: said above the keys, every act offered forced; a force for a wait names the change too and answers both guards", async () => {
+    const s = seeded((x) => {
+      withKeys(x, threeKeys(Date.now()));
+      x.keyRootChangeDeclared = true;
+    });
+    const sent: Sent = [];
+    open(s, { mock: recording(sent) });
+    const sec = await section();
+    expect(within(sec).getByTestId("signing-keys-key-root-change").textContent).toBe(
+      "A change of the key root is declared: the core refuses every act on the keys unless it is forced, until the change is finished (node bin/keys.js change-root status on a core's shell). A forced act writes the row under this core's key root.",
+    );
+    // A ready act is offered forced too (the core refuses it unless forced).
+    expect(button("Retire k-new").disabled).toBe(false);
+    expect(button("Retire now: force the retirement of k-new")).toBeTruthy();
+    expect(button("Generate now: force the generation of a key")).toBeTruthy();
+    // Not forced, the core refuses it: nothing written.
+    fireEvent.click(button("Retire k-new"));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Retire k-new?" })).getByRole("button", { name: "Retire" }));
+    expect((await screen.findByTestId("act-refused")).textContent).toContain("A change of the key root is declared: the keys are rotated only forced");
+    expect(s.signingKeys).toHaveLength(3);
+    // A force for the publication wait: the confirmation names the wait and the change, the kid typed.
+    fireEvent.click(button("Promote now: force the promotion of k-new"));
+    const dialog = await screen.findByRole("dialog", { name: "Force the promotion of k-new?" });
+    const text = within(dialog).getByTestId("force-dialog").textContent ?? "";
+    expect(text).toMatch(/The publication wait is not over \(4:(30|29|28) left\)/);
+    expect(text).toContain("A change of the key root is declared: the row is written under this core's key root");
+    fireEvent.change(within(dialog).getByLabelText("Type k-new to confirm"), { target: { value: "generate" } });
+    expect((within(dialog).getByRole("button", { name: "Force it" }) as HTMLButtonElement).disabled).toBe(true);
+    typeAndForce(dialog, "k-new");
+    await waitFor(() => expect(screen.getByTestId("act-done").textContent).toContain("k-new signs from now on."));
+    expect(screen.getByTestId("act-done").textContent).toContain("Forced: the declared change of the key root, the publication wait (recorded).");
+    expect(screen.getByTestId("act-warning").textContent).toContain("written during a declared change of the key root (forced)");
+    expect(sent).toEqual([
+      { path: "admin/oauth/signing-keys/retire", body: { kid: "k-new", ifRev: 3 } },
+      { path: "admin/oauth/signing-keys/promote", body: { kid: "k-new", ifRev: 3, force: true } },
+    ]);
+    expect(s.signingKeys[0].kid).toBe("k-new");
   });
 
   it("[PBSK23] a link to the section (#signing-keys) brings it into view", async () => {

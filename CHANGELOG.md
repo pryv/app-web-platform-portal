@@ -27,8 +27,13 @@ release the new parts are not offered: its list has neither key, so the section 
   countdown ends, every 15 s while a core has not followed, and on "Read again"; the outcome of an act stays and
   takes the focus. The owner acts (`config:security` and `oauthClients:write`); the others read. The answers' named
   public members only are kept, their texts checked (a kid by the core's rule, a thumbprint of 43 base64url
-  characters, a text holding key material withheld, long texts cut): no private key reaches the page. An act
-  refused during a declared change of the key root says so and is not offered forced.
+  characters, a text holding key material withheld, long texts cut): no private key reaches the page. While a
+  change of the key root is declared (`keyRootChangeDeclared` in the core's answer), the section says that every
+  act is refused unless forced (`node bin/keys.js change-root status`) and offers each act forced; an act refused
+  for it (409 `platform-config-key-root-change-declared`) is offered forced too. The confirmation of any force
+  during a change, a force for a wait included, adds that the row is written under this core's key root and that
+  the cores still under the other root cannot open it until they are switched; the answer names the change among
+  the lifted guards and says the core's warning.
 - `oauth.extensionOptions`: set or replaced in a JSON editor (masked as typed, never prefilled, sent once after the
   second factor, dropped with the dialog), checked before anything is sent (an object; no member named `__proto__`,
   `constructor` or `prototype`, nor holding ":"; 8 levels; 16 KiB; no number JSON cannot carry, such as `1e999`); the
