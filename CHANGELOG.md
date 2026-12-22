@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.16.0 - 2026-12-22
 
-OpenID Connect signing keys and the OAuth extension's options from the portal, for the open-pryv.io release after
-2.0.0-rc.110. Server snapshot and key descriptions from that core's branch (`f9fd9dae`). Against a core of an earlier
-release the new parts are not offered: its list has neither key, so the section is not drawn.
+OpenID Connect signing keys and the OAuth extension's options from the portal, for open-pryv.io 2.0.0-rc.111. Server
+snapshot and key descriptions from the 2.0.0-rc.111 tag (`064bcd67`). Against a core of an earlier release the new
+parts are not offered: its list has neither key, so the section is not drawn.
 
 ### Added
 
