@@ -87,7 +87,13 @@ export default function SigningKeys(props: {
   const [answeredWaits, setAnsweredWaits] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [dialog, confirm] = useConfirm();
+  // The time the countdowns count from. It moves at each tick while a wait runs, and is set again whenever a view
+  // arrives or an act is clicked: a view read after a while with no wait running (no tick) must not count from then.
   const [now, setNow] = useState(clock);
+  const clockRef = useRef(clock);
+  useEffect(() => {
+    clockRef.current = clock;
+  });
   const rootRef = useRef<HTMLDivElement>(null);
   const outcomeRef = useRef<HTMLDivElement>(null);
   // Bumped when an act ends: the focus moves to its outcome.
@@ -98,7 +104,11 @@ export default function SigningKeys(props: {
     let live = true;
     api
       .admin(SIGNING_KEYS_PATH)
-      .then((body) => live && setResult({ key, view: parseSigningKeys(body) }))
+      .then((body) => {
+        if (!live) return;
+        setNow(clockRef.current());
+        setResult({ key, view: parseSigningKeys(body) });
+      })
       // A read that fails keeps the last view on screen, with the error above it.
       .catch((err: unknown) => live && setResult((prev) => ({ key, error: safeText(err instanceof Error ? err.message : String(err)) ?? "", ...(prev?.view != null ? { view: prev.view } : {}) })));
     return () => {
@@ -210,13 +220,16 @@ export default function SigningKeys(props: {
     else refresh();
   };
 
-  /** The state of an act now: the view's, the wait the core answered when it is longer, and for a promote the JWK Sets read. */
-  function stateOf(act: SigningAct, k: StoredKey | null): ActState {
+  /**
+   * The state of an act at `at` (default: the countdowns' time): the view's, the wait the core answered when it is
+   * longer, and for a promote the JWK Sets read.
+   */
+  function stateOf(act: SigningAct, k: StoredKey | null, at = now): ActState {
     if (view == null) return { state: "never", why: "unreadable" };
-    const base = act === "generate" ? generateState(view) : act === "promote" ? promoteState(view, k as StoredKey, now) : retireState(view, k as StoredKey, now);
+    const base = act === "generate" ? generateState(view) : act === "promote" ? promoteState(view, k as StoredKey, at) : retireState(view, k as StoredKey, at);
     const until = answeredWaits[waitKey(act, k?.kid ?? null)];
-    if (until != null && until > now && (base.state === "ready" || (base.state === "wait" && base.secondsLeft * 1000 < until - now))) {
-      return { state: "wait", secondsLeft: Math.ceil((until - now) / 1000) };
+    if (until != null && until > at && (base.state === "ready" || (base.state === "wait" && base.secondsLeft * 1000 < until - at))) {
+      return { state: "wait", secondsLeft: Math.ceil((until - at) / 1000) };
     }
     if (act === "promote" && k != null && base.state === "ready") {
       const p = publicationOf(k.kid);
@@ -226,14 +239,14 @@ export default function SigningKeys(props: {
     return base;
   }
 
-  /** What breaks when the act is forced now: from the view, the JWK Sets read and the refusal (the confirmation of `force`). */
-  function forceLines(act: SigningAct, k: StoredKey | null, refusal: ActRefusal | null): ReactNode[] {
+  /** What breaks when the act is forced at `at`: from the view, the JWK Sets read and the refusal (the confirmation of `force`). */
+  function forceLines(act: SigningAct, k: StoredKey | null, refusal: ActRefusal | null, at: number): ReactNode[] {
     const lines: ReactNode[] = [];
     const kid = k?.kid ?? "";
     const refusedCores = refusal != null && "cores" in refusal ? refusal.cores : [];
     const earlierAll = uniq([...earlier, ...(refusal?.kind === "cores-behind" ? refusedCores : [])]);
     const behindAll = uniq([...behind, ...(refusal?.kind === "not-published" || refusal?.kind === "in-use" ? refusedCores : [])]);
-    const s = stateOf(act, k);
+    const s = stateOf(act, k, at);
     const answeredLeft = refusal != null && "secondsLeft" in refusal && refusal.secondsLeft != null ? refusal.secondsLeft : 0;
     const left = Math.max(s.state === "wait" ? s.secondsLeft : 0, answeredLeft);
     // During a declared change of the key root, the same force also writes the row under this core's key root.
@@ -275,7 +288,7 @@ export default function SigningKeys(props: {
     return lines;
   }
 
-  async function confirmAct(act: SigningAct, k: StoredKey | null, force: boolean, refusal: ActRefusal | null): Promise<boolean> {
+  async function confirmAct(act: SigningAct, k: StoredKey | null, force: boolean, refusal: ActRefusal | null, at: number): Promise<boolean> {
     const first = act === "generate" && view?.stored?.length === 0;
     const kid = k?.kid ?? "";
     const unread = act === "promote" && !force ? publicationOf(kid).unread : [];
@@ -287,7 +300,7 @@ export default function SigningKeys(props: {
             <>
               <p className="mb-2 font-medium">{t("signingKeys.force.intro")}</p>
               <ul className="mb-2 list-disc pl-6">
-                {forceLines(act, k, refusal).map((l, i) => (
+                {forceLines(act, k, refusal, at).map((l, i) => (
                   <li key={i}>{l}</li>
                 ))}
               </ul>
@@ -346,7 +359,10 @@ export default function SigningKeys(props: {
 
   async function runAct(act: SigningAct, k: StoredKey | null, force: boolean, refusal: ActRefusal | null = null) {
     if (view == null) return;
-    if (!(await confirmAct(act, k, force, refusal))) return;
+    // The confirmation and the rows count from the same time: the clock at the click.
+    const at = clock();
+    setNow(at);
+    if (!(await confirmAct(act, k, force, refusal, at))) return;
     setMessage(null);
     setBusy(true);
     setLiftable(null);
@@ -369,6 +385,7 @@ export default function SigningKeys(props: {
         ),
       });
       setAnsweredWaits({});
+      setNow(clock());
       setResult({ key: `${coreId}:${round + 1}`, view: answer.view });
       setRound((r) => r + 1);
       props.onChanged?.();

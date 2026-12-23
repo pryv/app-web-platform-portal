@@ -95,11 +95,14 @@ function recording(sent: Sent, wrapGet?: (body: unknown) => unknown, onAct?: (ca
 
 const asState = (s: ConfigMockState) => s as unknown as Record<string, unknown>;
 
-function open(state: ConfigMockState, opts: Partial<HarnessOptions> & { blocked?: string | null; mock?: ModuleMock; jwksOf?: (c: CoreRef) => Promise<JwksRead>; pollMs?: number } = {}) {
+function open(
+  state: ConfigMockState,
+  opts: Partial<HarnessOptions> & { blocked?: string | null; mock?: ModuleMock; jwksOf?: (c: CoreRef) => Promise<JwksRead>; pollMs?: number; tickMs?: number } = {},
+) {
   const clock = () => Date.now() + state.clockOffset;
-  const { blocked = null, jwksOf, pollMs, ...rest } = opts;
+  const { blocked = null, jwksOf, pollMs, tickMs = 20, ...rest } = opts;
   const page = (
-    <SigningKeys blocked={blocked} clock={clock} tickMs={20} pollMs={pollMs} jwksOf={jwksOf ?? ((c) => Promise.resolve(mockJwks(asState(state), c.id)))} />
+    <SigningKeys blocked={blocked} clock={clock} tickMs={tickMs} pollMs={pollMs} jwksOf={jwksOf ?? ((c) => Promise.resolve(mockJwks(asState(state), c.id)))} />
   );
   return renderModulePage(page, { mock: configMock, permissions: OWNER, cores: [CORE_A], state: asState(state), ...rest });
 }
@@ -771,6 +774,43 @@ describe("[PBSK] OpenID Connect signing keys", () => {
       { path: "admin/oauth/signing-keys/promote", body: { kid: "k-new", ifRev: 3, force: true } },
     ]);
     expect(s.signingKeys[0].kid).toBe("k-new");
+  });
+
+  it("[PBSKC] a countdown drawn from a new view counts from the time it arrives, not from the last tick: the row, the force dialog and the core agree", async () => {
+    const now = Date.now();
+    const s = seeded((x) =>
+      withKeys(x, [
+        { kid: "k-sign", thumbprint: TP_SIGN, createdAt: now - 2 * DAY, signingSince: now - DAY },
+        { kid: "k-new", thumbprint: TP_NEW, createdAt: now - DAY },
+      ]),
+    );
+    // The countdowns do not tick during the test (a timer held back, as in a tab in the background).
+    open(s, { tickMs: 600_000, pollMs: 600_000 });
+    await section();
+    await waitFor(() => expect(button("Promote k-new").disabled).toBe(false));
+    // Two minutes go by with no wait running, then a key is generated: its publication wait is the core's 5:30.
+    s.clockOffset = 120_000;
+    fireEvent.click(button("Generate a key"));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Generate a signing key?" })).getByRole("button", { name: "Generate a key" }));
+    await waitFor(() => expect(screen.getByTestId("act-done")).toBeTruthy());
+    const kid = s.signingKeys[2].kid;
+    await waitFor(() => expect(screen.getByTestId(`wait-promote-${kid}`)).toBeTruthy());
+    expect(screen.getByTestId(`wait-promote-${kid}`).textContent).toMatch(/^in 5:(30|29)$/);
+    // The force dialog says the same wait.
+    fireEvent.click(button(`Promote now: force the promotion of ${kid}`));
+    const dialog = await screen.findByRole("dialog", { name: `Force the promotion of ${kid}?` });
+    expect(within(dialog).getByTestId("force-dialog").textContent).toMatch(/The publication wait is not over \(5:(30|29|28) left\)/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Two more minutes, then k-new is promoted: the former key waits the core's 1:01:30 (3690 s) for its ID tokens.
+    s.clockOffset = 240_000;
+    fireEvent.click(button("Promote k-new"));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Promote k-new?" })).getByRole("button", { name: "Promote" }));
+    await waitFor(() => expect(screen.getByTestId("act-done").textContent).toContain("k-new signs from now on."));
+    await waitFor(() => expect(stateText("k-sign")).toMatch(/^retiring until/));
+    expect(screen.getByTestId("wait-retire-k-sign").textContent).toMatch(/^in 1:01:(30|29)$/);
+    // The generated key has 3:30 left of its 5:30.
+    expect(screen.getByTestId(`wait-promote-${kid}`).textContent).toMatch(/^in 3:(30|29)$/);
   });
 
   it("[PBSK23] a link to the section (#signing-keys) brings it into view", async () => {
