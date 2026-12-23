@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, FormField, Notice, Table, TextInput, usePortal, type Column } from "../../contract";
+import { Button, Checkbox, FormField, Notice, Table, TextInput, usePortal, type Column } from "../../contract";
 import { EVENT_TYPES, getPublisher, isGenuineNotice, requestPublisher, SPACE_STREAM_ID, streamEvents, type DevEvent, type EventWindow, type PublisherAnswer } from "../my-apps/devApi";
 import { devErrorText, formatTime, isUnavailable, NS as DEV, useLoad } from "../my-apps/logic";
 import { DeveloperGate, DevError, Loading, WindowFull } from "../my-apps/parts";
@@ -156,10 +156,7 @@ function RequestForm(props: { answer: PublisherAnswer; onDone: (text: string) =>
               {t("request.acceptActing", acting)}
             </p>
           )}
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} disabled={busy} />
-            <span>{t("request.accept", { version: terms.version })}</span>
-          </label>
+          <Checkbox checked={accept} onChange={(e) => setAccept(e.target.checked)} disabled={busy} label={t("request.accept", { version: terms.version })} />
         </div>
       )}
       <Button type="submit" disabled={busy || nameProblem != null || (terms != null && !accept)}>
@@ -176,7 +173,7 @@ function Decisions(props: { decisions: PublisherAnswer["publisher"]["decisions"]
   const rows = [...props.decisions].reverse().map((d, i) => ({ ...d, key: String(i) }));
   const columns: Column<(typeof rows)[number]>[] = [
     { key: "at", header: t("decisions.at"), render: (d) => formatTime(d.at) },
-    { key: "change", header: t("decisions.change"), render: (d) => `${t(`status.${d.from}`, { defaultValue: d.from })} -> ${t(`status.${d.to}`, { defaultValue: d.to })}` },
+    { key: "change", header: t("decisions.change"), render: (d) => t("decisions.changeTo", { from: t(`status.${d.from}`, { defaultValue: d.from }), to: t(`status.${d.to}`, { defaultValue: d.to }) }) },
     { key: "reason", header: t("decisions.reason"), render: (d) => (d.reason === "request" ? request : d.reason) },
   ];
   return (

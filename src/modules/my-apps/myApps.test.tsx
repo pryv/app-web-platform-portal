@@ -283,6 +283,44 @@ describe("[PDMA] my apps", () => {
     expect((created.content as { scope: string[] }).scope).toEqual(["read:sleep", "read:mood"]);
     expect(await screen.findByText(/It changes: scope\./)).toBeTruthy();
   });
+
+  it("[PDMA15] replacing a secret keeps the current one a day by default; stopping it at once is the last choice, warned, and confirmed in red", async () => {
+    const h = renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/app#id=dev-step-counter" });
+    fireEvent.click(await screen.findByRole("button", { name: "Replace the secret" }));
+    const dialog = await screen.findByRole("dialog", { name: "Replace the secret of Step counter?" });
+    const keep = within(dialog).getByLabelText("Keep the current secret accepted") as HTMLSelectElement;
+    expect(keep.value).toBe("86400");
+    const options = Array.from(keep.options).map((o) => o.textContent);
+    expect(options.at(-1)).toBe("No: it stops working now");
+    expect(within(dialog).queryByTestId("rotate-now-warning")).toBeNull();
+    const buttons = within(dialog).getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual(["Cancel", "Replace"]);
+    expect(buttons[1].className).not.toContain("bg-danger-fill");
+    fireEvent.change(keep, { target: { value: "0" } });
+    expect(within(dialog).getByTestId("rotate-now-warning").textContent).toMatch(/stops working at once.*This cannot be undone\.$/);
+    expect(within(dialog).getByRole("button", { name: "Replace" }).className).toContain("bg-danger-fill");
+    fireEvent.change(keep, { target: { value: "86400" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Replace" }));
+    await screen.findByRole("region", { name: "Client secret" });
+    expect(h.bodies.at(-1)).toEqual({ keepPreviousSeconds: 86400 });
+  });
+
+  it("[PDMA16] dates in the portal's one format (UTC); the delete act opens its confirmation from an outlined button; status changes read with an arrow", async () => {
+    renderDevPages({
+      mock,
+      routes: ROUTES,
+      path: "/developer/apps/app#id=dev-step-counter",
+      state: seeded((s) => {
+        s.apps["dev-step-counter"].statusLog = [{ at: Date.UTC(2026, 10, 28, 10, 0), by: "id-owner", from: "active", to: "suspended", reason: "suspend" }];
+      }),
+    });
+    const del = await screen.findByRole("button", { name: "Delete the application" });
+    expect(del.className).toContain("border-danger");
+    expect(del.className).not.toContain("bg-danger-fill");
+    expect(screen.getByText("2026-11-28 10:00 UTC")).toBeTruthy();
+    expect(screen.getByText("active → suspended")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("->");
+  });
 });
 
 const SPACE = ":_cmc:apps:pryv-platform-portal";

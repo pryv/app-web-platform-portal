@@ -33,7 +33,8 @@
     "endBody": "The member loses this team's stream, and the accesses the group gave them elsewhere are removed.",
     "endBodyTeams_one": "The membership reaches {{count}} team: the member loses it, and the accesses the group gave them elsewhere are removed.",
     "endBodyTeams_other": "The membership reaches {{count}} teams of this account: ending it removes the member from all of them, and the accesses the group gave them elsewhere are removed.",
-    "ended": "Membership of {{member}} ended: the platform removes its accesses."
+    "endUndo": "Undo: the member asks to join again, and you approve the request.",
+    "ended":"Membership of {{member}} ended: the platform removes its accesses."
   },
   "join": {
     "title": "Add a member",

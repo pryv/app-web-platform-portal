@@ -30,6 +30,15 @@ describe("[PDPB] publisher", () => {
     expect(screen.getByText("1 event of this type was not written by the platform: not shown.")).toBeTruthy();
   });
 
+  it("[PDPB11] the history reads each change with an arrow, and dates in the portal's one format (UTC)", async () => {
+    renderDevPages({ mock, routes: ROUTES });
+    const history = (await screen.findAllByRole("table"))[0];
+    expect(within(history).getAllByText(/^.+ → .+$/).length).toBeGreaterThan(0);
+    expect(history.textContent).not.toContain("->");
+    expect(within(history).getAllByText(/^\d{4}-\d\d-\d\d \d\d:\d\d UTC$/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/^Version 2, accepted on \d{4}-\d\d-\d\d \d\d:\d\d UTC$/)).toBeTruthy();
+  });
+
   it("[PDPB2] a first request: the name asked for and the current terms version, accepted first", async () => {
     const h = renderDevPages({ mock, routes: ROUTES, state: seeded((s) => (s.publisher = null)) });
     const form = await screen.findByRole("form", { name: "Ask for a validation" });

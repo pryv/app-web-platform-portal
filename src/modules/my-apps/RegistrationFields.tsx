@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { FormField, Select, TextArea, TextInput } from "../../contract";
+import { Checkbox, FormField, Select, TextArea, TextInput } from "../../contract";
 import { NS } from "./logic";
 import { APPLICATION_TYPES, AUTH_METHODS, type FormProblems, type RegistrationForm } from "./registration";
 
@@ -63,10 +63,7 @@ export default function RegistrationFields(props: {
           <TextInput value={form.jwksUri} onChange={(e) => set("jwksUri", e.target.value)} autoComplete="off" />
         </FormField>
       )}
-      <label className="mb-3 flex items-center gap-2">
-        <input type="checkbox" checked={form.refreshToken} onChange={(e) => set("refreshToken", e.target.checked)} />
-        <span>{t("form.refreshToken")}</span>
-      </label>
+      <Checkbox className="mb-3" checked={form.refreshToken} onChange={(e) => set("refreshToken", e.target.checked)} label={t("form.refreshToken")} />
       <FormField label={t("form.applicationType")}>
         <Select value={form.applicationType} onChange={(e) => set("applicationType", e.target.value)}>
           {APPLICATION_TYPES.map((v) => (
@@ -111,11 +108,17 @@ function AudienceChoices(props: { choices: readonly string[]; value: string; onC
       <legend className="font-medium">{t("form.audiences")}</legend>
       {props.choices.length === 0 && extra.length === 0 && <p className="text-sm text-muted">{t("form.audiencesNone")}</p>}
       {[...props.choices, ...extra].map((a) => (
-        <label key={a} className="flex items-center gap-2">
-          <input type="checkbox" checked={selected.includes(a)} onChange={(e) => toggle(a, e.target.checked)} />
-          <code className="break-all">{a}</code>
-          {extra.includes(a) && <span className="text-sm text-danger">{t("form.audienceNotOffered")}</span>}
-        </label>
+        <Checkbox
+          key={a}
+          checked={selected.includes(a)}
+          onChange={(e) => toggle(a, e.target.checked)}
+          label={
+            <>
+              <code className="break-all">{a}</code>
+              {extra.includes(a) && <span className="ml-2 text-sm text-danger">{t("form.audienceNotOffered")}</span>}
+            </>
+          }
+        />
       ))}
       <span className="mt-1 block text-sm text-muted">{t("form.audiencesChoiceHint")}</span>
       {props.error != null && (

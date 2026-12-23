@@ -8,8 +8,9 @@ import { AppPicker, DeveloperGate, DevError, LevelBadge, Loading, OtherPublisher
 import { threadOf, type ThreadEntry as Entry } from "./thread";
 
 /**
- * The review thread of an application (`apps/review#id=<clientId>`): the
- * reviewers' decisions and the team's messages, on the app's stream.
+ * The team notes of an application (`apps/review#id=<clientId>`): the
+ * reviewers' decisions and the team's messages, on the app's stream. The
+ * messages are seen by the team only, never sent to the reviewers.
  *
  * A decision is shown only when the core wrote it: `createdBy` and
  * `modifiedBy` both `system`, a value no access can write. The team may
@@ -28,7 +29,10 @@ export default function ReviewThreadPage() {
   return (
     <DeveloperGate>
       <section>
-        <h1 className="mb-2 text-2xl font-medium">{t("title")}</h1>
+        <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
+        <p className="mb-3 text-muted" data-testid="team-notes-intro">
+          {t("intro")}
+        </p>
         {id === "" ? <AppPicker to={(clientId) => paths.review(clientId)} title={t("pick")} /> : <Thread key={id} id={id} />}
       </section>
     </DeveloperGate>

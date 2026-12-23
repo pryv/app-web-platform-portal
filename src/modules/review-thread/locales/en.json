@@ -1,6 +1,7 @@
 {
-  "nav": "Review thread",
-  "title": "Review thread",
+  "nav": "Team notes",
+  "title": "Team notes",
+  "intro": "Notes your team writes about an application, next to the reviewers' decisions. The notes are visible to your team only: they are not sent to the reviewers.",
   "pick": "Choose an application:",
   "state": {
     "title": "Where the review stands",

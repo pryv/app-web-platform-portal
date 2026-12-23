@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { Button, Notice, Table, useConfirm, usePortal, useSelection, type Column } from "../../contract";
 import { appName, appStreamId, ensureAppStream, getApp, type App } from "../my-apps/devApi";
-import { devErrorText, formatTime, NS as DEV, paths, useLoad } from "../my-apps/logic";
+import { devErrorText, formatTime, ID_CELL, NS as DEV, paths, useLoad } from "../my-apps/logic";
 import { ActingNote, AppPicker, DeveloperGate, DevError, Loading, OtherPublisherHint } from "../my-apps/parts";
 import { appStreamExists, endMembership, listMembers, memberLabel, type TeamMember } from "./team";
 
@@ -83,6 +83,7 @@ function Team(props: { id: string }) {
         <>
           <p>{m.teams.length > 1 ? t("members.endBodyTeams", { count: m.teams.length }) : t("members.endBody")}</p>
           <ActingNote />
+          <p className="mt-2">{t("members.endUndo")}</p>
         </>
       ),
       confirmLabel: t("members.end"),
@@ -102,7 +103,7 @@ function Team(props: { id: string }) {
       header: t("members.col.member"),
       render: (m) => (
         <>
-          <span className="break-all">{memberLabel(m, t("members.unknown"))}</span>
+          <span className={ID_CELL}>{memberLabel(m, t("members.unknown"))}</span>
           {m.displayName != null && <span className="ml-2 text-muted">{m.displayName}</span>}
         </>
       ),
@@ -122,7 +123,7 @@ function Team(props: { id: string }) {
         m.scopeStreamId == null ? (
           <span className="text-sm text-muted">{t("members.noScope")}</span>
         ) : (
-          <Button variant="secondary" disabled={busy} onClick={() => end(m)} aria-label={t("members.endFor", { member: memberLabel(m, t("members.unknown")) })}>
+          <Button variant="danger-outline" disabled={busy} onClick={() => end(m)} aria-label={t("members.endFor", { member: memberLabel(m, t("members.unknown")) })}>
             {t("members.end")}
           </Button>
         ),

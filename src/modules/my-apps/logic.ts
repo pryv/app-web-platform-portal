@@ -115,9 +115,11 @@ export function useLoad<T>(load: () => Promise<T>, deps: readonly unknown[]) {
   return { data: current?.data, error: current?.error, loading: current == null, last, reload };
 }
 
-export function formatTime(ms: number | null | undefined): string {
-  return typeof ms === "number" && Number.isFinite(ms) && ms > 0 ? new Date(ms).toLocaleString() : "-";
-}
+/** The portal's one time format (UTC), for the developer pages. */
+export { formatTime } from "../../contract";
+
+/** Classes of an identifier in a table cell: never broken on a wide table, broken anywhere only when the rows stack. */
+export const ID_CELL = "md:whitespace-nowrap max-md:break-all";
 
 /** Router paths of the developer pages (ids in the URL fragment, never the query string). */
 export const paths = {

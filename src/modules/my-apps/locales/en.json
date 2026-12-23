@@ -65,7 +65,7 @@
     "clientId": "Client id:",
     "clientIdUnknown": "The platform's answer could not be read: find the new application in the list.",
     "leaveTitle": "Leave without the secret?",
-    "leaveBody": "The secret is shown only here, this once. Leaving the page drops it: copy it first.",
+    "leaveBody": "The secret is shown only here, this once. Leaving the page drops it: copy it first. This cannot be undone.",
     "leave": "Leave the page",
     "label": "Secret",
     "copy": "Copy",
@@ -166,7 +166,7 @@
     "reloadFailed": "The application could not be read again: what is shown may be out of date.",
     "links": "Application pages",
     "team": "Team",
-    "thread": "Review thread"
+    "thread": "Team notes"
   },
   "preview": {
     "title": "What users see at consent",
@@ -190,7 +190,7 @@
     "noneReviewed": "No change waits for a reviewer.",
     "withdraw": "Withdraw the request",
     "withdrawTitle": "Withdraw the review request of {{name}}?",
-    "withdrawBody": "Only the request is taken back: nothing already applied is rolled back.",
+    "withdrawBody": "Only the request is taken back: nothing already applied is rolled back. Undo: submit the draft again.",
     "withdrawn": "Review request withdrawn.",
     "nothing": "No review request was waiting.",
     "submittedBy": {
@@ -225,6 +225,7 @@
       "86400": "One day",
       "604800": "Seven days"
     },
+    "keepNowWarning": "The current secret stops working at once: your application's sign-ins and token refreshes fail until it is redeployed with the new secret. This cannot be undone.",
     "rotateConfirm": "Replace",
     "cancel": "Cancel",
     "rotated": "Secret replaced."
@@ -285,6 +286,7 @@
     "change": "Status",
     "note": "Reviewer's note",
     "fields": "(fields: {{fields}})",
+    "changeTo": "{{from}} → {{to}}",
     "empty": "Nothing recorded yet.",
     "acts": {
       "developer-submit": "Draft applied",

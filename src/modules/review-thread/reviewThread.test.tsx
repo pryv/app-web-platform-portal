@@ -42,6 +42,12 @@ describe("[PDRT] review thread", () => {
     expect(sent).toMatchObject({ type: "oauth-app/message", streamIds: [":_cmc:apps:pryv-platform-portal:dev-step-counter"], content: { text: "Fixed the scope, please submit." } });
   });
 
+  it("[PDRT5] named Team notes, and says the notes are visible to the team only", async () => {
+    renderDevPages({ mock, routes: ROUTES });
+    expect(await screen.findByRole("heading", { level: 1, name: "Team notes" })).toBeTruthy();
+    expect(screen.getByTestId("team-notes-intro").textContent).toMatch(/visible to your team only/);
+  });
+
   it("[PDRT4] a decision counts only with createdBy and modifiedBy both system", () => {
     const ev = (id: string, createdBy: string, modifiedBy: string, type = "oauth-app/decision"): DevEvent => ({
       id,

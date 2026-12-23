@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { Button, Notice, Table, usePortal, type Column } from "../../contract";
 import { appName, createApp, getPublisher, listApps, type App, type Creation } from "./devApi";
-import { creationBlock, devErrorText, formatTime, isUnavailable, NS, paths, useLoad } from "./logic";
+import { creationBlock, devErrorText, formatTime, ID_CELL, isUnavailable, NS, paths, useLoad } from "./logic";
 import { DeveloperGate, DevError, LevelBadge, Loading, SecretPanel } from "./parts";
 import { emptyForm, formProblems, registrationFromForm } from "./registration";
 import RegistrationFields from "./RegistrationFields";
@@ -44,7 +44,7 @@ function Apps() {
         </Link>
       ),
     },
-    { key: "clientId", header: t("apps.col.clientId"), render: (a) => <code className="break-all">{a.clientId}</code> },
+    { key: "clientId", header: t("apps.col.clientId"), render: (a) => <code className={ID_CELL}>{a.clientId}</code> },
     { key: "level", header: t("apps.col.level"), render: (a) => <LevelBadge level={a.validation.level} /> },
     { key: "status", header: t("apps.col.status"), render: (a) => t(`status.${a.status}`, { defaultValue: a.status }) },
     {

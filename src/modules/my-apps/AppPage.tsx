@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
-import { Button, FormField, Modal, Notice, Select, Table, TextArea, useConfirm, usePortal, useSelection, type Column } from "../../contract";
+import { Button, Checkbox, FormField, Modal, Notice, Select, Table, TextArea, useConfirm, usePortal, useSelection, type Column } from "../../contract";
 import {
   appName,
   appStreamId,
@@ -252,7 +252,7 @@ function AppView(props: { id: string }) {
 
       <h2 className="mb-2 mt-6 text-lg font-medium">{t("delete.section")}</h2>
       <p className="mb-2 text-sm text-muted">{t("delete.hint")}</p>
-      <Button variant="danger" disabled={busy} onClick={remove}>
+      <Button variant="danger-outline" disabled={busy} onClick={remove}>
         {t("delete.button")}
       </Button>
     </>
@@ -279,9 +279,18 @@ function ConsentPreview(props: { app: App }) {
   );
 }
 
+/**
+ * How long the current secret stays accepted after a replacement, in seconds.
+ * One day by default: a live application keeps signing users in while it is
+ * redeployed with the new secret. "Now" comes last and is warned about.
+ */
+const KEEP_CHOICES = [3600, 86400, 604800, 0] as const;
+const KEEP_DEFAULT = 86400;
+
 function RotateDialog(props: { name: string; onClose: () => void; onRotate: (keepPreviousSeconds: number) => void }) {
   const { t } = useTranslation(NS);
-  const [keep, setKeep] = useState("0");
+  const [keep, setKeep] = useState(String(KEEP_DEFAULT));
+  const now = keep === "0";
   return (
     <Modal
       open
@@ -292,7 +301,7 @@ function RotateDialog(props: { name: string; onClose: () => void; onRotate: (kee
           <Button variant="secondary" onClick={props.onClose}>
             {t("credentials.cancel")}
           </Button>
-          <Button variant="danger" onClick={() => props.onRotate(Number(keep))}>
+          <Button variant={now ? "danger" : "primary"} onClick={() => props.onRotate(Number(keep))}>
             {t("credentials.rotateConfirm")}
           </Button>
         </>
@@ -302,13 +311,18 @@ function RotateDialog(props: { name: string; onClose: () => void; onRotate: (kee
       <ActingNote />
       <FormField label={t("credentials.keep")}>
         <Select value={keep} onChange={(e) => setKeep(e.target.value)}>
-          {[0, 3600, 86400, 604800].map((s) => (
+          {KEEP_CHOICES.map((s) => (
             <option key={s} value={String(s)}>
               {t(`credentials.keepOptions.${s}`)}
             </option>
           ))}
         </Select>
       </FormField>
+      {now && (
+        <Notice tone="warning">
+          <span data-testid="rotate-now-warning">{t("credentials.keepNowWarning")}</span>
+        </Notice>
+      )}
     </Modal>
   );
 }
@@ -443,12 +457,7 @@ function DraftEditor(props: {
         <Button variant="secondary" disabled={props.busy || (!dirty && draftRegistration != null)} onClick={save}>
           {t("draft.save")}
         </Button>
-        {!app.reviewStands && (
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={requestReview} onChange={(e) => setRequestReview(e.target.checked)} />
-            {t("draft.requestReview")}
-          </label>
-        )}
+        {!app.reviewStands && <Checkbox className="text-sm" checked={requestReview} onChange={(e) => setRequestReview(e.target.checked)} label={t("draft.requestReview")} />}
         <Button disabled={props.busy || dirty || draftRegistration == null} onClick={submit}>
           {t("draft.submit")}
         </Button>
@@ -530,7 +539,7 @@ function History(props: { log: AppLogEntry[] }) {
   const columns: Column<AppLogEntry & { key: string }>[] = [
     { key: "at", header: t("history.at"), render: (e) => formatTime(e.at) },
     { key: "act", header: t("history.act"), render: (e) => t(`history.acts.${e.reason}`, { defaultValue: e.reason }) },
-    { key: "change", header: t("history.change"), render: (e) => (e.from === e.to ? e.to : `${e.from} -> ${e.to}`) },
+    { key: "change", header: t("history.change"), render: (e) => (e.from === e.to ? e.to : t("history.changeTo", { from: e.from, to: e.to })) },
     {
       key: "note",
       header: t("history.note"),

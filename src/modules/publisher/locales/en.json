@@ -63,6 +63,7 @@
     "title": "History",
     "at": "When",
     "change": "Validation",
+    "changeTo": "{{from}} → {{to}}",
     "reason": "Reason",
     "yourRequest": "Your request",
     "accountRequest": "Request of {{account}}",

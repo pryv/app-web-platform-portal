@@ -34,6 +34,16 @@ describe("[PDAT] app team", () => {
     expect(stateOf(h).accesses.some((a) => a.id === "acc-member-bob")).toBe(false);
   });
 
+  it("[PDAT10] ending a membership opens from an outlined button; the confirmation says how to undo it", async () => {
+    renderDevPages({ mock, routes: ROUTES, path: "/developer/apps/team#id=dev-step-counter" });
+    const end = await screen.findByRole("button", { name: "End the membership of bob@mock.test" });
+    expect(end.className).toContain("border-danger");
+    expect(end.className).not.toContain("bg-danger-fill");
+    fireEvent.click(end);
+    const dialog = await screen.findByRole("dialog", { name: "End the membership of bob@mock.test?" });
+    expect(within(dialog).getByText("Undo: the member asks to join again, and you approve the request.")).toBeTruthy();
+  });
+
   it("[PDAT9] the core processes the revoke after answering: the member leaves the list at once, and stays out after a new read", async () => {
     const s = mock.seed?.() as DevMockState;
     s.revokeLater = true;
