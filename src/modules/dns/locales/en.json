@@ -75,9 +75,9 @@
     "takeOver": "Take over from the files",
     "takeOverId": "Take over {{type}} from the files",
     "takeOverAll": "Take over everything from the files",
-    "back": "Back to the files",
-    "backId": "Back to the files for {{type}}",
-    "backToFiles": "back to each core's files (or the generated value)",
+    "back": "Remove the stored value",
+    "backId": "Remove the stored value of {{type}}",
+    "backToFiles": "stored value removed: each core serves its files' value (or the generated one)",
     "confirmTitle": "Change the bare domain's records?",
     "confirmBody": "Every core serves the platform store's value for these types, whatever its files hold. This decides the mail, the certificate authorities or the delegation of the platform's domain. You will be asked to confirm your sign-in.",
     "confirm": "Save",
@@ -205,7 +205,7 @@
     "moved": "{{name}} moved to the platform.",
     "apexSaved": "The bare domain's {{type}} saved.",
     "apexTakenOver": "Taken over from the files: {{types}}.",
-    "apexBack": "The bare domain's {{type}} is back to each core's files.",
+    "apexBack": "The stored value of the bare domain's {{type}} is removed: each core serves its files' value (or the generated one).",
     "warnings": "Warnings"
   },
   "error": {

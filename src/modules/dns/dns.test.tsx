@@ -410,11 +410,11 @@ describe("[PCDN] DNS records", () => {
       mx: [{ priority: 10, exchange: "mx.example.net" }],
       txt: ["v=spf1 mx -all"],
     });
-    // Back to the files: the type leaves the row.
+    // Remove the stored value: the type leaves the row.
     await waitFor(() => expect(within(row(/^TXT/)).getByText("platform")).toBeTruthy());
-    fireEvent.click(await card.findByRole("button", { name: "Back to the files for MX (mail)" }));
+    fireEvent.click(await card.findByRole("button", { name: "Remove the stored value of MX (mail)" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Change the bare domain's records?" })).getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("The bare domain's MX (mail) is back to each core's files.")).toBeTruthy();
+    expect(await screen.findByText("The stored value of the bare domain's MX (mail) is removed: each core serves its files' value (or the generated one).")).toBeTruthy();
     expect(Object.keys((h.bodies.at(-1) as { records: object }).records).sort()).toEqual(["caa", "txt"]);
     // The merge itself.
     expect(mergeApex({ a: ["192.0.2.1"], soa: { minimum: 30 } }, { soa: undefined, ns: ["core-a.mock.test"] })).toEqual({ a: ["192.0.2.1"], ns: ["core-a.mock.test"] });
