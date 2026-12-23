@@ -1,7 +1,15 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, Button, FanOut, FormField, Notice, Select, Table, TextInput, useFanOut, usePortal, type CoreRef } from "../../contract";
-import { PAGE_SIZE, samePage, short, when, type ErasureEntry, type ErasureLookup, type ErasurePage } from "./api";
+import { Link } from "react-router-dom";
+import { ApiError, Button, FanOut, FormField, Notice, Select, Table, TextInput, Time, useFanOut, usePortal, type CoreRef } from "../../contract";
+import { PAGE_SIZE, samePage, short, type ErasureEntry, type ErasureLookup, type ErasurePage } from "./api";
+
+/** The text of a failed call: a network failure is not a refusal. */
+function failure(err: unknown, t: (k: string, o?: Record<string, unknown>) => string, core: string): string {
+  if (err instanceof ApiError && err.status === 0 && err.id === "unreachable") return t("unreachable", { core });
+  if (err instanceof ApiError && err.notHere) return t("notHere");
+  return err instanceof Error ? err.message : String(err);
+}
 
 function ErasureTable(props: { rows: readonly ErasureEntry[] }) {
   const { t } = useTranslation("erasures");
@@ -11,12 +19,12 @@ function ErasureTable(props: { rows: readonly ErasureEntry[] }) {
       rowKey={(e) => `${e.userIdHash}:${e.deletedAt}`}
       empty={t("empty")}
       columns={[
-        { key: "deletedAt", header: t("col.deletedAt"), render: (e) => when(e.deletedAt) },
+        { key: "deletedAt", header: t("col.deletedAt"), render: (e) => <Time ms={e.deletedAt} /> },
         { key: "trigger", header: t("col.trigger") },
         { key: "coreId", header: t("col.core"), render: (e) => e.coreId ?? "-" },
         { key: "auditMode", header: t("col.auditMode"), render: (e) => t(`auditMode.${e.auditMode}`) },
         { key: "steps", header: t("col.steps"), render: (e) => String(e.stepsCompleted.length) },
-        { key: "restoredAt", header: t("col.restored"), render: (e) => (e.restoredAt != null ? when(e.restoredAt) : "-") },
+        { key: "restoredAt", header: t("col.restored"), render: (e) => <Time ms={e.restoredAt} /> },
         { key: "userIdHash", header: t("col.account"), render: (e) => <span title={e.userIdHash}>{short(e.userIdHash)}</span> },
       ]}
     />
@@ -40,7 +48,7 @@ function CorePages(props: { core: CoreRef; first: ErasurePage; since: number | n
       setRows((r) => [...r, ...page.erasures]);
       setNext(page.next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(failure(err, t, props.core.id));
     }
   }
   return (
@@ -79,7 +87,13 @@ export default function ErasuresPage() {
   return (
     <section>
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
-      <p className="mb-4 text-muted">{t("intro")}</p>
+      <p className="mb-1 max-w-prose text-muted">{t("intro")}</p>
+      <p className="mb-4 max-w-prose">
+        {t("toErase")}{" "}
+        <Link to="/users" className="text-primary underline">
+          {t("toEraseLink")}
+        </Link>
+      </p>
       <Lookup />
       <form
         className="mb-4 flex flex-wrap items-end gap-2"
@@ -89,7 +103,7 @@ export default function ErasuresPage() {
           setSince(ms != null && Number.isFinite(ms) ? ms : null);
         }}
       >
-        <div className="grow">
+        <div>
           <FormField label={t("since")}>
             <TextInput type="date" value={sinceDraft} onChange={(e) => setSinceDraft(e.target.value)} />
           </FormField>
@@ -113,7 +127,7 @@ export default function ErasuresPage() {
 
 function Lookup() {
   const { t } = useTranslation("erasures");
-  const { api } = usePortal();
+  const { api, core } = usePortal();
   const [by, setBy] = useState<"username" | "userId">("username");
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
@@ -133,7 +147,7 @@ function Lookup() {
         }),
       );
     } catch (err) {
-      setError(err instanceof ApiError && err.notHere ? t("notHere") : err instanceof Error ? err.message : String(err));
+      setError(failure(err, t, core?.id ?? ""));
     } finally {
       setBusy(false);
     }
@@ -143,7 +157,7 @@ function Lookup() {
       <h2 id="erasures-lookup" className="mb-2 text-lg font-medium">
         {t("lookup.title")}
       </h2>
-      <p className="mb-3 text-muted">{t("lookup.intro")}</p>
+      <p className="mb-3 max-w-prose text-muted">{t("lookup.intro")}</p>
       {error != null && <Notice tone="danger">{error}</Notice>}
       {result != null && (
         <>

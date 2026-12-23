@@ -272,4 +272,38 @@ describe("[PCIV] invitation tokens", () => {
       await waitFor(() => expect((screen.getByRole("button", { name: `Delete token ${id}` }) as HTMLButtonElement).disabled).toBe(false));
     }
   });
+
+  it("[PCIV13] a list that cannot be read for want of an answer: said as such, creation held, tried again on request", async () => {
+    let down = true;
+    const mock = defineMock({
+      ...invitationsMock,
+      admin: (invitationsMock.admin ?? []).map((r) =>
+        r.method === "GET"
+          ? {
+              ...r,
+              handle: (call: MockCall) => {
+                if (down) throw new ApiError(0, "unreachable", "Failed to fetch");
+                return r.handle(call);
+              },
+            }
+          : r,
+      ),
+    });
+    renderModulePage(<InvitationsPage />, { mock, permissions: ALL });
+    expect(await screen.findByText(/^Could not reach core-a/)).toBeTruthy();
+    expect(screen.queryByText(/The core refused/)).toBeNull();
+    const form = screen.getByRole("form", { name: "Create invitation tokens" });
+    expect((within(form).getByRole("button", { name: "Create" }) as HTMLButtonElement).disabled).toBe(true);
+    down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect((within(form).getByRole("button", { name: "Create" }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it("[PCIV14] a deletion ends with the standard line; dates in the portal's one format", async () => {
+    const h = renderModulePage(<InvitationsPage />, { mock: invitationsMock, permissions: ALL });
+    const id = stateOf(h).rows[1].id.slice(0, 12);
+    expect((await screen.findAllByText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/)).length).toBeGreaterThan(0);
+    const body = await deleteRow(id);
+    expect(body).toMatch(/any more\.This cannot be undone\.Cancel/);
+  });
 });

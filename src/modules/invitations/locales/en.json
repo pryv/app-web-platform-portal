@@ -6,6 +6,7 @@
   "readOnly": "The operator locked invitation tokens on this core: they can be read here, not changed.",
   "noWrite": "Your roles let you read the invitation tokens on this core, not create or delete them (invitations:write, given at scope platform only).",
   "loading": "Loading...",
+  "listFailed": "Tokens are created once the list is read.",
   "stored_one": "{{count}} stored token, {{unused}} not used",
   "stored_other": "{{count}} stored tokens, {{unused}} not used",
   "none": "No stored token: registration follows invitationTokens of the configuration files.",
@@ -29,7 +30,8 @@
   },
   "action": {
     "delete": "Delete",
-    "deleteId": "Delete token {{id}}"
+    "deleteId": "Delete token {{id}}",
+    "retry": "Try again"
   },
   "form": {
     "title": "Create invitation tokens",
@@ -65,6 +67,7 @@
     "deleteTitle": "Delete the token {{id}}?",
     "deleteBody": "Nobody can register with this token any more.",
     "deleteUsedBody": "This token was already used: deleting it does not touch the account registered with it.",
+    "cannotUndo": "This cannot be undone.",
     "delete": "Delete"
   },
   "done": {
@@ -76,6 +79,8 @@
     "locked": "The operator locked invitation tokens on this core: they cannot be changed here.",
     "notHere": "Your roles do not let you do this on this core, or this token no longer exists.",
     "invalid": "The core refused the values: {{message}}",
-    "other": "The core refused: {{message}}"
+    "unreachable": "Could not reach {{core}}: no answer came back (a network failure, or the core is down).",
+    "other": "The core refused: {{message}}",
+    "failed": "The call failed: {{message}}"
   }
 }

@@ -313,10 +313,15 @@ export type Refusal =
   | { kind: "locked" }
   | { kind: "not-here" }
   | { kind: "invalid"; message: string }
+  /** No answer at all (a network failure): not a refusal. */
+  | { kind: "unreachable" }
+  /** Not an answer of the core (the portal's own failure). */
+  | { kind: "failed"; message: string }
   | { kind: "other"; message: string };
 
 export function refusalOf(err: unknown): Refusal {
-  if (!(err instanceof ApiError)) return { kind: "other", message: err instanceof Error ? err.message : String(err) };
+  if (!(err instanceof ApiError)) return { kind: "failed", message: err instanceof Error ? err.message : String(err) };
+  if (err.status === 0 && err.id === "unreachable") return { kind: "unreachable" };
   if (err.id === "observability-headers-bound") return { kind: "headers-bound" };
   if (err.id === "observability-headers-local") return { kind: "headers-local" };
   if (err.id === "observability-endpoint-unset") return { kind: "endpoint-unset" };

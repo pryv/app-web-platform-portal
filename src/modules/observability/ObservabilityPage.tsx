@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, FormField, Notice, Select, Table, TextInput, useConfirm, useFanOut, usePortal, type Column } from "../../contract";
+import { Button, Checkbox, FormField, Notice, Select, Table, TextInput, formatTime, useConfirm, useFanOut, usePortal, type Column } from "../../contract";
 import {
   changeOf,
   clearHeaders,
@@ -35,9 +35,13 @@ import HeadersDialog from "./HeadersDialog";
 
 type T = (key: string, options?: Record<string, unknown>) => string;
 
-function refusalText(err: unknown, t: T): string {
+function refusalText(err: unknown, t: T, core = ""): string {
   const r = refusalOf(err);
   switch (r.kind) {
+    case "unreachable":
+      return t("error.unreachable", { core });
+    case "failed":
+      return t("error.failed", { message: r.message });
     case "headers-bound":
       return t("error.headersBound");
     case "headers-local":
@@ -66,7 +70,7 @@ function refusalText(err: unknown, t: T): string {
   }
 }
 
-const timeMs = (ms: number | null) => (ms == null ? "-" : new Date(ms).toLocaleString());
+const timeMs = (ms: number | null) => formatTime(ms);
 
 function shown(t: T, field: Field, v: ObservabilityView): string {
   switch (field) {
@@ -112,13 +116,14 @@ export default function ObservabilityPage() {
     let live = true;
     getObservability(api)
       .then((view) => live && setResult({ key, view }))
-      .catch((err: unknown) => live && setResult({ key, error: refusalText(err, t) }));
+      .catch((err: unknown) => live && setResult({ key, error: refusalText(err, t, core?.id) }));
     return () => {
       live = false;
     };
-  }, [api, key, t]);
+  }, [api, key, t, core?.id]);
   const current = result?.key === key ? result : null;
   const view = current?.view ?? null;
+  const said = (err: unknown) => refusalText(err, t, core?.id);
   // A refused change belongs to the answer it was made from and to the form as it was.
   const pendingBound = bound != null && bound.key === key ? bound.change : null;
 
@@ -155,7 +160,7 @@ export default function ObservabilityPage() {
       return true;
     } catch (err) {
       if (refusalOf(err).kind === "headers-bound") setBound({ key, change });
-      setMessage({ tone: "danger", text: refusalText(err, t) });
+      setMessage({ tone: "danger", text: said(err) });
       return false;
     } finally {
       setBusy(false);
@@ -164,19 +169,28 @@ export default function ObservabilityPage() {
 
   async function submit(change: Change): Promise<boolean> {
     if (view == null) return false;
+    // Stored headers hold the current backend's credential: a new endpoint takes them away in the same act, said up front.
+    const takesHeaders = typeof change.endpoint === "string" && view.headers?.set === true;
     const ok = await confirm({
-      title: t("confirm.saveTitle"),
+      title: t(takesHeaders ? "confirm.saveClearTitle" : "confirm.saveTitle"),
       message: (
         <>
           {changeLines(change, view)}
           {"endpoint" in change && <p className="mb-2">{t("confirm.endpoint")}</p>}
+          {takesHeaders && (
+            <p className="mb-2 font-medium" data-testid="clears-headers">
+              {t("confirm.alsoClears", { count: view.headers?.count ?? 0 })}
+            </p>
+          )}
           <p>{t("confirm.restart")}</p>
+          {takesHeaders && <p className="mt-2">{t("confirm.cannotUndo")}</p>}
         </>
       ),
-      confirmLabel: t("confirm.save"),
+      confirmLabel: t(takesHeaders ? "confirm.clear" : "confirm.save"),
+      tone: takesHeaders ? "danger" : "primary",
     });
     if (!ok) return false;
-    return send(change);
+    return send(takesHeaders ? { ...change, clearHeaders: true } : change);
   }
 
   async function clearAndSend() {
@@ -188,6 +202,7 @@ export default function ObservabilityPage() {
           <p className="mb-2">{t("confirm.clearBody")}</p>
           {changeLines(pendingBound, view)}
           <p>{t("confirm.restart")}</p>
+          <p className="mt-2">{t("confirm.cannotUndo")}</p>
         </>
       ),
       confirmLabel: t("confirm.clear"),
@@ -201,8 +216,14 @@ export default function ObservabilityPage() {
     if (view == null) return;
     const ok = await confirm({
       title: t("confirm.removeTitle", { field: t(`field.${field}`) }),
-      message: t("confirm.removeBody"),
+      message: (
+        <>
+          <p className="mb-2">{t("confirm.removeBody")}</p>
+          <p>{t("confirm.removeUndo")}</p>
+        </>
+      ),
       confirmLabel: t("confirm.remove"),
+      tone: "danger",
     });
     if (!ok) return;
     await send({ [field]: null });
@@ -250,14 +271,19 @@ export default function ObservabilityPage() {
         });
         if (anyway) return saveHeaders(headers, true);
       }
-      return r.kind === "headers-local" ? t("error.headersLocalWrite") : refusalText(err, t);
+      return r.kind === "headers-local" ? t("error.headersLocalWrite") : said(err);
     }
   }
 
   async function removeHeaders() {
     const ok = await confirm({
       title: t("headers.removeTitle"),
-      message: t("headers.removeBody"),
+      message: (
+        <>
+          <p className="mb-2">{t("headers.removeBody")}</p>
+          <p>{t("headers.removeUndo")}</p>
+        </>
+      ),
       confirmLabel: t("headers.remove"),
       tone: "danger",
     });
@@ -269,7 +295,7 @@ export default function ObservabilityPage() {
       setMessage({ tone: "success", text: t("headers.removed") });
       setRound((r) => r + 1);
     } catch (err) {
-      setMessage({ tone: "danger", text: refusalText(err, t) });
+      setMessage({ tone: "danger", text: said(err) });
     } finally {
       setBusy(false);
     }
@@ -314,7 +340,7 @@ export default function ObservabilityPage() {
           </Button>
         )}
         {v.headers.set && (
-          <Button variant="secondary" disabled={busy} aria-label={t("headers.removeId")} onClick={() => void removeHeaders()}>
+          <Button variant="danger-outline" disabled={busy} aria-label={t("headers.removeId")} onClick={() => void removeHeaders()}>
             {t("headers.remove")}
           </Button>
         )}
@@ -342,7 +368,7 @@ export default function ObservabilityPage() {
                   r.field === "headers" ? (
                     headersActions(view)
                   ) : view.origins[r.field] === "db" ? (
-                    <Button variant="secondary" disabled={busy} onClick={() => removeStored(r.field as Field)} aria-label={t("action.removeId", { field: t(`field.${r.field}`) })}>
+                    <Button variant="danger-outline" disabled={busy} onClick={() => removeStored(r.field as Field)} aria-label={t("action.removeId", { field: t(`field.${r.field}`) })}>
                       {t("action.remove")}
                     </Button>
                   ) : null,
@@ -354,26 +380,33 @@ export default function ObservabilityPage() {
   return (
     <section>
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
-      <p className="mb-1 text-muted">{t("intro", { core: core?.id ?? "" })}</p>
+      <p className="mb-1 max-w-prose text-muted">{t("intro", { core: core?.id ?? "" })}</p>
       <Notice tone="warning">{t("restart")}</Notice>
       {readOnly && <Notice tone="warning">{t("readOnly")}</Notice>}
       {!readOnly && !mayWrite && <Notice>{t("noWrite")}</Notice>}
       {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
       {pendingBound != null && mayWrite && (
         <div className="mb-3">
-          <Button variant="danger" disabled={busy} onClick={clearAndSend}>
+          <Button variant="danger-outline" disabled={busy} onClick={clearAndSend}>
             {t("action.clearAndSave")}
           </Button>
         </div>
       )}
       {current == null && <p role="status">{t("loading")}</p>}
-      {current?.error != null && <Notice tone="danger">{current.error}</Notice>}
+      {current?.error != null && (
+        <Notice tone="danger">
+          <p>{current.error}</p>
+          <Button variant="secondary" className="mt-2" onClick={() => setRound((r) => r + 1)}>
+            {t("action.retry")}
+          </Button>
+        </Notice>
+      )}
       {view != null && (
         <div className="mb-4">
           <h2 className="mb-2 text-lg font-medium">{t("settings")}</h2>
           <Table columns={columns} rows={[...FIELDS.map((field) => ({ field })), { field: "headers" as const }]} rowKey={(r) => r.field} />
-          <p className="mt-2 text-sm text-muted">{t("headersHint")}</p>
-          <p className="text-sm text-muted">{t("originHint")}</p>
+          <p className="mt-2 max-w-prose text-sm text-muted">{t("headersHint")}</p>
+          <p className="max-w-prose text-sm text-muted">{t("originHint")}</p>
         </div>
       )}
       {view != null && mayWrite && <EditForm key={key} view={view} busy={busy} onSubmit={submit} onEdit={() => setBound(null)} />}
@@ -408,10 +441,7 @@ function EditForm(props: { view: ObservabilityView; busy: boolean; onSubmit: (ch
   return (
     <form aria-label={t("form.title")} onSubmit={submit} className="mb-4 rounded border border-divider bg-card p-4">
       <h2 className="mb-2 text-lg font-medium">{t("form.title")}</h2>
-      <label className="mb-3 flex items-center gap-2">
-        <input type="checkbox" checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
-        <span className="font-medium">{t("form.enabled")}</span>
-      </label>
+      <Checkbox className="mb-3" label={<span className="font-medium">{t("form.enabled")}</span>} checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
       <FormField label={t("field.endpoint")} hint={t("form.endpointHint")} error={errorOf("endpoint")}>
         <TextInput value={form.endpoint} onChange={(e) => set({ endpoint: e.target.value })} autoComplete="off" spellCheck={false} />
       </FormField>
@@ -450,10 +480,10 @@ function Status() {
     let live = true;
     getEventTypesStatus(api)
       .then((value) => live && setEventTypes({ key, value }))
-      .catch((err: unknown) => live && setEventTypes({ key, error: refusalText(err, t) }));
+      .catch((err: unknown) => live && setEventTypes({ key, error: refusalText(err, t, key) }));
     getAuditStatus(api)
       .then((value) => live && setAudit({ key, value }))
-      .catch((err: unknown) => live && setAudit({ key, error: refusalText(err, t) }));
+      .catch((err: unknown) => live && setAudit({ key, error: refusalText(err, t, key) }));
     return () => {
       live = false;
     };

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, Button, Notice, Table, useConfirm, usePortal, type Column } from "../../contract";
+import { ApiError, Button, Notice, Table, Time, formatTime, useConfirm, usePortal, type Column } from "../../contract";
 
 /**
  * The certificates of the platform's names (`GET /system/admin/certs`:
@@ -19,7 +19,8 @@ interface CertRow {
 /** Fewer days left than this: shown as a warning (the setup checks use the same threshold). */
 const SOON_DAYS = 7;
 
-const when = (ms: number | undefined) => (ms == null ? "-" : new Date(ms).toLocaleString());
+/** No answer from the core at all (a network failure, status 0): not a refusal. */
+const unreachable = (err: unknown) => err instanceof ApiError && err.status === 0 && err.id === "unreachable";
 
 export default function CertsPage() {
   const { t } = useTranslation("certs");
@@ -38,11 +39,14 @@ export default function CertsPage() {
     api
       .admin<{ certs?: CertRow[] }>("admin/certs")
       .then((body) => live && setResult({ key, rows: Array.isArray(body?.certs) ? body.certs : [] }))
-      .catch((err: unknown) => live && setResult({ key, error: err instanceof Error ? err.message : String(err) }));
+      .catch(
+        (err: unknown) =>
+          live && setResult({ key, error: unreachable(err) ? t("error.unreachable", { core: coreId ?? "" }) : t("error.load", { message: err instanceof Error ? err.message : String(err) }) }),
+      );
     return () => {
       live = false;
     };
-  }, [api, key]);
+  }, [api, key, t, coreId]);
   const current = result?.key === key ? result : null;
 
   async function renew(row: CertRow) {
@@ -60,10 +64,14 @@ export default function CertsPage() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ hostname: row.hostname }),
       });
-      setMessage({ tone: "success", text: t("done", { hostname: body?.hostname ?? row.hostname, at: when(body?.expiresAt) }) });
+      setMessage({ tone: "success", text: t("done", { hostname: body?.hostname ?? row.hostname, at: formatTime(body?.expiresAt) }) });
       setRound((r) => r + 1);
     } catch (err) {
-      const text = err instanceof ApiError && err.status === 404 ? t("error.notHere") : t("error.refused", { message: err instanceof Error ? err.message : String(err) });
+      const text = unreachable(err)
+        ? t("error.unreachable", { core: coreId ?? "" })
+        : err instanceof ApiError && err.status === 404
+          ? t("error.notHere")
+          : t("error.refused", { message: err instanceof Error ? err.message : String(err) });
       setMessage({ tone: "danger", text });
     } finally {
       setBusy(false);
@@ -72,8 +80,8 @@ export default function CertsPage() {
 
   const columns: Column<CertRow>[] = [
     { key: "hostname", header: t("col.hostname") },
-    { key: "issuedAt", header: t("col.issued"), render: (r) => when(r.issuedAt) },
-    { key: "expiresAt", header: t("col.expires"), render: (r) => when(r.expiresAt) },
+    { key: "issuedAt", header: t("col.issued"), render: (r) => <Time ms={r.issuedAt} /> },
+    { key: "expiresAt", header: t("col.expires"), render: (r) => <Time ms={r.expiresAt} /> },
     {
       key: "days",
       header: t("col.days"),
@@ -104,10 +112,17 @@ export default function CertsPage() {
     <section>
       {dialog}
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
-      <p className="mb-3 text-muted">{t("intro", { core: coreId ?? "" })}</p>
+      <p className="mb-3 max-w-prose text-muted">{t("intro", { core: coreId ?? "" })}</p>
       {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
       {current == null && <p role="status">{t("loading")}</p>}
-      {current?.error != null && <Notice tone="danger">{t("error.load", { message: current.error })}</Notice>}
+      {current?.error != null && (
+        <Notice tone="danger">
+          <p>{current.error}</p>
+          <Button variant="secondary" className="mt-2" onClick={() => setRound((r) => r + 1)}>
+            {t("action.retry")}
+          </Button>
+        </Notice>
+      )}
       {current?.rows != null && <Table columns={columns} rows={current.rows} rowKey={(r) => r.hostname} empty={t("none")} />}
     </section>
   );

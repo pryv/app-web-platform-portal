@@ -30,7 +30,7 @@ describe("[PCOB] observability", () => {
     expect(within(row("Endpoint (OTLP)")).getByText("https://otel.mock.test:4318/")).toBeTruthy();
     expect(within(row("Endpoint (OTLP)")).getByText("Platform store")).toBeTruthy();
     expect(within(row("Log level")).getByText("This core's files")).toBeTruthy();
-    expect(within(row("OTLP headers")).getByText("Set: 1 header(s), fingerprint 4c5d6e7f, entered for the stored endpoint")).toBeTruthy();
+    expect(within(row("OTLP headers")).getByText("Set: 1 header, fingerprint 4c5d6e7f, entered for the stored endpoint")).toBeTruthy();
     expect(within(row("Reporting interval")).getByText("Default (300 seconds)")).toBeTruthy();
     expect(screen.getByText(/applies when each core restarts/)).toBeTruthy();
     const status = await screen.findByRole("region", { name: "Status of core core-a" });
@@ -56,8 +56,27 @@ describe("[PCOB] observability", () => {
     expect(stateOf(h).headers).toBe("db");
   });
 
-  it("[PCOB3] a new endpoint while headers are stored: the refusal is explained, and the headers are removed only after a confirmation", async () => {
+  it("[PCOB15] a new endpoint while headers are stored: the first confirmation says the headers go, and one act does both", async () => {
     const h = renderModulePage(<ObservabilityPage />, { mock: observabilityMock, permissions: ALL });
+    const form = await screen.findByRole("form", { name: "Change the settings" });
+    fireEvent.change(within(form).getByLabelText(/Endpoint/), { target: { value: "https://collector.example.org" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change the endpoint and remove the stored OTLP headers?" });
+    expect(within(dialog).getByText("Endpoint (OTLP): https://otel.mock.test:4318/ -> https://collector.example.org")).toBeTruthy();
+    expect(within(dialog).getByTestId("clears-headers").textContent).toMatch(/^This also removes the 1 stored OTLP header: it holds/);
+    expect(within(dialog).getByText("This cannot be undone.")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove them and change the endpoint" }));
+    expect(await screen.findByText("Saved. Each core loads the change at its next restart.")).toBeTruthy();
+    expect(stateOf(h).stored.endpoint).toBe("https://collector.example.org");
+    expect(stateOf(h).headers).toBeNull();
+    // One write, no refusal on the way.
+    expect(h.calls.filter((c) => c === "admin PUT admin/observability")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Remove the stored headers and change the endpoint" })).toBeNull();
+  });
+
+  it("[PCOB3] a core that does not say whether headers are stored (an earlier release): the refusal is explained, and the headers are removed only after a confirmation", async () => {
+    const state = { ...seedObservability(), earlierRelease: true } as unknown as Record<string, unknown>;
+    const h = renderModulePage(<ObservabilityPage />, { mock: observabilityMock, permissions: ALL, state });
     const form = await screen.findByRole("form", { name: "Change the settings" });
     fireEvent.change(within(form).getByLabelText(/Endpoint/), { target: { value: "https://collector.example.org" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -75,6 +94,30 @@ describe("[PCOB] observability", () => {
     expect(stateOf(h).stored.endpoint).toBe("https://collector.example.org");
     expect(stateOf(h).headers).toBeNull();
     await waitFor(() => expect(within(row("OTLP headers")).getByText("Not set")).toBeTruthy());
+  });
+
+  it("[PCOB16] the settings cannot be read because the core does not answer: said as such, with a way to try again", async () => {
+    let down = true;
+    const mock = defineMock({
+      ...observabilityMock,
+      admin: (observabilityMock.admin ?? []).map((r) =>
+        r.method === "GET" && r.path === "admin/observability"
+          ? {
+              ...r,
+              handle: (call) => {
+                if (down) throw new ApiError(0, "unreachable", "Failed to fetch");
+                return r.handle(call);
+              },
+            }
+          : r,
+      ),
+    });
+    renderModulePage(<ObservabilityPage />, { mock, permissions: ALL });
+    expect(await screen.findByText(/^Could not reach core-a/)).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "Change the settings" })).toBeNull();
+    down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("form", { name: "Change the settings" })).toBeTruthy();
   });
 
   it("[PCOB4] headers set in this core's files: a new stored endpoint is refused and the page points to the files", async () => {
@@ -119,7 +162,8 @@ describe("[PCOB] observability", () => {
   });
 
   it("[PCOB10] the headers button goes with the refused change: an edit of the form drops it", async () => {
-    const h = renderModulePage(<ObservabilityPage />, { mock: observabilityMock, permissions: ALL });
+    const state = { ...seedObservability(), earlierRelease: true } as unknown as Record<string, unknown>;
+    const h = renderModulePage(<ObservabilityPage />, { mock: observabilityMock, permissions: ALL, state });
     const form = await screen.findByRole("form", { name: "Change the settings" });
     fireEvent.change(within(form).getByLabelText(/Endpoint/), { target: { value: "https://a.example.org" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -207,7 +251,10 @@ describe("[PCOB] observability", () => {
     // An endpoint the form lets through and the core refuses (cleartext to a public host).
     fireEvent.change(within(form).getByLabelText(/Endpoint/), { target: { value: "http://collector.example.org" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Change the telemetry settings?" })).getByRole("button", { name: "Save" }));
+    // Headers are stored: the confirmation includes their removal, in the same act.
+    fireEvent.click(
+      within(await screen.findByRole("dialog", { name: "Change the endpoint and remove the stored OTLP headers?" })).getByRole("button", { name: "Remove them and change the endpoint" }),
+    );
     expect(await screen.findByText(/The core refused the values: `endpoint`: cleartext http/)).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "Confirm your sign-in" })).toBeNull();
     expect(api.calls).not.toContain("stepUpAdminSession");

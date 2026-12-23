@@ -32,10 +32,6 @@ export interface ErasureLookup {
 
 export const PAGE_SIZE = 50;
 
-export function when(ms: number | null | undefined): string {
-  return ms == null ? "-" : new Date(ms).toISOString().replace("T", " ").slice(0, 16) + " UTC";
-}
-
 export function short(hash: string): string {
   return hash.length > 12 ? `${hash.slice(0, 12)}...` : hash;
 }

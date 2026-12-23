@@ -41,7 +41,8 @@
   "action": {
     "remove": "Remove the stored value",
     "removeId": "Remove the stored value of {{field}}",
-    "clearAndSave": "Remove the stored headers and change the endpoint"
+    "clearAndSave": "Remove the stored headers and change the endpoint",
+    "retry": "Try again"
   },
   "form": {
     "title": "Change the settings",
@@ -60,6 +61,10 @@
   },
   "confirm": {
     "saveTitle": "Change the telemetry settings?",
+    "saveClearTitle": "Change the endpoint and remove the stored OTLP headers?",
+    "alsoClears_one": "This also removes the {{count}} stored OTLP header: it holds the current backend's credential and would be sent to the new endpoint. Set the new backend's headers afterwards (Set headers, on the headers row).",
+    "alsoClears_other": "This also removes the {{count}} stored OTLP headers: they hold the current backend's credential and would be sent to the new endpoint. Set the new backend's headers afterwards (Set headers, on the headers row).",
+    "cannotUndo": "This cannot be undone.",
     "line": "{{field}}: {{before}} -> {{after}}",
     "endpoint": "The endpoint decides where every core sends its telemetry.",
     "restart": "Each core loads the change at its next restart. The act needs a recent second factor.",
@@ -69,6 +74,7 @@
     "clear": "Remove them and change the endpoint",
     "removeTitle": "Remove the stored value of {{field}}?",
     "removeBody": "The cores go back to the value of their own files, or to the default, at their next restart. The act needs a recent second factor.",
+    "removeUndo": "Undo: set the value again in the form below.",
     "remove": "Remove"
   },
   "done": {
@@ -97,9 +103,12 @@
   "headers": {
     "state": {
       "notSet": "Not set",
-      "bound": "Set: {{count}} header(s), fingerprint {{fingerprint}}, entered for the stored endpoint",
-      "otherEndpoint": "Entered for another endpoint: not sent ({{count}} header(s), fingerprint {{fingerprint}}). Set them again for this endpoint.",
-      "unbound": "Set from a core's shell, not bound to an endpoint ({{count}} header(s), fingerprint {{fingerprint}}): sent to the endpoint in effect. Set them again here to bind them.",
+      "bound_one": "Set: {{count}} header, fingerprint {{fingerprint}}, entered for the stored endpoint",
+      "bound_other": "Set: {{count}} headers, fingerprint {{fingerprint}}, entered for the stored endpoint",
+      "otherEndpoint_one": "Entered for another endpoint: not sent ({{count}} header, fingerprint {{fingerprint}}). Set it again for this endpoint.",
+      "otherEndpoint_other": "Entered for another endpoint: not sent ({{count}} headers, fingerprint {{fingerprint}}). Set them again for this endpoint.",
+      "unbound_one": "Set from a core's shell, not bound to an endpoint ({{count}} header, fingerprint {{fingerprint}}): sent to the endpoint in effect. Set it again here to bind it.",
+      "unbound_other": "Set from a core's shell, not bound to an endpoint ({{count}} headers, fingerprint {{fingerprint}}): sent to the endpoint in effect. Set them again here to bind them.",
       "unopened": "Stored, but this core cannot open them (another key root): not sent.",
       "local": "Set in this core's configuration files (they win on this core)",
       "legacySet": "Set (this core does not say more: an earlier release)",
@@ -111,8 +120,10 @@
     "removeId": "Remove the stored OTLP headers",
     "removeTitle": "Remove the stored OTLP headers?",
     "removeBody": "The cores send no stored header from their next restart (the telemetry backend may then refuse their telemetry). The act needs a recent second factor.",
+    "removeUndo": "Undo: set the headers again (Set headers, on the headers row); this page never shows the removed ones.",
     "removed": "The stored OTLP headers are removed. Each core loads the change at its next restart.",
-    "done": "The OTLP headers are stored: {{count}} header(s), fingerprint {{fingerprint}}, bound to the stored endpoint. Each core loads them at its next restart.",
+    "done_one": "The OTLP headers are stored: {{count}} header, fingerprint {{fingerprint}}, bound to the stored endpoint. Each core loads them at its next restart.",
+    "done_other": "The OTLP headers are stored: {{count}} headers, fingerprint {{fingerprint}}, bound to the stored endpoint. Each core loads them at its next restart.",
     "ownerOnly": "Set by the owner (config:security)",
     "localOnly": "Changed in this core's configuration files",
     "shellOnly": "Set on a core's shell (bin/observability.js set-header): this core's release takes them from there only",
@@ -168,6 +179,8 @@
     "locked": "The operator locked observability on this core: the settings cannot be changed here.",
     "notHere": "Your roles do not let you do this on this core.",
     "invalid": "The core refused the values: {{message}}",
+    "unreachable": "Could not reach {{core}}: no answer came back (a network failure, or the core is down).",
+    "failed": "The call failed: {{message}}",
     "other": "The core refused: {{message}}"
   }
 }

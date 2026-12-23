@@ -66,6 +66,15 @@ describe("[ERAS] erasures module", () => {
     await waitFor(() => expect(api.calls).toEqual(expect.arrayContaining([`admin core-a admin/erasures?limit=50&since=${since}`, `admin core-b admin/erasures?limit=50&since=${since}`])));
   });
 
+  it("[ERAS5] the ledger page says where an account is erased, with a link there; dates in the portal's one format", async () => {
+    renderShell();
+    await signIn();
+    expect(await screen.findByRole("heading", { name: "Erasure ledger", level: 1 })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Accounts, open the account." }).getAttribute("href")).toBe("/users");
+    const a = await region("core-a");
+    await waitFor(() => expect(within(a).getAllByText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/).length).toBeGreaterThan(0));
+  });
+
   it("[ERAS4] a core the roles do not reach says so", async () => {
     renderShell({ permissions: { owner: { "core-a": ["cores:read", "erasures:read"], "core-b": [] } } });
     await signIn();

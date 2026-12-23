@@ -133,7 +133,8 @@
     "edit": "Edit",
     "editId": "Edit {{name}}",
     "delete": "Delete",
-    "deleteId": "Delete {{name}}"
+    "deleteId": "Delete {{name}}",
+    "retry": "Try again"
   },
   "form": {
     "newTitle": "New record",
@@ -182,7 +183,7 @@
     "soaAdmin": "The administrator mailbox is a mail address or its DNS form.",
     "soaNumber": "SOA timers are whole numbers of seconds.",
     "save": "Save",
-    "close": "Close"
+    "cancel": "Cancel"
   },
   "confirm": {
     "addTitle": "Add the record {{name}}?",
@@ -193,6 +194,7 @@
     "replace": "Replace",
     "deleteTitle": "Delete the record {{name}}?",
     "deleteBody": "The cores stop serving it; anything that resolves this name stops reaching it.",
+    "deleteUndo": "Undo: add the record again with the values above (Add a record).",
     "delete": "Delete"
   },
   "done": {
@@ -215,6 +217,7 @@
     "locked": "The operator locked DNS records on this core: they cannot be changed here.",
     "notHere": "Your roles do not let you do this on this core, or this record no longer exists.",
     "invalid": "The core refused the record: {{message}}",
+    "unreachable": "Could not reach {{core}}: no answer came back (a network failure, or the core is down).",
     "other": "The core refused: {{message}}"
   }
 }

@@ -6,6 +6,8 @@ import App from "../../shell/App";
 import { MockPortalApi, type MockScenario } from "../../shell/api/mock";
 import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
 import { ShellProvider } from "../../shell/ShellProvider";
+import { ApiError } from "../../contract";
+import { defineMock, type MockCall } from "../../contract/mock";
 import { renderModulePage } from "../config/testHarness";
 import { subjectOf, type TrailEvent } from "./api";
 import AuditPage from "./AuditPage";
@@ -103,14 +105,55 @@ describe("[AUDT] administration trail module", () => {
     renderModulePage(<AuditPage />, { mock: auditMock, state: { trails: { "core-a": [record] } } });
     const row = (await screen.findByText("admin.cli.platformConfig.ledgerRetentionShortened")).closest("tr") as HTMLElement;
     expect(within(row).getByText("cli (pryv)")).toBeTruthy();
-    expect(within(row).getByText("key: accountErasure.ledger.retentionDays")).toBeTruthy();
+    expect(within(row).getByText("Shorten the erasure records' retention (shell)")).toBeTruthy();
+    const chip = within(row).getByTestId("target-chip");
+    expect(within(chip).getByText("key")).toBeTruthy();
+    expect(within(chip).getByText("accountErasure.ledger.retentionDays")).toBeTruthy();
     expect(within(row).getByText("done")).toBeTruthy();
+    expect(within(row).getByText("2023-11-14 22:13:20 UTC")).toBeTruthy();
     const details = JSON.parse(within(row).getByText(/"shortening": true/).textContent ?? "{}") as { source: unknown; record: Record<string, unknown> };
     expect(details.source).toEqual({ name: "platform-config-cli" });
     expect(details.record.diff).toEqual({ before: 3650, after: 1825 });
     expect(details.record.shortening).toBe(true);
     // A shell act whose OS user is not given shows the channel only.
     expect(subjectOf({ id: "x", time: 0, content: { record: { subject: { via: "cli" } } } })).toBe("cli");
+  });
+
+  it("[AUDT7] an act reads by its name with the method id under it, an unknown id as is; a refusal is a red badge; 'On' as chips", async () => {
+    const records: TrailEvent[] = [
+      { id: "r1", time: 1_700_000_100, content: { action: "system.deactivateMfa", id: "forbidden", record: { target: { userId: "id-bob", hashKeyId: "k1" } } } },
+      { id: "r2", time: 1_700_000_000, content: { action: "system.somethingNew", record: { target: "core-b" } } },
+    ];
+    renderModulePage(<AuditPage />, { mock: auditMock, state: { trails: { "core-a": records } } });
+    const refused = (await screen.findByText("Reset an account's second factor")).closest("tr") as HTMLElement;
+    expect(within(refused).getByText("system.deactivateMfa")).toBeTruthy();
+    expect(within(refused).getByText("refused (forbidden)").getAttribute("data-tone")).toBe("danger");
+    expect(within(refused).getAllByTestId("target-chip").map((c) => c.textContent)).toEqual(["userIdid-bob", "hashKeyIdk1"]);
+    const unknown = screen.getByText("system.somethingNew").closest("tr") as HTMLElement;
+    expect(within(unknown).getByTestId("target-chip").textContent).toBe("core-b");
+    // The "Act" filter offers the known method ids.
+    const input = screen.getByLabelText(/^Act/) as HTMLInputElement;
+    const list = document.getElementById(input.getAttribute("list") ?? "") as HTMLDataListElement;
+    expect(Array.from(list.options).map((o) => o.value)).toContain("system.roles.set");
+  });
+
+  it("[AUDT8] a core that does not answer: said as such, and asked again on request", async () => {
+    let down = true;
+    const mock = defineMock({
+      ...auditMock,
+      admin: (auditMock.admin ?? []).map((r) => ({
+        ...r,
+        handle: (call: MockCall) => {
+          if (down) throw new ApiError(0, "unreachable", "Failed to fetch");
+          return r.handle(call);
+        },
+      })),
+    });
+    renderModulePage(<AuditPage />, { mock });
+    expect(await screen.findByText(/^Could not reach core-a/)).toBeTruthy();
+    down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getAllByRole("row").length).toBeGreaterThan(1));
   });
 
   it("[AUDT5] a core the roles do not reach says so", async () => {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import { ApiError, Button, FormField, Modal, Notice, Select, Table, TextArea, TextInput, useConfirm, usePortal, type Column } from "../../contract";
 
 /**
@@ -60,8 +61,10 @@ const SEGMENT = /^[a-z0-9-]+$/;
 const pathOf = (t: { type: string; lang: string; part: string }) =>
   `admin/mail/templates/${encodeURIComponent(t.type)}/${encodeURIComponent(t.lang)}/${encodeURIComponent(t.part)}`;
 
-function refusal(err: unknown, t: (k: string, o?: Record<string, unknown>) => string): string {
+function refusal(err: unknown, t: (k: string, o?: Record<string, unknown>) => string, core = ""): string {
   if (err instanceof ApiError) {
+    // No answer at all (a network failure): not a refusal.
+    if (err.status === 0 && err.id === "unreachable") return t("error.unreachable", { core });
     const problems = (err.data as { problems?: unknown } | null)?.problems;
     if (Array.isArray(problems) && problems.length > 0) return t("error.problems", { problems: problems.map(String).join("; ") });
     if (err.stepUpRequired || err.id === "step-up-cancelled") return t("error.stepUp");
@@ -70,7 +73,7 @@ function refusal(err: unknown, t: (k: string, o?: Record<string, unknown>) => st
     if (err.status === 404) return t("error.notHere");
     return t("error.other", { message: err.message });
   }
-  return t("error.other", { message: err instanceof Error ? err.message : String(err) });
+  return t("error.failed", { message: err instanceof Error ? err.message : String(err) });
 }
 
 export default function MailPage() {
@@ -82,7 +85,8 @@ export default function MailPage() {
   const owner = permissions.includes("config:security");
   const [round, setRound] = useState(0);
   const [result, setResult] = useState<{ key: string; rows?: TemplateRow[]; error?: string } | null>(null);
-  const [form, setForm] = useState<{ type: string; lang: string; part: string; pug: string; isNew: boolean } | null>(null);
+  // `original`: the text the editor opened with (empty for a new template): Save waits for a change.
+  const [form, setForm] = useState<{ type: string; lang: string; part: string; pug: string; original: string; isNew: boolean } | null>(null);
   const [message, setMessage] = useState<{ tone: "success" | "danger"; text: ReactNode } | null>(null);
   const [busy, setBusy] = useState(false);
   const [dialog, confirm] = useConfirm();
@@ -93,11 +97,12 @@ export default function MailPage() {
     api
       .admin<{ templates?: TemplateRow[] }>("admin/mail/templates")
       .then((body) => live && setResult({ key, rows: Array.isArray(body?.templates) ? body.templates : [] }))
-      .catch((err: unknown) => live && setResult({ key, error: refusal(err, t) }));
+      .catch((err: unknown) => live && setResult({ key, error: refusal(err, t, coreId) }));
     return () => {
       live = false;
     };
-  }, [api, key, t]);
+  }, [api, key, t, coreId]);
+  const said = (err: unknown) => refusal(err, t, coreId);
   const current = result?.key === key ? result : null;
   const rows = current?.rows ?? null;
   // A core that marks its templates says `sensitive` on each stored one; with none stored, assume it does.
@@ -117,9 +122,9 @@ export default function MailPage() {
     try {
       const text = await api.admin<unknown>(pathOf(row));
       if (typeof text !== "string") throw new Error(t("error.unreadable"));
-      setForm({ type: row.type, lang: row.lang, part: row.part, pug: text, isNew: false });
+      setForm({ type: row.type, lang: row.lang, part: row.part, pug: text, original: text, isNew: false });
     } catch (err) {
-      setMessage({ tone: "danger", text: refusal(err, t) });
+      setMessage({ tone: "danger", text: said(err) });
     }
   }
 
@@ -141,7 +146,7 @@ export default function MailPage() {
       setForm(null);
       setRound((r) => r + 1);
     } catch (err) {
-      setMessage({ tone: "danger", text: refusal(err, t) });
+      setMessage({ tone: "danger", text: said(err) });
     } finally {
       setBusy(false);
     }
@@ -149,7 +154,17 @@ export default function MailPage() {
 
   async function remove(row: TemplateRow) {
     const id = `${row.type}/${row.lang}/${row.part}`;
-    const ok = await confirm({ title: t("confirm.deleteTitle", { id }), message: t("confirm.deleteBody"), confirmLabel: t("confirm.delete"), tone: "danger" });
+    const ok = await confirm({
+      title: t("confirm.deleteTitle", { id }),
+      message: (
+        <>
+          <p className="mb-2">{t("confirm.deleteBody")}</p>
+          <p>{t("confirm.deleteUndo")}</p>
+        </>
+      ),
+      confirmLabel: t("confirm.delete"),
+      tone: "danger",
+    });
     if (!ok) return;
     setBusy(true);
     setMessage(null);
@@ -158,7 +173,7 @@ export default function MailPage() {
       setMessage({ tone: "success", text: t("done.deleted", { id }) });
       setRound((r) => r + 1);
     } catch (err) {
-      setMessage({ tone: "danger", text: refusal(err, t) });
+      setMessage({ tone: "danger", text: said(err) });
     } finally {
       setBusy(false);
     }
@@ -191,7 +206,7 @@ export default function MailPage() {
             {t(writable(r.type) ? "action.edit" : "action.view")}
           </Button>
           {writable(r.type) && (
-            <Button variant="secondary" disabled={busy} onClick={() => remove(r)} aria-label={t("action.deleteId", { id: `${r.type}/${r.lang}/${r.part}` })}>
+            <Button variant="danger-outline" disabled={busy} onClick={() => remove(r)} aria-label={t("action.deleteId", { id: `${r.type}/${r.lang}/${r.part}` })}>
               {t("action.delete")}
             </Button>
           )}
@@ -204,18 +219,36 @@ export default function MailPage() {
   return (
     <section>
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
-      <p className="mb-1 text-muted">{t("intro", { core: coreId ?? "" })}</p>
-      <p className="mb-3 text-sm text-muted">{t("propagation")}</p>
+      <p className="mb-1 max-w-prose text-muted">{t("intro", { core: coreId ?? "" })}</p>
+      <p className="mb-1 max-w-prose text-sm text-muted">{t("propagation")}</p>
+      <p className="mb-3 max-w-prose text-sm" data-testid="mail-settings">
+        {t("settings.before")}{" "}
+        <Link to="/config?section=mail" className="text-primary underline">
+          {t("settings.switches")}
+        </Link>
+        {t("settings.between")}{" "}
+        <Link to="/config?tab=per-core" className="text-primary underline">
+          {t("settings.delivery")}
+        </Link>
+        {t("settings.after")}
+      </p>
       {!readOnly && !mayWrite && <Notice>{t("noWrite")}</Notice>}
       <div ref={messageRef}>{message != null && <Notice tone={message.tone}>{message.text}</Notice>}</div>
       {current == null && <p role="status">{t("loading")}</p>}
-      {current?.error != null && <Notice tone="danger">{current.error}</Notice>}
+      {current?.error != null && (
+        <Notice tone="danger">
+          <p>{current.error}</p>
+          <Button variant="secondary" className="mt-2" onClick={() => setRound((r) => r + 1)}>
+            {t("action.retry")}
+          </Button>
+        </Notice>
+      )}
       {current?.rows != null && (
         <div className="mb-4">
           <h2 className="mb-2 text-lg font-medium">{t("stored")}</h2>
           <Table columns={columns} rows={current.rows} rowKey={(r) => `${r.type}/${r.lang}/${r.part}`} empty={t("none")} />
           {mayWrite && form == null && (
-            <Button className="mt-2" onClick={() => setForm({ type: KNOWN_TYPES.find(writable) ?? KNOWN_TYPES[0], lang: "en", part: "subject", pug: "", isNew: true })}>
+            <Button className="mt-2" onClick={() => setForm({ type: KNOWN_TYPES.find(writable) ?? KNOWN_TYPES[0], lang: "en", part: "subject", pug: "", original: "", isNew: true })}>
               {t("action.new")}
             </Button>
           )}
@@ -255,23 +288,28 @@ export default function MailPage() {
               </FormField>
             </>
           )}
-          <FormField label={t("field.pug")} hint={t("field.pugHint")}>
-            <TextArea rows={10} value={form.pug} readOnly={!writable(form.type)} onChange={(e) => setForm({ ...form, pug: e.target.value })} className="font-mono" />
+          <FormField label={t("field.pug")} hint={t("field.pugHint")} wide>
+            {/* A subject is one line: a one-line field (an existing text that spans lines keeps the editor). */}
+            {form.part === "subject" && !form.pug.includes("\n") ? (
+              <TextInput value={form.pug} readOnly={!writable(form.type)} onChange={(e) => setForm({ ...form, pug: e.target.value })} className="font-mono" autoComplete="off" spellCheck={false} />
+            ) : (
+              <TextArea rows={10} value={form.pug} readOnly={!writable(form.type)} onChange={(e) => setForm({ ...form, pug: e.target.value })} className="font-mono" />
+            )}
           </FormField>
           {secretType(form.type) && (
             <p className="mb-2 text-sm text-muted" data-testid="secret-note">
               {t(!mayWrite ? "secret.read" : owner ? "secret.owner" : "secret.notOwner")}
             </p>
           )}
-          <div className="flex gap-2">
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setForm(null)}>
+              {t("action.cancel")}
+            </Button>
             {writable(form.type) && (
-              <Button type="submit" disabled={busy}>
+              <Button type="submit" disabled={busy || form.pug === form.original}>
                 {t("action.save")}
               </Button>
             )}
-            <Button variant="secondary" onClick={() => setForm(null)}>
-              {t("action.close")}
-            </Button>
           </div>
         </form>
       )}
@@ -285,7 +323,7 @@ export default function MailPage() {
 
 function SendTest(props: { onMessage: (m: { tone: "success" | "danger"; text: ReactNode }) => void }) {
   const { t } = useTranslation("mail");
-  const { api } = usePortal();
+  const { api, core } = usePortal();
   const [dialog, confirm] = useConfirm();
   const [type, setType] = useState(KNOWN_TYPES[0]);
   const [lang, setLang] = useState("en");
@@ -308,7 +346,7 @@ function SendTest(props: { onMessage: (m: { tone: "success" | "danger"; text: Re
           });
           props.onMessage(body?.sent === true ? { tone: "success", text: t("test.sent", { recipient }) } : { tone: "danger", text: t("test.notSent") });
         } catch (err) {
-          props.onMessage({ tone: "danger", text: refusal(err, t) });
+          props.onMessage({ tone: "danger", text: refusal(err, t, core?.id) });
         } finally {
           setBusy(false);
         }

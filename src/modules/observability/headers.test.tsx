@@ -51,7 +51,7 @@ describe("[PBOH] telemetry headers", () => {
   it("[PBOH1] the owner sets the headers in a dialog never prefilled: password values, a second factor first, sent once, then the count and fingerprint only", async () => {
     const h = renderModulePage(<ObservabilityPage />, { mock: observabilityMock, permissions: OWNER });
     await screen.findByRole("table");
-    expect(await stateText()).toBe("Set: 1 header(s), fingerprint 4c5d6e7f, entered for the stored endpoint");
+    expect(await stateText()).toBe("Set: 1 header, fingerprint 4c5d6e7f, entered for the stored endpoint");
     fireEvent.click(within(headersRow()).getByRole("button", { name: "Replace headers" }));
     const dialog = await screen.findByRole("dialog", { name: "Replace the OTLP headers" });
     // Never prefilled: the core answers neither names nor values.
@@ -73,8 +73,8 @@ describe("[PBOH] telemetry headers", () => {
     expect(h.calls.indexOf("stepUp")).toBeLessThan(h.calls.indexOf(HEADERS_PUT));
     expect(h.calls.filter((c) => c === HEADERS_PUT)).toHaveLength(1);
     expect(h.onceCalls).toEqual([HEADERS_PUT]);
-    expect((await screen.findByTestId("headers-done")).textContent).toMatch(/2 header\(s\), fingerprint [0-9a-f]{8}, bound to the stored endpoint/);
-    await waitFor(() => expect(screen.getByTestId("headers-state").textContent).toMatch(/^Set: 2 header\(s\)/));
+    expect((await screen.findByTestId("headers-done")).textContent).toMatch(/2 headers, fingerprint [0-9a-f]{8}, bound to the stored endpoint/);
+    await waitFor(() => expect(screen.getByTestId("headers-state").textContent).toMatch(/^Set: 2 headers,/));
     // Kept nowhere: the page (its fields), the mock store; the core is not asked for them either.
     for (const s of [NAME, VALUE, "Bearer abc"]) {
       expect(document.body.innerHTML).not.toContain(s);
@@ -86,7 +86,7 @@ describe("[PBOH] telemetry headers", () => {
 
   it("[PBOH2] the states: entered for another endpoint (not sent), set from a shell (not bound), not opened here, in the files", async () => {
     const cases: Array<[(s: ObservabilityMockState) => void, RegExp]> = [
-      [(s) => (s.headersRow = { count: 2, fingerprint: "0a0b0c0d", endpoint: "https://former.example:4318" }), /^Entered for another endpoint: not sent \(2 header\(s\), fingerprint 0a0b0c0d\)/],
+      [(s) => (s.headersRow = { count: 2, fingerprint: "0a0b0c0d", endpoint: "https://former.example:4318" }), /^Entered for another endpoint: not sent \(2 headers, fingerprint 0a0b0c0d\)/],
       [(s) => (s.headersRow = { count: 1, fingerprint: "0a0b0c0d", endpoint: null }), /^Set from a core's shell, not bound to an endpoint/],
       [(s) => (s.headersUnopened = true), /^Stored, but this core cannot open them/],
       [(s) => (s.headers = "local"), /^Set in this core's configuration files/],

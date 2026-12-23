@@ -1,8 +1,15 @@
 {
-  "title": "Mail",
-  "nav": "Mail",
+  "title": "Mail templates",
+  "nav": "Mail templates",
   "intro": "Mail templates stored in the platform store replace the core's built-in templates of the same type, language and part. Read through core {{core}}.",
   "propagation": "A change applies at once on the core that writes it; the other cores read it at their next restart.",
+  "settings": {
+    "before": "Whether the platform sends mail at all, and which mails, is set in",
+    "switches": "Platform configuration, Mail",
+    "between": "; how each core delivers mail (its SMTP server or mail service) is in",
+    "delivery": "Platform configuration, Per core",
+    "after": " (Mail delivery)."
+  },
   "loading": "Loading...",
   "stored": "Stored templates",
   "none": "No stored template: every mail uses the built-in templates.",
@@ -35,7 +42,8 @@
     "deleteId": "Delete {{id}}",
     "new": "Add a template",
     "save": "Save",
-    "close": "Close"
+    "cancel": "Cancel",
+    "retry": "Try again"
   },
   "formTitle": "New template",
   "formEditTitle": "Template {{id}}",
@@ -53,6 +61,7 @@
     "save": "Store it",
     "deleteTitle": "Delete the template {{id}}?",
     "deleteBody": "The core goes back to its built-in template for this mail (a mail without one is no longer sent in this language).",
+    "deleteUndo": "Undo: add the template again (Add a template) with its text; copy the text first, this page keeps no copy.",
     "delete": "Delete"
   },
   "done": {
@@ -76,6 +85,8 @@
     "notHere": "Your roles do not let you do this on this core, or this template does not exist.",
     "unreadable": "This core answered the template in a form this portal cannot read.",
     "segments": "Mail, language and part are lowercase letters, digits and '-'.",
+    "unreachable": "Could not reach {{core}}: no answer came back (a network failure, or the core is down).",
+    "failed": "The call failed: {{message}}",
     "other": "The core refused: {{message}}"
   },
   "afterSetup": {

@@ -15,7 +15,8 @@
   },
   "action": {
     "renew": "Renew now",
-    "renewHost": "Renew {{hostname}} now"
+    "renewHost": "Renew {{hostname}} now",
+    "retry": "Try again"
   },
   "confirm": {
     "title": "Renew the certificate of {{hostname}} now?",
@@ -26,6 +27,7 @@
   "error": {
     "load": "The certificates could not be read: {{message}}",
     "notHere": "Your roles do not let you renew certificates on this core.",
+    "unreachable": "Could not reach {{core}}: no answer came back (a network failure, or the core is down).",
     "refused": "The renewal failed: {{message}}"
   }
 }

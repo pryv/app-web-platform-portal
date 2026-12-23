@@ -208,7 +208,7 @@ describe("[PCDN] DNS records", () => {
       fireEvent.click(within(await screen.findByRole("dialog", { name: `Add the record ${name}?` })).getByRole("button", { name: "Add" }));
       expect(await screen.findByText(new RegExp(`the platform answers ${name} itself`))).toBeTruthy();
       expect(stateOf(h).records[name]).toBeUndefined();
-      fireEvent.click(within(form).getByRole("button", { name: "Close" }));
+      fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
     }
     // An existing record under such a name may change (the rule is for new records).
     stateOf(h).records.reg = { a: "192.0.2.1" };
@@ -220,9 +220,18 @@ describe("[PCDN] DNS records", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Delete status" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete the record status?" });
     expect(within(dialog).getByText(/stops reaching it/)).toBeTruthy();
+    // The standard closing line says how to undo it.
+    expect(within(dialog).getByText("Undo: add the record again with the values above (Add a record).")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("Record status deleted.")).toBeTruthy();
     expect(stateOf(h).records.status).toBeUndefined();
+  });
+
+  it("[PCDN30] the record editor: Cancel on the left, Save on the right", async () => {
+    renderModulePage(<DnsPage />, { mock: dnsMock, permissions: ALL });
+    const form = await openNew();
+    const buttons = within(form).getAllByRole("button").map((b) => b.textContent);
+    expect(buttons.slice(-2)).toEqual(["Cancel", "Save"]);
   });
 
   it("[PCDN5] values the core refuses are caught before any call", async () => {

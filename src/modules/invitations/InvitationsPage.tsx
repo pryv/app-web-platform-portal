@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, Button, FormField, Notice, Table, TextArea, TextInput, useConfirm, usePortal, type Column } from "../../contract";
+import { ApiError, Button, FormField, Notice, Table, TextArea, TextInput, Time, formatTime, useConfirm, usePortal, type Column } from "../../contract";
 import { useLeaveHold } from "../my-apps/leaveHold";
 import {
   CONSUMER_DELETED,
@@ -24,8 +24,10 @@ import {
 
 type T = (key: string, options?: Record<string, unknown>) => string;
 
-function refusal(err: unknown, t: T): string {
+function refusal(err: unknown, t: T, core: string): string {
   if (err instanceof ApiError) {
+    // No answer at all (a network failure): not a refusal.
+    if (err.status === 0 && err.id === "unreachable") return t("error.unreachable", { core });
     if (err.id === "invitations-last-token") return t("error.lastToken");
     if (err.id === "step-up-cancelled") return t("error.stepUpCancelled");
     if (err.status === 403 && err.id != null && err.id.startsWith("admin-lockdown")) return t("error.locked");
@@ -33,10 +35,10 @@ function refusal(err: unknown, t: T): string {
     if (err.status === 400) return t("error.invalid", { message: err.message });
     return t("error.other", { message: err.message });
   }
-  return t("error.other", { message: err instanceof Error ? err.message : String(err) });
+  return t("error.failed", { message: err instanceof Error ? err.message : String(err) });
 }
 
-const time = (ms: number | null) => (ms == null ? "-" : new Date(ms).toLocaleString());
+const time = (ms: number | null) => formatTime(ms);
 
 /** The state of a row: used (when, by whom when the core says), or not used. */
 function stateText(r: InvitationRow, t: T): string {
@@ -62,11 +64,11 @@ export default function InvitationsPage() {
     let live = true;
     listInvitations(api)
       .then((rows) => live && setResult({ key, rows }))
-      .catch((err: unknown) => live && setResult({ key, error: refusal(err, t) }));
+      .catch((err: unknown) => live && setResult({ key, error: refusal(err, t, core?.id ?? "") }));
     return () => {
       live = false;
     };
-  }, [api, key, t]);
+  }, [api, key, t, core?.id]);
   const current = result?.key === key ? result : null;
 
   // New tokens not put away: the browser asks before the tab is closed or reloaded, and a portal link asks first.
@@ -76,7 +78,12 @@ export default function InvitationsPage() {
   async function remove(row: InvitationRow, id: string) {
     const ok = await confirm({
       title: t("confirm.deleteTitle", { id: shortId(id) }),
-      message: row.consumed ? t("confirm.deleteUsedBody") : t("confirm.deleteBody"),
+      message: (
+        <>
+          <p className="mb-2">{row.consumed ? t("confirm.deleteUsedBody") : t("confirm.deleteBody")}</p>
+          <p>{t("confirm.cannotUndo")}</p>
+        </>
+      ),
       confirmLabel: t("confirm.delete"),
       tone: "danger",
     });
@@ -88,7 +95,7 @@ export default function InvitationsPage() {
       setMessage({ tone: "success", text: t("done.deleted", { id: shortId(id) }) });
       setRound((r) => r + 1);
     } catch (err) {
-      setMessage({ tone: "danger", text: refusal(err, t) });
+      setMessage({ tone: "danger", text: refusal(err, t, core?.id ?? "") });
     } finally {
       setBusy(false);
     }
@@ -97,7 +104,7 @@ export default function InvitationsPage() {
   const columns: Column<InvitationRow>[] = [
     { key: "id", header: t("col.id"), render: (r) => (r.id == null ? <span className="text-muted">{t("col.noId")}</span> : <code title={r.id}>{shortId(r.id)}</code>) },
     { key: "description", header: t("col.description"), render: (r) => r.description || "-" },
-    { key: "createdAt", header: t("col.createdAt"), render: (r) => time(r.createdAt) },
+    { key: "createdAt", header: t("col.createdAt"), render: (r) => <Time ms={r.createdAt} /> },
     { key: "state", header: t("col.state"), render: (r) => stateText(r, t) },
     ...(mayWrite
       ? [
@@ -108,7 +115,7 @@ export default function InvitationsPage() {
               const id = r.id;
               if (id == null) return <span className="text-sm text-muted">{t("state.unlisted")}</span>;
               return (
-                <Button variant="secondary" disabled={busy} onClick={() => remove(r, id)} aria-label={t("action.deleteId", { id: shortId(id) })}>
+                <Button variant="danger-outline" disabled={busy} onClick={() => remove(r, id)} aria-label={t("action.deleteId", { id: shortId(id) })}>
                   {t("action.delete")}
                 </Button>
               );
@@ -126,8 +133,8 @@ export default function InvitationsPage() {
     <section>
       {dialog}
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
-      <p className="mb-1 text-muted">{t("intro")}</p>
-      <p className="mb-3 text-sm text-muted">{t("platformWide", { core: core?.id ?? "" })}</p>
+      <p className="mb-1 max-w-prose text-muted">{t("intro")}</p>
+      <p className="mb-3 max-w-prose text-sm text-muted">{t("platformWide", { core: core?.id ?? "" })}</p>
       {readOnly && <Notice tone="warning">{t("readOnly")}</Notice>}
       {!readOnly && !mayWrite && <Notice>{t("noWrite")}</Notice>}
       {created != null && (
@@ -137,7 +144,15 @@ export default function InvitationsPage() {
       )}
       {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
       {current == null && <p role="status">{t("loading")}</p>}
-      {current?.error != null && <Notice tone="danger">{current.error}</Notice>}
+      {current?.error != null && (
+        <Notice tone="danger">
+          <p>{current.error}</p>
+          <p className="mt-1 text-sm">{t("listFailed")}</p>
+          <Button variant="secondary" className="mt-2" onClick={() => setRound((r) => r + 1)}>
+            {t("action.retry")}
+          </Button>
+        </Notice>
+      )}
       {current?.rows != null && (
         <div className="mb-4">
           <h2 className="mb-2 text-lg font-medium">{t("stored", { count: rows.length, unused })}</h2>
@@ -147,13 +162,14 @@ export default function InvitationsPage() {
       )}
       {mayWrite && (
         <CreateForm
-          disabled={busy || created != null}
+          // A list that could not be read leaves the form disabled: tokens are created knowing what is stored.
+          disabled={busy || created != null || current?.error != null}
           onCreated={(creation) => {
             setMessage(null);
             setCreated(creation);
             setRound((r) => r + 1);
           }}
-          onError={(err) => setMessage({ tone: "danger", text: refusal(err, t) })}
+          onError={(err) => setMessage({ tone: "danger", text: refusal(err, t, core?.id ?? "") })}
           confirm={confirm}
         />
       )}

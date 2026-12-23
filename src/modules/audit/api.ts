@@ -1,3 +1,5 @@
+import { ApiError } from "../../contract/errors";
+
 /** One record of the platform trail (`auditEvents` of `GET /system/admin/audit`). Times in seconds. */
 export interface TrailEvent {
   id: string;
@@ -45,6 +47,89 @@ export interface TrailFilters {
 /** `skip` at most on the server: a deeper read narrows `toTime`. */
 export const MAX_SKIP = 10000;
 
+/**
+ * The method ids of the administration acts the portal can name (the core's
+ * `/system` routes, and the shell tools' records). A record with another id
+ * shows the id itself. Their names are `audit:acts.<id with "_" for ".">`.
+ */
+export const KNOWN_ACTS: readonly string[] = [
+  "system.createUser",
+  "system.getUserInfo",
+  "system.deactivateMfa",
+  "system.users.delete",
+  "system.users.erase",
+  "system.users.update",
+  "system.listUsers",
+  "system.getAccess",
+  "system.autoDeletion.reset",
+  "system.roles.set",
+  "system.roles.delete",
+  "system.roles.claim",
+  "system.roles.list",
+  "system.roles.get",
+  "system.roles.getByUsername",
+  "system.claimCodes.create",
+  "system.adminSession.create",
+  "system.adminSession.delete",
+  "system.adminSession.updateExpiry",
+  "system.adminSession.verifyStepUp",
+  "system.audit.get",
+  "system.erasures.list",
+  "system.erasures.get",
+  "system.platformConfig.set",
+  "system.platformConfig.delete",
+  "system.platformConfig.seed",
+  "system.coreConfig.set",
+  "system.coreConfig.delete",
+  "system.coreConfig.seed",
+  "system.coreWorkers.restart",
+  "system.cores.setAvailability",
+  "system.cores.ack",
+  "system.getEffectiveConfig",
+  "system.mailTemplates.set",
+  "system.mailTemplates.delete",
+  "system.mail.sendTest",
+  "system.certs.renew",
+  "system.dnsRecords.set",
+  "system.dnsRecords.delete",
+  "system.dnsZone.refresh",
+  "system.extIdNamespaces.set",
+  "system.extIdNamespaces.delete",
+  "system.extIdRelease",
+  "system.invitations.create",
+  "system.invitations.delete",
+  "system.observability.set",
+  "system.observability.setHeaders",
+  "system.observability.clearHeaders",
+  "system.oauthClients.approve",
+  "system.oauthClients.approveSubmission",
+  "system.oauthClients.rejectSubmission",
+  "system.oauthClients.suspend",
+  "system.oauthClients.resume",
+  "system.oauthClients.unvalidate",
+  "system.oauthSigningKeys.generate",
+  "system.oauthSigningKeys.promote",
+  "system.oauthSigningKeys.retire",
+  "system.publishers.set",
+  "system.ssoProviders.set",
+  "system.ssoProviders.delete",
+  "system.setup.createSession",
+  "system.setup.createFirstAdmin",
+  "system.setup.setReady",
+  "system.setup.replaceCode",
+  "system.managedStorage.createRoot",
+  "system.managedStorage.deleteRoot",
+  "system.managedStorage.deleteRetained",
+  "system.delegation.createAccount",
+  "system.delegation.invite",
+  "admin.cli.platformConfig.ledgerRetentionShortened",
+];
+
+/** The catalog key of an act's readable name, or null when the portal does not know the id. */
+export function actKey(methodId: string): string | null {
+  return KNOWN_ACTS.includes(methodId) ? `acts.${methodId.replace(/\./g, "_")}` : null;
+}
+
 export function methodOf(e: TrailEvent): string {
   return e.content?.action ?? e.streamIds?.find((s) => s.startsWith("action-"))?.slice("action-".length) ?? "-";
 }
@@ -62,17 +147,23 @@ function short(v: unknown): string {
   return /^[0-9a-f]{32,}$/.test(text) ? `${text.slice(0, 12)}...` : text;
 }
 
-export function targetOf(e: TrailEvent): string {
+/** What the act names, as `[key, value]` pairs (a single value has the key null); empty when it names nothing. */
+export function targetParts(e: TrailEvent): Array<[string | null, string]> {
   const t = e.content?.record?.target;
-  if (t == null) return "-";
-  if (typeof t !== "object") return short(t);
-  return Object.entries(t as Record<string, unknown>)
-    .map(([k, v]) => `${k}: ${short(v)}`)
-    .join(", ");
+  if (t == null) return [];
+  if (typeof t !== "object") return [[null, short(t)]];
+  return Object.entries(t as Record<string, unknown>).map(([k, v]) => [k, short(v)]);
 }
 
-export function whenSeconds(s: number): string {
-  return new Date(s * 1000).toISOString().replace("T", " ").slice(0, 19) + " UTC";
+export function targetOf(e: TrailEvent): string {
+  const parts = targetParts(e);
+  if (parts.length === 0) return "-";
+  return parts.map(([k, v]) => (k == null ? v : `${k}: ${v}`)).join(", ");
+}
+
+/** No answer from the core at all (a network failure, status 0): not a refusal. */
+export function isUnreachable(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 0 && err.id === "unreachable";
 }
 
 /** A `datetime-local` value as seconds since the epoch, or null. */

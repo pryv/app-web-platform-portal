@@ -1,7 +1,36 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, Button, CoreSection, FormField, Notice, Select, Table, TextInput, usePortal, type CoreRef } from "../../contract";
-import { MAX_SKIP, methodOf, secondsOf, subjectOf, targetOf, whenSeconds, type TrailEvent, type TrailFilters, type TrailPage } from "./api";
+import { ApiError, Badge, Button, CoreSection, FormField, Notice, Select, Table, TextInput, Time, usePortal, type CoreRef } from "../../contract";
+import { KNOWN_ACTS, MAX_SKIP, actKey, isUnreachable, methodOf, secondsOf, subjectOf, targetParts, type TrailEvent, type TrailFilters, type TrailPage } from "./api";
+
+/** An act: its readable name when the portal knows it, the method id under it in small monospace. */
+function Act(props: { id: string }) {
+  const { t } = useTranslation("audit");
+  const key = actKey(props.id);
+  if (key == null) return <code className="text-sm break-all">{props.id}</code>;
+  return (
+    <>
+      {t(key)}
+      <code className="block text-xs text-muted break-all">{props.id}</code>
+    </>
+  );
+}
+
+/** What an act names, one key and value per chip. */
+function Target(props: { event: TrailEvent }) {
+  const parts = targetParts(props.event);
+  if (parts.length === 0) return <>-</>;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {parts.map(([k, v], i) => (
+        <span key={i} className="inline-flex max-w-full gap-1 rounded border border-divider px-1 text-sm" data-testid="target-chip">
+          {k != null && <span className="text-muted">{k}</span>}
+          <code className="break-all">{v}</code>
+        </span>
+      ))}
+    </span>
+  );
+}
 
 const EMPTY: TrailFilters = { fromTime: null, toTime: null, methodId: "", subject: "", target: "", targetUsername: "", limit: 50 };
 
@@ -19,6 +48,7 @@ export default function AuditPage() {
   const [filters, setFilters] = useState<TrailFilters>(EMPTY);
   const [draft, setDraft] = useState({ from: "", to: "", methodId: "", subject: "", target: "", targetUsername: "", limit: "50" });
   const set = (k: keyof typeof draft) => (e: { target: { value: string } }) => setDraft({ ...draft, [k]: e.target.value });
+  const actsList = useId();
 
   function apply(e: FormEvent) {
     e.preventDefault();
@@ -36,7 +66,12 @@ export default function AuditPage() {
   return (
     <section>
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
-      <p className="mb-4 text-muted">{t("intro")}</p>
+      <p className="mb-4 max-w-prose text-muted">{t("intro")}</p>
+      <datalist id={actsList}>
+        {KNOWN_ACTS.map((id) => (
+          <option key={id} value={id} label={t(actKey(id) ?? id)} />
+        ))}
+      </datalist>
       <form onSubmit={apply} className="mb-4 grid gap-x-4 sm:grid-cols-2" aria-label={t("filters.title")}>
         <FormField label={t("filters.from")}>
           <TextInput type="datetime-local" value={draft.from} onChange={set("from")} />
@@ -45,7 +80,7 @@ export default function AuditPage() {
           <TextInput type="datetime-local" value={draft.to} onChange={set("to")} />
         </FormField>
         <FormField label={t("filters.methodId")} hint={t("filters.methodIdHint")}>
-          <TextInput value={draft.methodId} onChange={set("methodId")} autoComplete="off" maxLength={128} />
+          <TextInput value={draft.methodId} onChange={set("methodId")} autoComplete="off" maxLength={128} list={actsList} />
         </FormField>
         <FormField label={t("filters.subject")} hint={t("filters.subjectHint")}>
           <TextInput value={draft.subject} onChange={set("subject")} autoComplete="off" maxLength={256} />
@@ -93,8 +128,9 @@ function CoreTrail(props: { core: CoreRef; filters: TrailFilters }) {
   const { api } = usePortal();
   const { core, filters } = props;
   const [position, setPosition] = useState<Position>({ skip: 0, toTime: filters.toTime, seen: [] });
-  const [state, setState] = useState<{ key: string; page?: TrailPage; error?: string } | null>(null);
-  const key = JSON.stringify(position);
+  const [state, setState] = useState<{ key: string; page?: TrailPage; error?: string; retry?: boolean } | null>(null);
+  const [round, setRound] = useState(0);
+  const key = `${round}:${JSON.stringify(position)}`;
 
   useEffect(() => {
     let live = true;
@@ -107,8 +143,12 @@ function CoreTrail(props: { core: CoreRef; filters: TrailFilters }) {
       .then((page) => live && setState({ key, page }))
       .catch((err: unknown) => {
         if (!live) return;
+        if (isUnreachable(err)) {
+          setState({ key, error: t("unreachable", { core: core.id }), retry: true });
+          return;
+        }
         const text = err instanceof ApiError && err.notHere ? t("notHere") : err instanceof Error ? err.message : String(err);
-        setState({ key, error: text });
+        setState({ key, error: text, retry: !(err instanceof ApiError && err.notHere) });
       });
     return () => {
       live = false;
@@ -119,7 +159,18 @@ function CoreTrail(props: { core: CoreRef; filters: TrailFilters }) {
 
   const current = state?.key === key ? state : null;
   if (current == null) return <p role="status">{t("loading")}</p>;
-  if (current.error != null) return <p className="text-muted">{current.error}</p>;
+  if (current.error != null) {
+    return (
+      <>
+        <p className="text-muted">{current.error}</p>
+        {current.retry === true && (
+          <Button variant="secondary" className="mt-2" onClick={() => setRound((r) => r + 1)}>
+            {t("retry")}
+          </Button>
+        )}
+      </>
+    );
+  }
   const page = current.page as TrailPage;
   const rows = page.auditEvents.filter((e) => !position.seen.includes(e.id));
   const olderSkip = position.skip + filters.limit;
@@ -132,11 +183,15 @@ function CoreTrail(props: { core: CoreRef; filters: TrailFilters }) {
         rowKey={(e) => e.id}
         empty={t("empty")}
         columns={[
-          { key: "time", header: t("col.time"), render: (e) => whenSeconds(e.time) },
-          { key: "method", header: t("col.method"), render: (e) => methodOf(e) },
+          { key: "time", header: t("col.time"), className: "whitespace-nowrap", render: (e) => <Time ms={e.time * 1000} seconds /> },
+          { key: "method", header: t("col.method"), render: (e) => <Act id={methodOf(e)} /> },
           { key: "subject", header: t("col.subject"), render: (e) => subjectOf(e) },
-          { key: "target", header: t("col.target"), render: (e) => <span className="break-all">{targetOf(e)}</span> },
-          { key: "outcome", header: t("col.outcome"), render: (e) => (e.content?.id != null ? t("refused", { id: e.content.id }) : t("done")) },
+          { key: "target", header: t("col.target"), render: (e) => <Target event={e} /> },
+          {
+            key: "outcome",
+            header: t("col.outcome"),
+            render: (e) => (e.content?.id != null ? <Badge tone="danger">{t("refused", { id: e.content.id })}</Badge> : t("done")),
+          },
           {
             key: "details",
             header: t("col.details"),

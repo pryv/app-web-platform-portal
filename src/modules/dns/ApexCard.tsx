@@ -248,12 +248,12 @@ function ApexEditor(props: { type: ApexType; zone: ZoneView; stored: ApexRow | n
   return (
     <form aria-label={t("apex.editTitle", { type: typeName })} onSubmit={submit}>
       {body}
-      <div className="flex gap-2">
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={props.onClose}>
+          {t("form.cancel")}
+        </Button>
         <Button type="submit" disabled={props.busy}>
           {t("form.save")}
-        </Button>
-        <Button variant="secondary" onClick={props.onClose}>
-          {t("form.close")}
         </Button>
       </div>
     </form>

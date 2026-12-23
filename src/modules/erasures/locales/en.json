@@ -1,7 +1,10 @@
 {
-  "title": "Erasures",
-  "nav": "Erasures",
+  "title": "Erasure ledger",
+  "nav": "Erasure ledger",
   "intro": "The durable records of deleted accounts. A record names the account by keyed hashes only. The ledger is platform-wide: every core answers with the same records.",
+  "toErase": "To erase an account:",
+  "toEraseLink": "Accounts, open the account.",
+  "unreachable": "Could not reach {{core}}: no answer came back (a network failure, or the core is down).",
   "empty": "No erasure recorded.",
   "since": "Erased since",
   "apply": "Apply",

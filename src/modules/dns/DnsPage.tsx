@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, FormField, Modal, Notice, Select, Table, TextArea, TextInput, useConfirm, useFanOut, usePortal, type Column, type CoreRef } from "../../contract";
+import { ApiError, Button, FormField, Modal, Notice, Select, Table, TextArea, TextInput, useConfirm, useFanOut, usePortal, type Column, type CoreRef } from "../../contract";
 import {
   ACK_CAA_BLOCKS_CERTIFICATES,
   ACK_NS_DELEGATES_AWAY,
@@ -44,7 +44,9 @@ import { AnsweredByPlatform, AppliedOn, DomainMismatch, FromFiles, RecordValues 
 
 type T = (key: string, options?: Record<string, unknown>) => string;
 
-function refusalText(err: unknown, t: T, subdomain = ""): string {
+function refusalText(err: unknown, t: T, subdomain = "", core = ""): string {
+  // No answer at all (a network failure): not a refusal.
+  if (err instanceof ApiError && err.status === 0 && err.id === "unreachable") return t("error.unreachable", { core });
   const r = refusalOf(err, subdomain);
   switch (r.kind) {
     case "held":
@@ -91,11 +93,11 @@ export default function DnsPage() {
     let live = true;
     readRecords(api)
       .then(({ rows, apex }) => live && setResult({ key, rows, apex }))
-      .catch((err: unknown) => live && setResult({ key, error: refusalText(err, t) }));
+      .catch((err: unknown) => live && setResult({ key, error: refusalText(err, t, "", core?.id) }));
     return () => {
       live = false;
     };
-  }, [api, key, t]);
+  }, [api, key, t, core?.id]);
   const current = result?.key === key ? result : null;
   const rows = current?.rows ?? [];
   const here = zones.find((r) => r.core.id === core?.id);
@@ -167,7 +169,7 @@ export default function DnsPage() {
             setMessage({ tone: "danger", text: t(`acknowledge.${which}Refused`) });
             return false;
           }
-          setMessage({ tone: "danger", text: refusalText(err, t, subdomain) });
+          setMessage({ tone: "danger", text: refusalText(err, t, subdomain, core?.id) });
           return false;
         }
       }
@@ -200,6 +202,7 @@ export default function DnsPage() {
         <>
           <RecordValues records={record.records} />
           <p className="mt-2">{t("confirm.deleteBody")}</p>
+          <p className="mt-2">{t("confirm.deleteUndo")}</p>
         </>
       ),
       confirmLabel: t("confirm.delete"),
@@ -277,7 +280,7 @@ export default function DnsPage() {
                   <Button variant="secondary" disabled={busy} onClick={() => setForm({ values: formOf(r), isNew: false })} aria-label={t("action.editId", { name: r.subdomain })}>
                     {t("action.edit")}
                   </Button>
-                  <Button variant="secondary" disabled={busy} onClick={() => remove(r)} aria-label={t("action.deleteId", { name: r.subdomain })}>
+                  <Button variant="danger-outline" disabled={busy} onClick={() => remove(r)} aria-label={t("action.deleteId", { name: r.subdomain })}>
                     {t("action.delete")}
                   </Button>
                 </span>
@@ -290,9 +293,9 @@ export default function DnsPage() {
   return (
     <section>
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
-      <p className="mb-1 text-muted">{t("intro", { core: core?.id ?? "" })}</p>
-      <p className="mb-1 text-sm text-muted">{t("propagation")}</p>
-      <p className="mb-3 text-sm text-muted">{t("reserved")}</p>
+      <p className="mb-1 max-w-prose text-muted">{t("intro", { core: core?.id ?? "" })}</p>
+      <p className="mb-1 max-w-prose text-sm text-muted">{t("propagation")}</p>
+      <p className="mb-3 max-w-prose text-sm text-muted">{t("reserved")}</p>
       {readOnly && <Notice tone="warning">{t("readOnly")}</Notice>}
       {!readOnly && !mayWrite && <Notice>{t("noWrite")}</Notice>}
       {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
@@ -307,7 +310,14 @@ export default function DnsPage() {
         <ApexCard zone={zone} stored={current?.rows != null ? (current.apex ?? null) : undefined} editable={mayZone && notReady.length === 0} busy={busy} onChange={changeApex} />
       )}
       {current == null && <p role="status">{t("loading")}</p>}
-      {current?.error != null && <Notice tone="danger">{current.error}</Notice>}
+      {current?.error != null && (
+        <Notice tone="danger">
+          <p>{current.error}</p>
+          <Button variant="secondary" className="mt-2" onClick={() => setRound((r) => r + 1)}>
+            {t("action.retry")}
+          </Button>
+        </Notice>
+      )}
       {current?.rows != null && (
         <section aria-labelledby="dns-records" className="mb-4">
           <h2 id="dns-records" className="mb-2 text-lg font-medium">
@@ -468,12 +478,12 @@ function RecordForm(props: { initial: FormValues; isNew: boolean; busy: boolean;
           {t(problem)}
         </p>
       )}
-      <div className="flex gap-2">
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={props.onClose}>
+          {t("form.cancel")}
+        </Button>
         <Button type="submit" disabled={props.busy}>
           {t("form.save")}
-        </Button>
-        <Button variant="secondary" onClick={props.onClose}>
-          {t("form.close")}
         </Button>
       </div>
     </form>

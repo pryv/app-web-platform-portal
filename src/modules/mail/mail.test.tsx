@@ -121,6 +121,36 @@ describe("[PBML] mail templates", () => {
     expect(screen.queryByText("Needs config:security")).toBeNull();
   });
 
+  it("[PBML13] the editor: Cancel then Save, Save held until the text changes; a subject is one line", async () => {
+    renderModulePage(<MailPage />, { mock: mailMock, permissions: OWNER });
+    fireEvent.click(await screen.findByRole("button", { name: "Open welcome-email/en/subject" }));
+    const form = await screen.findByRole("form", { name: "Template welcome-email/en/subject" });
+    const field = within(form).getByLabelText(/Template \(Pug\)/);
+    expect(field.tagName).toBe("INPUT");
+    const buttons = within(form).getAllByRole("button").map((b) => b.textContent);
+    expect(buttons.slice(-2)).toEqual(["Cancel", "Save"]);
+    const save = within(form).getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(field, { target: { value: "| Hello" } });
+    expect(save.disabled).toBe(false);
+    fireEvent.change(field, { target: { value: "| Welcome to the platform, #{USERNAME}" } });
+    expect(save.disabled).toBe(true);
+    fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("form", { name: "Template welcome-email/en/subject" })).toBeNull());
+    // The html part keeps the multi-line editor.
+    fireEvent.click(screen.getByRole("button", { name: "Open welcome-email/en/html" }));
+    expect((await screen.findByLabelText(/Template \(Pug\)/)).tagName).toBe("TEXTAREA");
+  });
+
+  it("[PBML14] the page points to where mail is switched on and delivered; a deletion says how to undo it", async () => {
+    renderModulePage(<MailPage />, { mock: mailMock, permissions: OWNER });
+    expect((await screen.findByRole("link", { name: "Platform configuration, Mail" })).getAttribute("href")).toBe("/config?section=mail");
+    expect(screen.getByRole("link", { name: "Platform configuration, Per core" }).getAttribute("href")).toBe("/config?tab=per-core");
+    fireEvent.click(await screen.findByRole("button", { name: "Delete welcome-email/en/html" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete the template welcome-email/en/html?" });
+    expect(within(dialog).getByText(/^Undo: add the template again/)).toBeTruthy();
+  });
+
   it("[PBML10] a stored template the core does not use says why", async () => {
     const state = mailMock.seed!() as unknown as MailMockState;
     state.templates.push({ type: "mfa-change", lang: "fr", part: "html", pug: "- var x = 1" });

@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Modal, TextInput } from "../../contract";
+import { Button, Checkbox, Modal, TextInput } from "../../contract";
 import { headersOf, MAX_HEADERS, type HeaderRow } from "./api";
 
 /** Password managers' opt-outs on every field: this is not a sign-in, nothing typed here is to be saved or filled in. */
@@ -100,10 +100,7 @@ export default function HeadersDialog(props: {
             {t("headersDialog.add")}
           </Button>
         )}
-        <label className="mb-3 flex items-center gap-2 text-sm">
-          <input type="checkbox" aria-controls={fields} checked={show} onChange={(ev) => setShow(ev.target.checked)} />
-          {t("headersDialog.show")}
-        </label>
+        <Checkbox className="mb-3 text-sm" label={t("headersDialog.show")} aria-controls={fields} checked={show} onChange={(ev) => setShow(ev.target.checked)} />
         <ul className="mb-2 text-sm text-muted">
           <li>{t("headersDialog.whole")}</li>
           <li>{t("headersDialog.restart")}</li>
@@ -115,12 +112,12 @@ export default function HeadersDialog(props: {
             {error}
           </p>
         )}
-        <div className="flex gap-2">
-          <Button type="submit" disabled={sending}>
-            {t(props.replacing ? "headersDialog.replaceSave" : "headersDialog.setSave")}
-          </Button>
+        <div className="flex justify-end gap-2">
           <Button variant="secondary" disabled={sending} onClick={close}>
             {t("headersDialog.cancel")}
+          </Button>
+          <Button type="submit" disabled={sending}>
+            {t(props.replacing ? "headersDialog.replaceSave" : "headersDialog.setSave")}
           </Button>
         </div>
       </form>
