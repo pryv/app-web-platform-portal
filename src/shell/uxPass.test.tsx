@@ -85,7 +85,8 @@ describe("[SHUX] shell: session, gates, navigation", () => {
     renderShell({ path: "/hold", scenario: { mfa: [] }, modules: [...MODULES, holdProbe()], now });
     await signIn("owner");
     fireEvent.click(await screen.findByRole("button", { name: "Start the run" }));
-    for (let i = 0; i < 6; i++) {
+    // Longer than the idle period, within the hold's cap.
+    for (let i = 0; i < 4; i++) {
       at += 5 * 60_000;
       await tick();
     }
@@ -94,6 +95,92 @@ describe("[SHUX] shell: session, gates, navigation", () => {
     at += (DEFAULT_LOCAL_SETTINGS.idleMinutes + 1) * 60_000;
     await tick();
     expect(await screen.findByText("You were signed out after a period of inactivity.")).toBeTruthy();
+  });
+
+  it("[SHUX11] a hold never released lapses after its cap: the idle lock then applies", async () => {
+    let at = 1_700_000_000_000;
+    const now = () => at;
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    renderShell({ path: "/hold", scenario: { mfa: [] }, modules: [...MODULES, holdProbe()], now });
+    await signIn("owner");
+    fireEvent.click(await screen.findByRole("button", { name: "Start the run" }));
+    for (let i = 0; i < 3; i++) {
+      at += 5 * 60_000;
+      await tick();
+    }
+    // Fifteen minutes: the hold still counts.
+    expect(screen.getByRole("button", { name: "End the run" })).toBeTruthy();
+    for (let i = 0; i < 4; i++) {
+      at += 5 * 60_000;
+      await tick();
+    }
+    expect(await screen.findByText("You were signed out after a period of inactivity.")).toBeTruthy();
+  });
+
+  it("[SHUX12] a hold does not count while the step-up prompt waits for the person", async () => {
+    function Probe() {
+      const { api } = usePortal();
+      return (
+        <>
+          <button type="button" onClick={() => void api.holdSession?.()}>
+            Start the run
+          </button>
+          <button type="button" onClick={() => void api.stepUp?.().catch(() => {})}>
+            Ask for a step-up
+          </button>
+        </>
+      );
+    }
+    const probe = defineModule({ id: "x-hold-step", space: "admin", nav: [{ label: "Hold", path: "hold" }], routes: [{ path: "hold", element: <Probe /> }], requires: {} });
+    let at = 1_700_000_000_000;
+    const now = () => at;
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const api = renderShell({ path: "/hold", modules: [...MODULES, probe], now });
+    await signIn("owner");
+    fireEvent.change(await screen.findByLabelText("Code"), { target: { value: MOCK_MFA_CODE } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start the run" }));
+    api.expireStepUp();
+    fireEvent.click(screen.getByRole("button", { name: "Ask for a step-up" }));
+    await screen.findByRole("dialog", { name: "Confirm your sign-in" });
+    for (let i = 0; i < 4; i++) {
+      at += 5 * 60_000;
+      await tick();
+    }
+    expect(await screen.findByText("You were signed out after a period of inactivity.")).toBeTruthy();
+  });
+
+  it("[SHUX13] holds end at sign-out: a run left settling does not keep the next sign-in open", async () => {
+    let at = 1_700_000_000_000;
+    const now = () => at;
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    renderShell({ path: "/hold", scenario: { mfa: [], accountAppUrl: null }, modules: [...MODULES, holdProbe()], now });
+    await signIn("owner");
+    fireEvent.click(await screen.findByRole("button", { name: "Start the run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await signIn("owner");
+    await screen.findByRole("heading", { level: 1, name: "Administration" });
+    for (let i = 0; i < 4; i++) {
+      at += 5 * 60_000;
+      await tick();
+    }
+    expect(await screen.findByText("You were signed out after a period of inactivity.")).toBeTruthy();
+  });
+
+  it("[SHUX14] the idle warning left unanswered still ends in the lock", async () => {
+    let at = 1_700_000_000_000;
+    const now = () => at;
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    renderShell({ path: "/my-roles", scenario: { mfa: [] }, now });
+    await signIn("owner");
+    expect(await screen.findByRole("heading", { name: "My roles" })).toBeTruthy();
+    at += DEFAULT_LOCAL_SETTINGS.idleMinutes * 60_000 - 40_000;
+    await tick();
+    expect(await screen.findByRole("dialog", { name: "You will be signed out" })).toBeTruthy();
+    at += 60_000;
+    await tick();
+    expect(await screen.findByText("You were signed out after a period of inactivity.")).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "You will be signed out" })).toBeNull();
   });
 
   it("[SHUX3] a page the roles do not open names what is missing here and links to My roles and to a page they open", async () => {

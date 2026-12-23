@@ -95,8 +95,14 @@ const RENEW_BEFORE_MS = 5 * 60_000;
 const RENEW_RETRY_MS = 60_000;
 /** Last activity is written to sessionStorage at most this often. */
 const ACTIVITY_WRITE_MS = 5_000;
-/** How long before the idle lock the administrator is warned. */
+/** How long before the idle lock the administrator is warned (at most half the idle period). */
 const IDLE_WARNING_MS = 60_000;
+/**
+ * A long operation a module holds open (`holdSession`) counts as activity for
+ * at most this long from its start, then lapses by itself: it covers a rolling
+ * restart of a few cores, never an operation left hanging.
+ */
+const HOLD_MAX_MS = 15 * 60_000;
 
 interface PendingStepUp {
   resolve: () => void;
@@ -220,6 +226,13 @@ export function ShellProvider(props: {
   // A step-up the shell is waiting for, shared by every call that needs it.
   const stepUpPending = useRef<Promise<void> | null>(null);
   const [prompt, setPrompt] = useState<PendingStepUp | null>(null);
+  // Read by the idle timer: while the prompt waits for the person, nothing counts as activity but the person.
+  const promptRef = useRef<PendingStepUp | null>(null);
+  useEffect(() => {
+    promptRef.current = prompt;
+  }, [prompt]);
+  // Long operations a module holds open (`holdSession`), by id, with their start: dropped at sign-out.
+  const holds = useRef(new Map<number, number>());
   const [stepUpMfa, setStepUpMfa] = useState<{ username: string; apiEndpoint: string; mfaToken: string } | null>(null);
   const [stepUpError, setStepUpError] = useState<string | null>(null);
   const closePrompt = useCallback(() => {
@@ -241,6 +254,8 @@ export function ShellProvider(props: {
       setCoresError(null);
       setLoaded(null);
       setSetupSession(null);
+      // A run still settling never carries its hold over to the next sign-in: its late release finds nothing.
+      holds.current.clear();
       prompt?.reject(new ApiError(0, "signed-out", "signed out"));
       closePrompt();
       dispatch({ type: "signed-out", error: reason });
@@ -318,22 +333,22 @@ export function ShellProvider(props: {
   const lastRenewal = useRef(0);
   // The admin session (by token) whose renewal the core refused because the account has a delegate: said at its end.
   const renewalRefusedFor = useRef<string | null>(null);
-  // Long operations a module holds open (`holdSession`): while any runs, the clock counts as activity.
-  const held = useRef(0);
+  // While a hold runs (`holds`), the clock counts as activity: never while the step-up prompt waits, never past HOLD_MAX_MS.
+  const holdIds = useRef(0);
   const touchRef = useRef<() => void>(() => {});
   // Shown one minute before the idle lock, with a button to stay signed in.
   const [idleWarning, setIdleWarning] = useState(false);
   const holdSession = useCallback(() => {
-    held.current += 1;
-    touchRef.current();
-    let released = false;
+    holdIds.current += 1;
+    const id = holdIds.current;
+    holds.current.set(id, now());
+    if (promptRef.current == null) touchRef.current();
     return () => {
-      if (released) return;
-      released = true;
-      held.current -= 1;
-      touchRef.current();
+      // Released once; a hold that lapsed or was dropped at sign-out is gone already.
+      if (!holds.current.delete(id)) return;
+      if (promptRef.current == null) touchRef.current();
     };
-  }, []);
+  }, [now]);
   useEffect(() => {
     if (accountName == null) return;
     // Kept in sessionStorage too: a reload does not reset the idle clock
@@ -355,13 +370,15 @@ export function ShellProvider(props: {
     const events = ["pointerdown", "keydown"] as const;
     for (const e of events) window.addEventListener(e, touch);
     const idleMs = local.idleMinutes * 60_000;
+    const warnMs = Math.min(IDLE_WARNING_MS, idleMs / 2);
     const timer = setInterval(() => {
-      if (held.current > 0) touch();
+      for (const [id, startedAt] of holds.current) if (now() - startedAt > HOLD_MAX_MS) holds.current.delete(id);
+      if (holds.current.size > 0 && promptRef.current == null) touch();
       const at = now();
       const current = adminRef.current;
       const acct = accountRef.current;
       const idleFor = at - lastActivity.current;
-      if (idleFor <= idleMs && idleFor > idleMs - IDLE_WARNING_MS) setIdleWarning(true);
+      if (idleFor <= idleMs && idleFor > idleMs - warnMs) setIdleWarning(true);
       if (idleFor > idleMs) signOutRef.current("idle");
       else if (current != null && current.expiresAt <= at) {
         signOutRef.current(renewalRefusedFor.current === current.token ? ADMIN_HAS_DELEGATE : "session-ended");

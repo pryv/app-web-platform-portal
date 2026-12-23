@@ -202,8 +202,9 @@ export interface ModuleApi {
    * (a rolling restart of several cores) counts as activity for the idle lock
    * while it runs. Call it when the run starts and call the function it
    * returns when the run ends, whatever the outcome. Not for a page that only
-   * waits (a countdown): the idle lock still applies there. Absent outside the
-   * admin space.
+   * waits (a countdown): the idle lock still applies there. A hold counts for
+   * at most 15 minutes from its start, never while the step-up prompt waits,
+   * and ends at sign-out. Absent outside the admin space.
    */
   holdSession?(): () => void;
   /**
