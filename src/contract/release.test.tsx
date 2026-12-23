@@ -20,9 +20,15 @@ describe("[CREL] why a core did not answer", () => {
     expect(coresBehind([A, core("core-d", "2.0.0-rc.112")]).behind).toEqual([]);
   });
 
-  it("[CREL2] an earlier release (named), roles on a core of the newest release, unknown without a release", () => {
+  it("[CREL2] an earlier release (named); the newest listed is not proof of roles; roles only past the release that has it", () => {
     expect(whyNotHere(B, { cores: [A, B] })).toEqual({ kind: "release", release: "2.0.0-rc.98", than: "2.0.0-rc.112" });
-    expect(whyNotHere(A, { cores: [A, B] })).toEqual({ kind: "roles" });
+    // The newest listed release may not have it yet: both causes, the release named.
+    expect(whyNotHere(A, { cores: [A, B] })).toEqual({ kind: "newest", release: "2.0.0-rc.112" });
+    // Every core on one release, the portal ahead of them: never "your roles".
+    const D = core("core-d", "2.0.0-rc.110");
+    const E = core("core-e", "2.0.0-rc.110");
+    expect(whyNotHere(D, { cores: [D, E] })).toEqual({ kind: "newest", release: "2.0.0-rc.110" });
+    expect(whyNotHere(E, { cores: [D, E] })).toEqual({ kind: "newest", release: "2.0.0-rc.110" });
     expect(whyNotHere(C, { cores: [A, B, C] })).toEqual({ kind: "unknown" });
     expect(whyNotHere(core("core-e", null), { cores: [A] })).toEqual({ kind: "unknown" });
     // No release to compare with: both causes stay open.
@@ -30,6 +36,7 @@ describe("[CREL] why a core did not answer", () => {
     // The first release that has it, when the page knows it.
     expect(whyNotHere(A, { since: "2.0.0-rc.113" })).toEqual({ kind: "release", release: "2.0.0-rc.112", than: "2.0.0-rc.113" });
     expect(whyNotHere(B, { cores: [A, B], since: "2.0.0-rc.90" })).toEqual({ kind: "roles" });
+    expect(whyNotHere(A, { cores: [A, B], since: "2.0.0-rc.112" })).toEqual({ kind: "roles" });
   });
 
   it("[CREL3] FanOut says why a core did not answer, from the module's cores", () => {
@@ -44,7 +51,8 @@ describe("[CREL] why a core did not answer", () => {
         <FanOut results={results}>{(d) => d}</FanOut>
       </ModuleContext.Provider>,
     );
-    expect(screen.getByText("No answer: your roles do not reach this core for this (it needs a grant that covers it, or one made on it).")).toBeTruthy();
+    expect(screen.getByText("No answer: it runs 2.0.0-rc.112, the newest listed: either this needs a later release, or your roles do not reach this core.")).toBeTruthy();
+    expect(screen.queryByText(/^No answer: your roles do not reach this core for this/)).toBeNull();
     expect(screen.getByText("No answer: it runs 2.0.0-rc.98, an earlier release than 2.0.0-rc.112, which does not have this yet: upgrade it.")).toBeTruthy();
     expect(screen.getByText("No answer: an earlier release, or your roles do not reach this core (the core list does not say its release).")).toBeTruthy();
   });

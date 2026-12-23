@@ -371,8 +371,8 @@ describe("[FLOW] shell flows against the mock API", () => {
     await signIn("support");
     expect(await screen.findByText("answered by core-b")).toBeTruthy();
     const coreA = screen.getByRole("region", { name: "core-a" });
-    // Both cores run the same release: the cause is the roles.
-    expect(await within(coreA).findByText(/^No answer: your roles do not reach this core/)).toBeTruthy();
+    // Both cores run the same release, the newest listed: both causes are said, the release named.
+    expect(await within(coreA).findByText(/^No answer: it runs \S+, the newest listed: either this needs a later release, or your roles do not reach this core\.$/)).toBeTruthy();
   });
 
   it("[FLOW7] a confirmation is a built-in dialog: typed text first, Escape cancels", async () => {

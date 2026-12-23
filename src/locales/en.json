@@ -198,6 +198,7 @@
     "release": "it runs {{release}}, an earlier release than {{than}}, which does not have this yet: upgrade it",
     "releaseSince": "it runs {{release}}, earlier than {{than}}, the first release that has this: upgrade it",
     "roles": "your roles do not reach this core for this (it needs a grant that covers it, or one made on it)",
+    "newest": "it runs {{release}}, the newest listed: either this needs a later release, or your roles do not reach this core",
     "unknown": "an earlier release, or your roles do not reach this core (the core list does not say its release)"
   },
   "releases": {

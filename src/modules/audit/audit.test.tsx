@@ -159,6 +159,6 @@ describe("[AUDT] administration trail module", () => {
   it("[AUDT5] a core the roles do not reach says so", async () => {
     renderShell({ permissions: { owner: { "core-a": ["cores:read", "audit:read"], "core-b": [] } } });
     await signIn();
-    expect(await within(await region("core-b")).findByText(/^No answer: your roles do not reach this core/)).toBeTruthy();
+    expect(await within(await region("core-b")).findByText(/^No answer: it runs \S+, the newest listed: either this needs a later release, or your roles do not reach this core\.$/)).toBeTruthy();
   });
 });

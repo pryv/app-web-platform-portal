@@ -57,28 +57,33 @@ export interface NotHereNeeds {
 /**
  * Why a core did not answer a page's call (404, `ApiError.notHere`): the
  * core runs an earlier release (`release`, with the release it runs and the
- * one it is compared with), or it runs a release that has it and the
- * administrator's roles do not reach it there (`roles`). `unknown` when the
- * core list does not say the core's release, nor the newest one.
+ * one it is compared with); it runs a release known to have it (at or past
+ * `needs.since`), so the administrator's roles do not reach it there
+ * (`roles`); it runs the newest listed release, which may not have it yet
+ * (the portal can be ahead of every core): both causes, the release named
+ * (`newest`). `unknown` when the core list does not say the core's release,
+ * nor the newest one.
  */
 export type NotHereReason =
   | { kind: "release"; release: string; than: string }
   | { kind: "roles" }
+  | { kind: "newest"; release: string }
   | { kind: "unknown" };
 
 export function whyNotHere(core: Pick<CoreRef, "release"> | null | undefined, needs: NotHereNeeds = {}): NotHereReason {
   const release = releaseOf(core);
   if (release == null) return { kind: "unknown" };
-  const than = needs.since ?? newestRelease(needs.cores ?? []);
-  if (than == null) return { kind: "unknown" };
-  return compareRelease(release, than) < 0 ? { kind: "release", release, than } : { kind: "roles" };
+  if (needs.since != null) return compareRelease(release, needs.since) < 0 ? { kind: "release", release, than: needs.since } : { kind: "roles" };
+  const newest = newestRelease(needs.cores ?? []);
+  if (newest == null) return { kind: "unknown" };
+  return compareRelease(release, newest) < 0 ? { kind: "release", release, than: newest } : { kind: "newest", release };
 }
 
 /**
  * `whyNotHere` as a clause to put in a sentence ("{{core}}: not checked
  * ({{why}})"), from the shell's catalog: "it runs 2.0.0-rc.98, an earlier
- * release than 2.0.0-rc.112, ...", "your roles do not reach it", or both
- * causes when the core list does not tell. In a module route, a core named by
+ * release than 2.0.0-rc.112, ...", "your roles do not reach it" (only with
+ * `needs.since`), or both causes otherwise. In a module route, a core named by
  * its id is found in `usePortal().cores`, and those cores are the comparison.
  */
 export function useWhyNotHere(): (core: CoreRef | string | null | undefined, needs?: NotHereNeeds) => string {
@@ -89,6 +94,7 @@ export function useWhyNotHere(): (core: CoreRef | string | null | undefined, nee
     const ref = typeof core === "string" ? (cores.find((c) => c.id === core) ?? null) : core;
     const why = whyNotHere(ref, { cores, ...needs });
     if (why.kind === "release") return t(needs.since != null ? "notHere.releaseSince" : "notHere.release", { release: why.release, than: why.than });
+    if (why.kind === "newest") return t("notHere.newest", { release: why.release });
     return t(`notHere.${why.kind}`);
   };
 }
