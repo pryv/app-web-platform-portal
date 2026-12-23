@@ -280,6 +280,14 @@ export interface PortalModuleContext {
    * absent when the platform names none. Pages of it: `accountAppPage()`.
    */
   accountAppUrl?: string | null;
+  /**
+   * The site name the portal is served under on a core's own origin
+   * (`<publicUrl>/<site>/`, a platform without DNS, or an API root of the
+   * portal's own origin): the portal then shares that origin with the other
+   * sites the core hosts there. Null or absent: the portal has an origin of
+   * its own (or the shell cannot tell).
+   */
+  servedUnder?: string | null;
   api: ModuleApi;
 }
 

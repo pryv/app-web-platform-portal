@@ -35,6 +35,24 @@ export function resolvePlatform(
   return { apiRoot: `${location.protocol}//reg.${domain}/`, topology: "dns" };
 }
 
+/**
+ * The site name the portal is served under on the origin of the API root
+ * (`<publicUrl>/<site>/`): the last segment of its base path when the portal
+ * and the API root share an origin and the portal is not at its root; null
+ * when the portal has an origin of its own.
+ */
+export function servedUnder(apiRoot: string, ownOrigin: string, basePath: string): string | null {
+  let rootOrigin: string;
+  try {
+    rootOrigin = new URL(apiRoot).origin;
+  } catch {
+    return null;
+  }
+  if (rootOrigin !== ownOrigin || basePath === "/") return null;
+  const segments = basePath.split("/").filter((s) => s !== "");
+  return segments.length > 0 ? decodeURIComponent(segments[segments.length - 1]) : null;
+}
+
 /** The API endpoint of an account, from the service info `api` template. */
 export function apiEndpointFor(apiTemplate: string, username: string): string {
   return withSlash(apiTemplate.replace("{username}", encodeURIComponent(username)));

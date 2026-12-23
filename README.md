@@ -124,6 +124,17 @@ holding an unpacked release.
 | DNS | `https://<site>.<domain>/`, for example `https://admin.pryv.example.com/` | `https://reg.<domain>/`, and a core found at boot for `/system/*` (below) |
 | Outside the platform | anywhere | `platform.apiRoot` in `settings.json` |
 
+**Serve the portal on its own origin when the core hosts other sites.** Without DNS, every hosted site of a
+core lives under a path of the same origin (`<publicUrl>/admin/`, `<publicUrl>/docs/`, ...). The browser
+draws no line between paths: a page of another site on that origin, opened in the same tab, can read what the
+portal keeps for the tab (the administrator's sessions live in this tab's `sessionStorage`), and a page of
+that origin that opens a portal page in a window reaches into it as into its own (same-origin access). On a
+core that hosts sites other than the portal, give the portal a host name of its own: a platform with DNS
+(`https://admin.<domain>/`), or a reverse proxy on its own name in front of the core, with `platform.apiRoot`
+set in `settings.json`. The overview says so when it finds the portal served under a path of a core's origin
+and that core's `hostedSites` (read with `config:read`) lists other sites; an administrator without
+`config:read` gets no such warning.
+
 **One build serves every address.** Asset URLs in the build are relative, and each route is published as a
 folder page (`overview/index.html`, `developer/x-example/index.html`) whose asset URLs carry the `../` prefix
 of its depth. Static hosts with GitHub Pages semantics (and the core's `static:` mode) redirect `/overview` to
@@ -349,7 +360,7 @@ Everything a module imports comes from `src/contract/` (`import { ... } from "..
 
 | Export | What |
 |---|---|
-| `usePortal()` | `space`, `username` (the signed-in account), `core`, `cores` (`CoreRef`: `id`, `url`, `hosting`, `available`, `joined?`, `release?`, as the core list gives them), `context` (see below), `readOnly`, `setup` (setup steps), `developer` (the platform's app-registration policy, or null), `publisher` (developer space: `{ username, acting, canSwitch }`, the account `api.account()` goes to; `acting` is `{ delegateUsername, relId }` while the signed-in account acts for it as its delegate, else null), `accountAppUrl` (the platform's account app from the service info `account`, an https URL, or null/absent when the platform names none), `api` |
+| `usePortal()` | `space`, `username` (the signed-in account), `core`, `cores` (`CoreRef`: `id`, `url`, `hosting`, `available`, `joined?`, `release?`, as the core list gives them), `context` (see below), `readOnly`, `setup` (setup steps), `developer` (the platform's app-registration policy, or null), `publisher` (developer space: `{ username, acting, canSwitch }`, the account `api.account()` goes to; `acting` is `{ delegateUsername, relId }` while the signed-in account acts for it as its delegate, else null), `accountAppUrl` (the platform's account app from the service info `account`, an https URL, or null/absent when the platform names none), `servedUnder` (the site name when the portal is served under a path of a core's own origin, see [Serving](#serving); null on an origin of its own), `api` |
 | `accountAppPage(accountAppUrl, page, username)` | a page of the account app: `""` its account pages, `"security"` the second-factor page; `username` pre-fills its sign-in |
 | `api.admin(path, init, options?)`, `api.adminOn(core, path, init, options?)` | admin calls on `<core>/system/<path>`; step-up handled by the shell (the refused call repeated once). `options.once`: never repeated, the refusal is thrown (a body that must go out once, such as a secret) |
 | `api.stepUp()` | admin space: asks for a recent second factor before an act (silent when the sign-in is recent enough, else the shell's prompt; rejects with id `step-up-cancelled`), so a call marked `once` is not refused for it |

@@ -45,6 +45,8 @@ export interface ShellValue {
   debug: boolean;
   /** The platform's account app (service info `account`), read once after boot; null when unknown. */
   accountAppUrl: string | null;
+  /** The site name the portal is served under on a core's own origin, or null (its own origin). */
+  servedUnder: string | null;
   signIn(username: string, password: string, options: { admin: boolean }): Promise<void>;
   verifyMfa(code: string, options: { admin: boolean }): Promise<void>;
   openAdmin(): Promise<void>;

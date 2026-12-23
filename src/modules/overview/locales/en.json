@@ -120,6 +120,11 @@
     "sharedTip": "A former core still listed: once its core-info row is removed, node bin/platform-config.js core prune <coreId> removes its rows (run on a core's shell).",
     "unknown": "{{core}}: not said (a core of an earlier release)"
   },
+  "sharedOrigin": {
+    "body_one": "This portal is served under {{site}}/ on the address of {{core}}, which also hosts the site {{sites}} there. That site's pages share the portal's origin, and with it the session this tab keeps.",
+    "body_other": "This portal is served under {{site}}/ on the address of {{core}}, which also hosts the sites {{sites}} there. Their pages share the portal's origin, and with it the session this tab keeps.",
+    "fix": "Serve the portal on a host name of its own (a platform with DNS, or a proxy on its own name), so that no other site shares its origin."
+  },
   "releases": {
     "behind": "earlier than {{newest}}"
   }

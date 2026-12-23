@@ -36,6 +36,8 @@ export interface HarnessOptions {
   onStepUp?: () => void;
   /** The cores of the platform (default: the current core only, `core-a`); `api.adminOn(core)` calls the mock as that core. */
   cores?: CoreRef[];
+  /** The site name the portal is served under on a core's origin (default: none, its own origin). */
+  servedUnder?: string | null;
 }
 
 export interface Harness {
@@ -156,6 +158,7 @@ export function renderModulePage(page: ReactNode, opts: HarnessOptions): Harness
     setup: opts.setup ?? null,
     developer: null,
     accountAppUrl: opts.accountAppUrl ?? null,
+    servedUnder: opts.servedUnder ?? null,
     api,
   };
   const path = opts.path ?? "/page";

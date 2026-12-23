@@ -154,6 +154,7 @@ function GatedModule(props: { module: PortalModule; children: ReactNode }) {
     developer: shell.boot.settings.developer ?? null,
     publisher,
     accountAppUrl: shell.accountAppUrl,
+    servedUnder: shell.servedUnder,
     // Only developer pages may reach an account acted for; the admin space and setup always call the signed-in account.
     api: developer ? shell.developerApi : shell.moduleApi,
   };

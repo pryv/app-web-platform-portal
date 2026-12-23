@@ -113,6 +113,8 @@ export function ShellProvider(props: {
   local: LocalSettings;
   modules: readonly PortalModule[];
   debug?: boolean;
+  /** The site name the portal is served under on a core's own origin (`servedUnder` in platform.ts), or null. */
+  servedUnder?: string | null;
   /** For tests: the clock the idle lock and expiry use. */
   now?: () => number;
   children: ReactNode;
@@ -901,6 +903,7 @@ export function ShellProvider(props: {
     contextError,
     debug,
     accountAppUrl,
+    servedUnder: props.servedUnder ?? null,
     signIn,
     verifyMfa,
     openAdmin,

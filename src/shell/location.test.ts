@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { baseFromAssetUrl, detectBasePath, pinIconLinks, routerBasename } from "./basePath";
-import { apiEndpointFor, homeCoreRoot, isPlatformUrl, resolvePlatform } from "./platform";
+import { apiEndpointFor, homeCoreRoot, isPlatformUrl, resolvePlatform, servedUnder } from "./platform";
 
 describe("[BASE] base path at run time", () => {
   it("[BASE5] the icon link keeps the address it had at load when the router changes the page address", () => {
@@ -106,5 +106,17 @@ describe("[PLAT] platform location", () => {
     // A two-label API root host is its own parent.
     expect(isPlatformUrl("https://core-a.pryv.me/", "https://pryv.me/")).toBe(true);
     expect(isPlatformUrl("https://other.me/", "https://pryv.me/")).toBe(false);
+  });
+
+  it("[PLAT6] served under a path of the API root's origin: the site name; an origin of its own: none", () => {
+    // Without DNS: `<publicUrl>/admin/`, the API root its parent on the same origin.
+    expect(servedUnder("https://core.example.com/", "https://core.example.com", "/admin/")).toBe("admin");
+    expect(servedUnder("https://core.example.com/pryv/", "https://core.example.com", "/pryv/admin/")).toBe("admin");
+    // DNS topology (`admin.<domain>` at its root, API on `reg.`) and a portal outside the platform.
+    expect(servedUnder("https://reg.pryv.example.com/", "https://admin.pryv.example.com", "/")).toBeNull();
+    expect(servedUnder("https://core.example.com/", "https://portal.example.org", "/admin/")).toBeNull();
+    // The API root's origin at its root: nothing to share a path with.
+    expect(servedUnder("https://core.example.com/", "https://core.example.com", "/")).toBeNull();
+    expect(servedUnder("not a url", "https://core.example.com", "/admin/")).toBeNull();
   });
 });

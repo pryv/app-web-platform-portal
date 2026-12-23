@@ -25,6 +25,48 @@ function coresMock(cores: unknown[]) {
 
 const core = (id: string, extra: Record<string, unknown> = {}) => ({ id, url: `https://${id}.mock.test/`, hosting: "eu-1", available: true, userCount: 3, ...extra });
 
+describe("[OVSO] a portal served on a core's own origin", () => {
+  function sitesMock(effective: unknown) {
+    return defineMock({
+      admin: [
+        { method: "GET", path: "admin/cores", permission: "cores:read", handle: () => ({ cores: [core("core-a")] }) },
+        { method: "GET", path: "admin/platform-config/:key", permission: "config:read", handle: (call) => ({ entry: { key: call.params.key, effective } }) },
+      ],
+    });
+  }
+
+  it("[OVSO1] path-served on a core that hosts other sites: a warning names them and says to serve the portal on its own host name", async () => {
+    const h = renderModulePage(<Overview />, {
+      mock: sitesMock({ admin: { static: "/app/admin/" }, calendar: { proxy: "https://cal.example.com/" }, docs: { static: "/app/docs/" } }),
+      permissions: ["cores:read", "config:read"],
+      servedUnder: "admin",
+    });
+    expect((await screen.findByTestId("shared-origin")).textContent).toBe(
+      "This portal is served under admin/ on the address of core-a, which also hosts the sites calendar, docs there. Their pages share the portal's origin, and with it the session this tab keeps.",
+    );
+    expect(screen.getByText(/Serve the portal on a host name of its own/)).toBeTruthy();
+    expect(h.calls).toContain("admin GET admin/platform-config/hostedSites");
+  });
+
+  it("[OVSO2] path-served, the portal the only site: no warning; served on its own origin: the sites are not even read", async () => {
+    renderModulePage(<Overview />, { mock: sitesMock({ admin: { static: "/app/admin/" } }), permissions: ["cores:read", "config:read"], servedUnder: "admin" });
+    await screen.findByText("core-a");
+    expect(screen.queryByTestId("shared-origin")).toBeNull();
+    cleanup();
+    const h = renderModulePage(<Overview />, { mock: sitesMock({ admin: {}, docs: {} }), permissions: ["cores:read", "config:read"] });
+    await screen.findByText("core-a");
+    expect(screen.queryByTestId("shared-origin")).toBeNull();
+    expect(h.calls).not.toContain("admin GET admin/platform-config/hostedSites");
+  });
+
+  it("[OVSO3] without config:read the hosted sites cannot be read: no warning, no call", async () => {
+    const h = renderModulePage(<Overview />, { mock: sitesMock({ admin: {}, docs: {} }), permissions: ["cores:read"], servedUnder: "admin" });
+    await screen.findByText("core-a");
+    expect(screen.queryByTestId("shared-origin")).toBeNull();
+    expect(h.calls).not.toContain("admin GET admin/platform-config/hostedSites");
+  });
+});
+
 describe("[OVSD] cores: release and shared secrets", () => {
   it("[OVSD1] the owner sees each secret the same on every core, or which cores differ; a core without fingerprints does not publish them", async () => {
     const mock = coresMock([

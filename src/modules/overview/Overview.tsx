@@ -57,7 +57,7 @@ function placeOf(r: CoreRow): { region: string; zone: string } | null {
  */
 export default function Overview() {
   const { t } = useTranslation("overview");
-  const { api, core, cores, context, readOnly } = usePortal();
+  const { api, core, cores, context, readOnly, servedUnder } = usePortal();
   // Tagged with the core it was read from, so a core switch shows "loading" again (a reload keeps the rows meanwhile).
   const [result, setResult] = useState<{ core: string | undefined; rows?: CoreRow[]; error?: string } | null>(null);
   const [round, setRound] = useState(0);
@@ -239,6 +239,7 @@ export default function Overview() {
           ))}
         </Notice>
       )}
+      {servedUnder != null && permissions.includes("config:read") && <SharedOrigin site={servedUnder} />}
       {rows == null && error == null && <p role="status">{t("loading")}</p>}
       {/* Below md each core is a block of "column: value" lines (the column name from data-label). */}
       {rows && (
@@ -322,6 +323,41 @@ export default function Overview() {
       )}
       {dialog}
     </section>
+  );
+}
+
+/**
+ * The portal is served under a path of a core's own origin (`<publicUrl>/<site>/`): when that core hosts other
+ * sites there (its `hostedSites`, files and platform row merged, as it reads them), their pages share the
+ * portal's origin, and with it the session this tab keeps. Said with the names; nothing when the core hosts no
+ * other site, or when its list cannot be read.
+ */
+function SharedOrigin(props: { site: string }) {
+  const { t } = useTranslation("overview");
+  const { api, core } = usePortal();
+  const coreId = core?.id;
+  const [others, setOthers] = useState<{ core: string | undefined; names: string[] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .admin<{ entry?: { effective?: unknown } }>("admin/platform-config/hostedSites")
+      .then((b) => {
+        const sites = b?.entry?.effective;
+        const names = sites != null && typeof sites === "object" && !Array.isArray(sites) ? Object.keys(sites) : [];
+        if (live) setOthers({ core: coreId, names: names.filter((n) => n.toLowerCase() !== props.site.toLowerCase()) });
+      })
+      .catch(() => live && setOthers({ core: coreId, names: [] }));
+    return () => {
+      live = false;
+    };
+  }, [api, coreId, props.site]);
+  const names = others != null && others.core === coreId ? others.names : [];
+  if (names.length === 0) return null;
+  return (
+    <Notice tone="warning">
+      <p data-testid="shared-origin">{t("sharedOrigin.body", { count: names.length, site: props.site, core: coreId ?? "", sites: names.join(", ") })}</p>
+      <p className="mt-1 text-sm">{t("sharedOrigin.fix")}</p>
+    </Notice>
   );
 }
 

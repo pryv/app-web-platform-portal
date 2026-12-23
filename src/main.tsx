@@ -8,7 +8,7 @@ import { createPortalApi } from "./shell/api";
 import App from "./shell/App";
 import { detectBasePath, pinIconLinks, routerBasename } from "./shell/basePath";
 import { applyTheme, loadLocalSettings } from "./shell/localSettings";
-import { resolvePlatform } from "./shell/platform";
+import { resolvePlatform, servedUnder } from "./shell/platform";
 import { assertValidModules } from "./shell/registry";
 import { ShellProvider } from "./shell/ShellProvider";
 
@@ -26,7 +26,14 @@ void (async () => {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <BrowserRouter basename={routerBasename(basePath)}>
-        <ShellProvider api={api} apiRoot={platform.apiRoot} systemRoot={systemRoot} local={local} modules={MODULES}>
+        <ShellProvider
+          api={api}
+          apiRoot={platform.apiRoot}
+          systemRoot={systemRoot}
+          local={local}
+          modules={MODULES}
+          servedUnder={servedUnder(platform.apiRoot, window.location.origin, basePath)}
+        >
           <App modules={MODULES} />
         </ShellProvider>
       </BrowserRouter>
