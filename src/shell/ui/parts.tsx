@@ -82,7 +82,8 @@ export const ADMIN_RECOVERY_URL = "https://pryv.github.io/customer-resources/adm
 export function RecoveryHelp(props: { command?: string; intro?: string }) {
   const { t } = useTranslation();
   return (
-    <div className="mt-3 text-sm" data-testid="recovery-help">
+    // Ink, not the tone of a danger notice around it: only the refusal itself is in red.
+    <div className="mt-3 text-sm text-ink" data-testid="recovery-help">
       {props.command != null && (
         <>
           <p className="text-muted">{props.intro ?? t("recovery.onShell")}</p>
