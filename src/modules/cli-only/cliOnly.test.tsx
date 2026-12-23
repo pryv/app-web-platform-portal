@@ -21,6 +21,25 @@ describe("[PBCL] what stays on the command line", () => {
     for (const c of commands) expect(c).not.toMatch(/#|&&|;|\|/);
   });
 
+  it("[PBCL4] every step reads as a sentence (no raw catalog key); only real sequences are numbered", async () => {
+    renderModulePage(<CliOnlyPage />, { mock: cliMock });
+    const addCore = await screen.findByRole("region", { name: "Add a core" });
+    const items = within(addCore).getAllByRole("listitem");
+    expect(items).toHaveLength(5);
+    for (const li of screen.getAllByRole("listitem")) expect(li.firstChild?.textContent ?? "").not.toMatch(/^[a-zA-Z-]+\.[a-zA-Z-]+$/);
+    expect(within(addCore).getByRole("list").tagName).toBe("OL");
+    expect(within(screen.getByRole("region", { name: "Reconcile and check" })).getByRole("list").tagName).toBe("UL");
+  });
+
+  it("[PBCL5] the secrets and keys commands other pages point to are listed, a secret value never on the command line", async () => {
+    renderModulePage(<CliOnlyPage />, { mock: cliMock });
+    const secrets = await screen.findByRole("region", { name: "Secrets and keys" });
+    const commands = within(secrets).getAllByText(/^node bin\//).map((c) => c.textContent ?? "");
+    expect(commands).toEqual(expect.arrayContaining(["node bin/platform-config.js seed --with-secrets", "node bin/platform-config.js secrets status"]));
+    for (const c of commands.filter((x) => x.includes("--secret"))) expect(c).toMatch(/--value-file <file>$/);
+    expect(document.getElementById("cli-secrets")).toBe(secrets);
+  });
+
   it("[PBCL3] a command is copied", async () => {
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });

@@ -57,6 +57,20 @@
     "check": "Check a configuration file before restarting a core with it.",
     "list": "List the values held in the platform store.",
     "seed": "Copy this core's current values into the platform store where no value is held yet.",
-    "export": "Export the values of the platform store as JSON."
+    "export": "Export the values of the platform store as JSON.",
+    "history": "Read the last changes of the platform store, newest first.",
+    "prune": "Remove the rows of a core that left the platform."
+  },
+  "secrets": {
+    "title": "Secrets and keys",
+    "why": "A secret is written from the shell when the portal cannot send it (a file, a value too long to type) or when no administrator can sign in. The value is read from a file or from the standard input, never from the command line.",
+    "set": "Store a platform-wide secret, sealed (the value from the file).",
+    "coreSet": "Store a secret for this core only (its own row).",
+    "seed": "Copy this core's secrets from its files into the platform store where none is held yet.",
+    "status": "List every stored secret: set or not, whether this core can open it, applied or why not.",
+    "keys": "Where each key of this core comes from (key root, dedicated setting) and whether it matches the platform's.",
+    "header": "Store a header the telemetry backend needs (bound to the stored endpoint).",
+    "dns": "List the DNS records the platform serves.",
+    "oauth": "Show an OAuth app as the core holds it."
   }
 }
