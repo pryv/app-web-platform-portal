@@ -1,5 +1,91 @@
 # Changelog
 
+## 0.17.0 - 2026-12-23
+
+A pass over the use of the whole portal (dark mode, phones, wording, confirmations, sign-in and setup), each core's
+own change history with Revert, and a fix of the signing keys' countdowns, for open-pryv.io 2.0.0-rc.112. Server
+snapshot and key descriptions from the 2.0.0-rc.112 tag (`5ab0a1de`): 361 keys, newly described
+`services.mfa.methods.totp.secretsKeyPrevious`, `accesses.childClip` and `cmc.reach.maxLivePerGrant`, and
+`auth.keyRoot` is required since that release.
+
+### Added
+
+- Per core: each core's own change history ("History of core-b" at the top of its column), with Revert on the
+  changes the core marks revertible (a sensitive value is shown by its fingerprint only, never its value); the
+  per-core and overview confirmations say to revert there.
+- The core select shows each core's release and marks an earlier one; a notice above the admin pages says when the
+  cores run different releases; the overview marks an earlier release in its cores' release column.
+- The overview warns when the portal is served under a path of a core that also hosts other sites, and says to serve
+  it on its own host name (README, "Serving").
+- A refused setup code, a refused administrator code and an account without a role show the shell command that
+  settles it and link to the administrator recovery guide. The guide's address is a setting (`help.recoveryUrl` in
+  `settings.json`): an implementer's own runbook, or `null` for no link. Default: the Pryv guide.
+- One minute before the idle sign-out a dialog offers "Stay signed in". A long operation (a rolling restart of the
+  workers) keeps the session open between two cores, for at most 15 minutes, never while the sign-in confirmation
+  waits, and not past a sign-out. A browser that keeps no session for the tab is told so.
+- Navigation grouped (People, Platform, Apps, Reference); one active entry at a time; the side navigation shows from
+  tablet width.
+- On the command line: a "Secrets and keys" section.
+- Overview: "Secrets every core must hold alike".
+- The portal's pages are marked noindex.
+
+### Changed
+
+- Dark mode: links, the current page, danger and success texts are readable (WCAG AA); solid buttons unchanged.
+- Destructive acts that open a confirmation are outlined red buttons; the solid red button is the confirmation's own.
+  Every destructive confirmation ends with how to undo it, or "This cannot be undone."
+- Tables stack into "column: value" blocks on phones; a table that scrolls sideways shows a shadow on its edge.
+- One date format everywhere: `YYYY-MM-DD HH:mm UTC`, local time as a tooltip.
+- Renamed: "Erasure ledger", "What each core runs", "Mail templates", "OAuth apps review", "Platform trail", "Team
+  notes".
+- Phone header: logo, spaces and account menu only (Sign out in the menu); the developer publisher picker on its own
+  row. Signed out, the developer space no longer shows its navigation.
+- Sign-in: the second-factor step takes the focus and offers "Use another account"; a failure that is not a refusal
+  says so with "Try again"; the no-role card points to Developers. A sign-out by hand returns to the space's home.
+- Setup: a refused code says how to print a new one; an accepted code opens the first step; the steps stay in view
+  above the setup sign-in; check states are coloured badges.
+- "Not available" names the permissions missing on the core, with links to My roles and to a page the roles open.
+- A core that does not answer a page says why: "it runs 2.0.0-rc.98, an earlier release than 2.0.0-rc.112"; a core
+  at the newest listed release says both causes with its release ("either this needs a later release, or your roles
+  do not reach this core"), since the portal can be ahead of every core.
+- A core that does not answer is "could not reach", with "Try again", instead of "refused".
+- The step-up is called "confirm your sign-in" everywhere (configuration badges, sections and refusals included).
+- Platform configuration: key states as badges with a tooltip and a legend; opens on its first section; Change and
+  secret dialogs name the key in words and enable Save after a change; "Remove the stored value" everywhere and
+  "stored value" throughout; restarts are "worker restart" or "service restart on the host", the banner button says
+  how many cores.
+- Signing keys: the forced act is a small link behind "Cannot wait?" during an ordinary wait; retiring a key says it
+  cannot be restored; waits read "in 5 min 26 s (at 14:56 UTC)".
+- A forced secret write during a key root change asks for the key name.
+- DNS: saving an NS set that takes the platform's domain away asks for the domain to be typed, and is refused (with
+  "read the zone again") when the zone's domain could not be read; "Remove the stored value" replaces "Back to the
+  files" for the bare domain.
+- Administrators: revoking an owner grant or one's own grant asks for the account name; a new administrator code has
+  Copy and "I have copied it, close"; the grant expiry is typed in local time and shown in UTC.
+- Accounts: each core pages on its own; storage figures labelled with units; "Release an external id" moved to
+  External id namespaces; deleting a namespace asks for its name and says what happens to linked accounts; the
+  namespace form's buttons on the right.
+- Platform trail: readable act names, value chips, red refused badge, act suggestions.
+- Observability: a new endpoint with stored headers is confirmed once and removes them in the same act.
+- Developer apps: replacing a secret keeps the current one for one day by default, and says to stop the current one
+  now if it may have leaked.
+- OAuth review: the submission diff marks added and removed entries and names fields in words; a reviewed client
+  waiting only for its submission says so.
+- On the command line: steps read as sentences, numbers only for sequences.
+
+### Fixed
+
+- Signing keys: a countdown counted from the last tick of a running wait, not from when the view arrived, so a wait
+  read longer by the idle time (up to a minute or more in a background tab) and a row could disagree with the force
+  confirmation. The rows and the confirmation now count from the same time.
+
+### Module contract
+
+`api.holdSession()` (bounded as above), `isUnreachable` / `ApiError.unreachable`, `FanOut onRetry`, `CoreRef.release`,
+`whyNotHere` / `useWhyNotHere` / `compareRelease` / `coresBehind`, `usePortal().servedUnder`, `help.recoveryUrl`; kit
+`Badge`, `Checkbox`, `Time`, `formatTime`, Button variants `danger-outline` / `danger-link`, `Table stack`, `FormField
+wide`; nav entry `hint` and `group` rendering; the three confirmation weights (README).
+
 ## 0.16.0 - 2026-12-22
 
 OpenID Connect signing keys and the OAuth extension's options from the portal, for open-pryv.io 2.0.0-rc.111. Server
