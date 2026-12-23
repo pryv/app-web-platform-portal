@@ -222,6 +222,7 @@ export default function PerCoreTab() {
               {t("perCore.secretBound.clears", { key: entry.key, core: c.id, secrets: cleared.join(", ") })}
             </p>
           )}
+          <p className="mt-2 text-sm" data-testid="undo-line">{t(cleared.length > 0 ? "perCore.undo.bound" : "perCore.undo.set", { core: c.id })}</p>
         </>
       ),
       confirmLabel: t("confirm.set"),
@@ -329,6 +330,7 @@ export default function PerCoreTab() {
               t(`perCore.appliesAt.${sample.appliesAt}`, { core: t("perCore.every.eachCore") }),
             ]}
           />
+          <p className="mt-2 text-sm" data-testid="undo-line">{t("perCore.undo.every")}</p>
         </>
       ),
       confirmLabel: t("perCore.confirm.every"),
@@ -386,6 +388,7 @@ export default function PerCoreTab() {
             after={after === "same" ? null : { value: after.value }}
             lines={[t(after === "same" ? "perCore.removal.same" : after.from === "platform" ? "perCore.removal.platform" : "perCore.removal.files", { core: c.id })]}
           />
+          <p className="mt-2 text-sm" data-testid="undo-line">{t(entry.sensitive === true ? "perCore.undo.unsetPlain" : "perCore.undo.unset", { core: c.id })}</p>
         </>
       ),
       confirmLabel: t("perCore.confirm.unset"),
@@ -412,9 +415,10 @@ export default function PerCoreTab() {
         const anyway = await confirm({
           title: t("perCore.secretBound.removeTitle", { key: entry.key, core: c.id }),
           message: (
-            <p className="text-sm" data-testid="secret-bound">
-              {t("perCore.secretBound.removeBody", { key: entry.key, core: c.id, secrets: f.secrets.join(", ") })}
-            </p>
+            <div className="text-sm" data-testid="secret-bound">
+              <p className="mb-2">{t("perCore.secretBound.removeBody", { key: entry.key, core: c.id, secrets: f.secrets.join(", ") })}</p>
+              <p>{t("perCore.undo.bound", { core: c.id })}</p>
+            </div>
           ),
           confirmLabel: t("perCore.secretBound.removeConfirm"),
           tone: "danger",
@@ -430,6 +434,7 @@ export default function PerCoreTab() {
             <div data-testid="boot-required">
               <p className="mb-2">{f.message}</p>
               <p className="text-sm text-muted">{t("bootRequired.hintOn", { core: c.id })}</p>
+              <p className="mt-2 text-sm">{t("perCore.undo.unsetPlain", { core: c.id })}</p>
             </div>
           ),
           confirmLabel: t("bootRequired.confirm"),
@@ -489,7 +494,8 @@ export default function PerCoreTab() {
           <p className="mb-2">
             {t("perCore.secret.removeBody", { core: c.id })} {v.fingerprint != null && <Fingerprint fp={v.fingerprint} />}
           </p>
-          <p>{t(then, { core: c.id })}</p>
+          <p className="mb-2">{t(then, { core: c.id })}</p>
+          <p>{t("perCore.undo.secret", { core: c.id })}</p>
         </div>
       ),
       confirmLabel: t("secret.action.remove"),

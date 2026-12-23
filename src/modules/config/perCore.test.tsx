@@ -226,6 +226,40 @@ describe("[PBPC] per-core configuration", () => {
     expect(stateOf(h).rows["services.email.from.name"].value).toBe("Platform");
   });
 
+  it("[PBPC20] a row of one core is not in History of changes: each confirmation says where to set it back", async () => {
+    open({
+      state: seeded((s) => {
+        s.coreRows["core-b"] = { "services.email.from.name": { value: "Region B", updatedAt: 2, updatedBy: by } };
+      }),
+    });
+    // Change one core's value: the value before is shown, and how to set it back.
+    fireEvent.click(await screen.findByRole("button", { name: "Change limits.batch.maxTotalItems on core-b" }));
+    let form = await screen.findByRole("form", { name: "Change limits.batch.maxTotalItems on core-b" });
+    fireEvent.change(within(form).getByRole("textbox"), { target: { value: "500" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    let dialog = await screen.findByRole("dialog", { name: "Change limits.batch.maxTotalItems on core-b?" });
+    expect(within(dialog).getByTestId("undo-line").textContent).toBe(
+      "Undo: change it back on core-b to the value shown under Now. A change of one core is not listed under History of changes.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    // Set on every core.
+    fireEvent.click(await screen.findByRole("button", { name: "Set socketIO.maxConnectionsPerUser on every core" }));
+    form = await screen.findByRole("form", { name: "Set socketIO.maxConnectionsPerUser on every core" });
+    fireEvent.change(within(form).getByRole("textbox"), { target: { value: "40" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    dialog = await screen.findByRole("dialog", { name: "Set socketIO.maxConnectionsPerUser on 2 cores?" });
+    expect(within(dialog).getByTestId("undo-line").textContent).toBe(
+      "Undo: on each core written, change it back or remove its stored value. A change of one core is not listed under History of changes.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    // Remove one core's row.
+    fireEvent.click(within(await cell("core-b", "services.email.from.name")).getByRole("button", { name: "Remove the stored value of services.email.from.name on core-b" }));
+    dialog = await screen.findByRole("dialog", { name: "Remove the stored value of services.email.from.name on core-b?" });
+    expect(within(dialog).getByTestId("undo-line").textContent).toBe(
+      "Undo: set it again on core-b to the value shown under Now. A change of one core is not listed under History of changes.",
+    );
+  });
+
   it("[PBPC6] a cell is locked where the administrator lacks the permission there, where the operator locks it, or pins it; a core of an earlier release is said so", async () => {
     open({
       permissions: OPERATOR,

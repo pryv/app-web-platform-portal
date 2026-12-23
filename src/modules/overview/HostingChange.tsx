@@ -97,6 +97,13 @@ export default function HostingChange(props: {
     }
   }
 
+  /** How to undo a change of the core's hosting row: it is not listed under History of changes (a row of one core). */
+  function undoLine(entry: CoreConfigEntry): string {
+    return typeof entry.effective === "string" && entry.effective !== ""
+      ? t("hostingChange.undo", { core: coreId, hosting: entry.effective })
+      : t("hostingChange.undoNone", { core: coreId });
+  }
+
   async function save() {
     if (read == null || "error" in read) return;
     setError(null);
@@ -108,7 +115,12 @@ export default function HostingChange(props: {
     }
     const ok = await confirm({
       title: t("hostingChange.confirmTitle", { core: coreId, hosting: value }),
-      message: <p>{t("hostingChange.confirmBody", { core: coreId, hosting: value })}</p>,
+      message: (
+        <>
+          <p>{t("hostingChange.confirmBody", { core: coreId, hosting: value })}</p>
+          <p className="mt-2 text-sm">{undoLine(read.entry)}</p>
+        </>
+      ),
       confirmLabel: t("hostingChange.confirm"),
     });
     if (!ok) return;
@@ -128,7 +140,12 @@ export default function HostingChange(props: {
     setError(null);
     const ok = await confirm({
       title: t("hostingChange.unsetTitle", { core: coreId }),
-      message: <p>{t("hostingChange.unsetBody", { core: coreId })}</p>,
+      message: (
+        <>
+          <p>{t("hostingChange.unsetBody", { core: coreId })}</p>
+          <p className="mt-2 text-sm">{undoLine(read.entry)}</p>
+        </>
+      ),
       confirmLabel: t("hostingChange.unset"),
     });
     if (!ok) return;

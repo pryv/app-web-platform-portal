@@ -129,7 +129,8 @@ export default function SsoSection(props: {
       message: (
         <div className="text-sm" data-testid="provider-removal">
           <p className="mb-2">{t("sso.provider.removeBody", { id: p.id, core: core.id })}</p>
-          <p>{t(last ? "sso.provider.removeLast" : "sso.provider.removeOthers", { core: core.id })}</p>
+          <p className="mb-2">{t(last ? "sso.provider.removeLast" : "sso.provider.removeOthers", { core: core.id })}</p>
+          <p>{t("perCore.undo.provider", { core: core.id })}</p>
         </div>
       ),
       confirmLabel: t("sso.provider.remove"),
@@ -162,7 +163,12 @@ export default function SsoSection(props: {
   async function removeSetting(e: CoreConfigEntry) {
     const ok = await confirm({
       title: t("perCore.confirm.unsetTitle", { key: e.key, core: core.id }),
-      message: <p className="text-sm">{t("sso.settings.removeBody", { core: core.id })}</p>,
+      message: (
+        <div className="text-sm">
+          <p className="mb-2">{t("sso.settings.removeBody", { core: core.id })}</p>
+          <p>{t("perCore.undo.unsetPlain", { core: core.id })}</p>
+        </div>
+      ),
       confirmLabel: t("perCore.confirm.unset"),
     });
     if (!ok) return;

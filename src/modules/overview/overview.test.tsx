@@ -602,6 +602,16 @@ describe("[OVHS] cores: the hosting of a core, a row of that core", () => {
     expect(await within(form3).findByText("This change needs a recent second factor: confirm your sign-in, then try again.")).toBeTruthy();
   });
 
+  it("[OVHS7] moving a core says how to move it back (a change of one core is not in History of changes)", async () => {
+    renderModulePage(<Overview />, { mock: withRows, permissions: MOVER, cores: CORES, context: ROWS_CONTEXT, state: rowsState() });
+    fireEvent.click(await screen.findByRole("button", { name: "Change hosting of core-b" }));
+    const form = await screen.findByRole("form", { name: "Hosting of core-b" });
+    fireEvent.change(await within(form).findByRole("combobox"), { target: { value: "eu-1" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    const dialog = await screen.findByRole("dialog", { name: "Move core-b to the hosting eu-1?" });
+    expect(within(dialog).getByText("Undo: move core-b back to eu-2 here (a change of one core is not listed under History of changes).")).toBeTruthy();
+  });
+
   it("[OVHS5] a core of an earlier release keeps its hosting in its files: said so, no form", async () => {
     renderModulePage(<Overview />, {
       mock: withRows,

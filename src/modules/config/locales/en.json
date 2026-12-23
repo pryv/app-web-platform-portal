@@ -1282,6 +1282,15 @@
       "unsetBody": "The stored value of {{core}} is removed.",
       "unset": "Remove this core's stored value"
     },
+    "undo": {
+      "set": "Undo: change it back on {{core}} to the value shown under Now. A change of one core is not listed under History of changes.",
+      "unset": "Undo: set it again on {{core}} to the value shown under Now. A change of one core is not listed under History of changes.",
+      "unsetPlain": "Undo: set it again on {{core}}. A change of one core is not listed under History of changes.",
+      "every": "Undo: on each core written, change it back or remove its stored value. A change of one core is not listed under History of changes.",
+      "secret": "Undo: set the secret again on {{core}} (the removed value is not kept).",
+      "bound": "Undo: set the value again on {{core}}; the removed secrets must be set again (their values are not kept).",
+      "provider": "Undo: add the provider again on {{core}}, with its client secret (the removed one is not kept)."
+    },
     "removal": {
       "platform": "{{core}} reads the platform value again.",
       "files": "{{core}} reads its files' value again.",

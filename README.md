@@ -387,10 +387,11 @@ Everything a module imports comes from `src/contract/` (`import { ... } from "..
   people out (erase an account, remove the last signing key, revoke an owner's or one's own grant, any forced
   act);
 - **danger** (`tone: "danger"`): it removes something that can be made again (a secret, a template, a token);
-- **primary**: the platform configuration's "History of changes" can revert it.
+- **primary**: the platform configuration's "History of changes" can revert it, or (a row of one core, which
+  that history does not list) the dialog shows the value before, to set back by hand.
 
 Every danger or typed confirmation ends with one line that says how to undo it ("Undo: ...") or "This cannot
-be undone." The button that opens it is `danger-outline`, never the most prominent control of the page.
+be undone." So does every confirmation of a row of one core, which says where to set it back. The button that opens it is `danger-outline`, never the most prominent control of the page.
 
 **Navigation entries** take an optional `group` (a heading the entry is listed under, entries of a group
 together by `order`) and `hint` (one line under the entry on the space's home page).
