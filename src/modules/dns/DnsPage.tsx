@@ -156,10 +156,15 @@ export default function DnsPage() {
           const ack = r.kind === "caa-blocks" ? ACK_CAA_BLOCKS_CERTIFICATES : r.kind === "lock-out" ? ACK_NS_DELEGATES_AWAY : null;
           if (ack != null && !acknowledge.includes(ack)) {
             const which = r.kind === "caa-blocks" ? "caa" : "ns";
-            // An NS set that delegates the zone away takes the platform off its own domain: the domain is typed.
+            // An NS set that delegates the zone away takes the platform off its own domain: the domain is typed,
+            // and without the domain read there is nothing to type: the act stays refused until it is read.
             // The other forced acts keep the plain danger confirmation.
             const domain = zone?.domain ?? "";
-            const typed = which === "ns" && domain !== "";
+            const typed = which === "ns";
+            if (typed && domain === "") {
+              setMessage({ tone: "danger", text: t("acknowledge.nsDomainUnknown") });
+              return false;
+            }
             const ok = await confirm({
               title: t(`acknowledge.${which}Title`),
               message: (

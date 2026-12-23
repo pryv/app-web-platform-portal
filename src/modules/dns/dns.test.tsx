@@ -489,6 +489,20 @@ describe("[PCDN] DNS records", () => {
     expect((h.bodies.at(-1) as { acknowledge: string[] }).acknowledge).toEqual(["caa-blocks-certificates", "ns-delegates-away"]);
   });
 
+  it("[PCDN32] an NS set that delegates the zone away, with the zone's domain not read: refused, never a plain confirmation", async () => {
+    const h = renderTwoCores({ state: { ...seedDns(), coreDomains: { "core-a": "", "core-b": "mock-old.test" } } });
+    const card = within(await bareDomain());
+    fireEvent.click(await card.findByRole("button", { name: "Edit the bare domain's NS (name servers)" }));
+    const ns = await screen.findByRole("form", { name: "Bare domain: NS (name servers)" });
+    fireEvent.change(within(ns).getByLabelText(/^NS/), { target: { value: "ns1.example.org" } });
+    fireEvent.click(within(ns).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Change the bare domain's records?" })).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/^Not saved: the NS set would delegate the zone away from the platform, and the zone's domain could not be read/)).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "This NS set delegates the zone away" })).toBeNull();
+    expect(h.state.records["@"].ns).toBeUndefined();
+    expect(h.bodies.some((b) => ((b as { acknowledge?: string[] }).acknowledge ?? []).includes("ns-delegates-away"))).toBe(false);
+  });
+
   it("[PCDN18] applied on: every core reloads after a write; a core still serving the previous records is told, with a retry", async () => {
     const state = { ...seedDns(), lagging: ["core-b"] };
     const h = renderTwoCores({ state });
