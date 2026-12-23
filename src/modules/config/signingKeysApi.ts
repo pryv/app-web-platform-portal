@@ -273,13 +273,13 @@ export function actRefusal(err: unknown): ActRefusal {
 /** Seconds left before `since + wait` (0: over). `now` and `since` in ms. */
 export const secondsLeftOf = (since: number, waitSeconds: number, now: number) => Math.max(0, Math.ceil((since + waitSeconds * 1000 - now) / 1000));
 
-/** A countdown as the page shows it: `m:ss`, or `h:mm:ss` past an hour. */
+/** A duration or countdown as the page shows it, with its units: `5 min 30 s`, `1 h 1 min 30 s`, `45 s`. */
 export function countdownText(seconds: number): string {
   const s = Math.max(0, Math.ceil(seconds));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
-  const ss = String(s % 60).padStart(2, "0");
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+  const parts = [h > 0 ? `${h} h` : null, h > 0 || m > 0 ? `${m} min` : null, s % 60 > 0 || s < 60 ? `${s % 60} s` : null];
+  return parts.filter((p) => p != null).join(" ");
 }
 
 /**

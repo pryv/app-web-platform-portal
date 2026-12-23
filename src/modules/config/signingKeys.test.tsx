@@ -177,17 +177,17 @@ describe("[PBSK] OpenID Connect signing keys", () => {
     const h = open(s, { mock: recording(sent) });
     await section();
     // 330 s to publish, created 60 s ago; 3690 s to retire, stopped signing 10 minutes ago.
-    await waitFor(() => expect(screen.getByTestId("wait-promote-k-new").textContent).toMatch(/^in 4:(30|29) \(at (\d{4}-\d{2}-\d{2} )?\d{2}:\d{2} UTC\)$/));
+    await waitFor(() => expect(screen.getByTestId("wait-promote-k-new").textContent).toMatch(/^in 4 min (30|29) s \(at (\d{4}-\d{2}-\d{2} )?\d{2}:\d{2} UTC\)$/));
     expect(button("Promote k-new").disabled).toBe(true);
     // The reason is tied to the button.
     expect(button("Promote k-new").getAttribute("aria-describedby")).toBe(screen.getByTestId("wait-promote-k-new").id);
     expect(button("Retire k-old").disabled).toBe(true);
-    expect(screen.getByTestId("wait-retire-k-old").textContent).toMatch(/^in 51:(30|29) \(at (\d{4}-\d{2}-\d{2} )?\d{2}:\d{2} UTC\)$/);
+    expect(screen.getByTestId("wait-retire-k-old").textContent).toMatch(/^in 51 min (30|29) s \(at (\d{4}-\d{2}-\d{2} )?\d{2}:\d{2} UTC\)$/);
     // A key that never signed retires at once.
     expect(button("Retire k-new").disabled).toBe(false);
     // The countdown moves; once over, the act is offered.
     s.clockOffset = 200_000;
-    await waitFor(() => expect(screen.getByTestId("wait-promote-k-new").textContent).toMatch(/^in 1:(10|09) \(at /));
+    await waitFor(() => expect(screen.getByTestId("wait-promote-k-new").textContent).toMatch(/^in 1 min (10|9) s \(at /));
     s.clockOffset = 300_000;
     await waitFor(() => expect(button("Promote k-new").disabled).toBe(false));
     expect(screen.queryByTestId("wait-promote-k-new")).toBeNull();
@@ -266,10 +266,10 @@ describe("[PBSK] OpenID Connect signing keys", () => {
     fireEvent.click(button("Promote k-new"));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Promote k-new?" })).getByRole("button", { name: "Promote" }));
     const refused = await screen.findByTestId("act-refused");
-    expect(refused.textContent).toMatch(/k-new is not published everywhere yet: promote it in 4:(30|29)\./);
+    expect(refused.textContent).toMatch(/k-new is not published everywhere yet: promote it in 4 min (30|29) s\./);
     expect(refused.textContent).toContain("The core said: Signing key \"k-new\" is not yet published everywhere");
     expect(button("Promote k-new").disabled).toBe(true);
-    expect(screen.getByTestId("wait-promote-k-new").textContent).toMatch(/^in 4:(30|29|28) \(at /);
+    expect(screen.getByTestId("wait-promote-k-new").textContent).toMatch(/^in 4 min (30|29|28) s \(at /);
     expect(forceButton("Promote now: force the promotion of k-new")).toBeTruthy();
     expect(s.signingKeys[0].kid).toBe("k-sign");
   });
@@ -456,9 +456,9 @@ describe("[PBSK] OpenID Connect signing keys", () => {
   it("[PBSK10] the model: waits, states, countdowns, act bodies, refusals, the JWK Sets read, the core's texts", () => {
     expect(secondsLeftOf(1000, 330, 1000)).toBe(330);
     expect(secondsLeftOf(1000, 330, 1000 + 330_000)).toBe(0);
-    expect(countdownText(270)).toBe("4:30");
-    expect(countdownText(3725)).toBe("1:02:05");
-    expect(countdownText(0)).toBe("0:00");
+    expect(countdownText(270)).toBe("4 min 30 s");
+    expect(countdownText(3725)).toBe("1 h 2 min 5 s");
+    expect(countdownText(0)).toBe("0 s");
     const now = 10 * DAY;
     const view = (over: Partial<SigningKeysView> = {}): SigningKeysView => ({
       ...parseSigningKeys({
@@ -604,14 +604,14 @@ describe("[PBSK] OpenID Connect signing keys", () => {
     fireEvent.click(forceButton("Promote now: force the promotion of k-new"));
     let dialog = await screen.findByRole("dialog", { name: "Force the promotion of k-new?" });
     let text = within(dialog).getByTestId("force-dialog").textContent ?? "";
-    expect(text).toMatch(/The publication wait is not over \(4:(30|29|28) left\)/);
+    expect(text).toMatch(/The publication wait is not over \(4 min (30|29|28) s left\)/);
     expect(text).toContain("did not load the current revision and publish a JWK Set without the new key until their next poll: core-b.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(forceButton("Retire now: force the retirement of k-old"));
     dialog = await screen.findByRole("dialog", { name: "Force the retirement of k-old?" });
     text = within(dialog).getByTestId("force-dialog").textContent ?? "";
-    expect(text).toMatch(/The wait of the ID tokens is not over \(51:(30|29|28) left\)/);
+    expect(text).toMatch(/The wait of the ID tokens is not over \(51 min (30|29|28) s left\)/);
     expect(text).toContain("did not load the promote yet and may still sign with k-old: core-b.");
   });
 
@@ -794,7 +794,7 @@ describe("[PBSK] OpenID Connect signing keys", () => {
     fireEvent.click(forceButton("Promote now: force the promotion of k-new"));
     const dialog = await screen.findByRole("dialog", { name: "Force the promotion of k-new?" });
     const text = within(dialog).getByTestId("force-dialog").textContent ?? "";
-    expect(text).toMatch(/The publication wait is not over \(4:(30|29|28) left\)/);
+    expect(text).toMatch(/The publication wait is not over \(4 min (30|29|28) s left\)/);
     expect(text).toContain("A change of the key root is declared: the row is written under this core's key root");
     fireEvent.change(within(dialog).getByLabelText("Type k-new to confirm"), { target: { value: "generate" } });
     expect((within(dialog).getByRole("button", { name: "Force the promotion" }) as HTMLButtonElement).disabled).toBe(true);
@@ -825,11 +825,11 @@ describe("[PBSK] OpenID Connect signing keys", () => {
     await waitFor(() => expect(screen.getByTestId("act-done")).toBeTruthy());
     const kid = s.signingKeys[2].kid;
     await waitFor(() => expect(screen.getByTestId(`wait-promote-${kid}`)).toBeTruthy());
-    expect(screen.getByTestId(`wait-promote-${kid}`).textContent).toMatch(/^in 5:(30|29) \(at /);
+    expect(screen.getByTestId(`wait-promote-${kid}`).textContent).toMatch(/^in 5 min (30|29) s \(at /);
     // The force dialog says the same wait.
     fireEvent.click(forceButton(`Promote now: force the promotion of ${kid}`));
     const dialog = await screen.findByRole("dialog", { name: `Force the promotion of ${kid}?` });
-    expect(within(dialog).getByTestId("force-dialog").textContent).toMatch(/The publication wait is not over \(5:(30|29|28) left\)/);
+    expect(within(dialog).getByTestId("force-dialog").textContent).toMatch(/The publication wait is not over \(5 min (30|29|28) s left\)/);
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // Two more minutes, then k-new is promoted: the former key waits the core's 1:01:30 (3690 s) for its ID tokens.
@@ -838,9 +838,9 @@ describe("[PBSK] OpenID Connect signing keys", () => {
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Promote k-new?" })).getByRole("button", { name: "Promote" }));
     await waitFor(() => expect(screen.getByTestId("act-done").textContent).toContain("k-new signs from now on."));
     await waitFor(() => expect(stateText("k-sign")).toMatch(/^retiring until/));
-    expect(screen.getByTestId("wait-retire-k-sign").textContent).toMatch(/^in 1:01:(30|29) \(at /);
+    expect(screen.getByTestId("wait-retire-k-sign").textContent).toMatch(/^in 1 h 1 min (30|29) s \(at /);
     // The generated key has 3:30 left of its 5:30.
-    expect(screen.getByTestId(`wait-promote-${kid}`).textContent).toMatch(/^in 3:(30|29) \(at /);
+    expect(screen.getByTestId(`wait-promote-${kid}`).textContent).toMatch(/^in 3 min (30|29) s \(at /);
   });
 
   it("[PBSK23] a link to the section (#signing-keys) brings it into view", async () => {
