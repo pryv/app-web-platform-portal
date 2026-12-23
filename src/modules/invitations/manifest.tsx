@@ -10,7 +10,7 @@ const invitations = defineModule({
   id: "invitations",
   space: "admin",
   nav: [
-    { label: "invitations:nav", path: "invitations", order: 110 },
+    { label: "invitations:nav", path: "invitations", order: 30, group: "navGroup.people" },
   ],
   routes: [
     { path: "invitations", element: <InvitationsPage /> },

@@ -19,7 +19,7 @@ import en from "./locales/en.json";
 const myApps = defineModule({
   id: "my-apps",
   space: "developer",
-  nav: [{ label: "my-apps:nav", path: "apps", order: 10 }],
+  nav: [{ label: "my-apps:nav", path: "apps", order: 10, hint: "my-apps:navHint" }],
   routes: [
     { path: "apps", element: <AppsPage /> },
     { path: "apps/app", element: <AppPage /> },

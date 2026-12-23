@@ -25,6 +25,9 @@ import {
   saveSession,
   saveSetupSession,
   sessionReducer,
+  sessionStorageWorks,
+  STEP_UP_WRONG_CODE,
+  STEP_UP_WRONG_PASSWORD,
 } from "./session";
 import { signInFailure } from "./signInIdentifier";
 import { ShellContext, type ActingNotice, type BootState, type ShellValue, type StepUpPrompt } from "./shellContext";
@@ -72,6 +75,11 @@ function isRefusal(err: unknown): boolean {
   return err instanceof ApiError && (err.status === 404 || err.status === 403 || err.status === 401);
 }
 
+/** A sign-in step the core refused for its credentials (a wrong password or code), not for being unreachable. */
+function isCredentialRefusal(err: unknown): boolean {
+  return err instanceof ApiError && !err.accountHasDelegate && (err.status === 400 || err.status === 401 || err.status === 403);
+}
+
 /** A call whose refusal is always a rejected promise, also when it is refused before any request (a path that is not relative). */
 function rejecting<T>(call: () => Promise<T>): Promise<T> {
   try {
@@ -87,6 +95,8 @@ const RENEW_BEFORE_MS = 5 * 60_000;
 const RENEW_RETRY_MS = 60_000;
 /** Last activity is written to sessionStorage at most this often. */
 const ACTIVITY_WRITE_MS = 5_000;
+/** How long before the idle lock the administrator is warned. */
+const IDLE_WARNING_MS = 60_000;
 
 interface PendingStepUp {
   resolve: () => void;
@@ -113,6 +123,7 @@ export function ShellProvider(props: {
   // Restored once per mount; a session past the idle limit comes back signed out.
   const [restored] = useState(() => restoreSession(undefined, now(), local.idleMinutes * 60_000));
   const [session, dispatch] = useReducer(sessionReducer, restored.state);
+  const [storageWorks] = useState(() => sessionStorageWorks());
   const sessionRef = useRef(session);
   useEffect(() => {
     sessionRef.current = session;
@@ -305,6 +316,22 @@ export function ShellProvider(props: {
   const lastRenewal = useRef(0);
   // The admin session (by token) whose renewal the core refused because the account has a delegate: said at its end.
   const renewalRefusedFor = useRef<string | null>(null);
+  // Long operations a module holds open (`holdSession`): while any runs, the clock counts as activity.
+  const held = useRef(0);
+  const touchRef = useRef<() => void>(() => {});
+  // Shown one minute before the idle lock, with a button to stay signed in.
+  const [idleWarning, setIdleWarning] = useState(false);
+  const holdSession = useCallback(() => {
+    held.current += 1;
+    touchRef.current();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      held.current -= 1;
+      touchRef.current();
+    };
+  }, []);
   useEffect(() => {
     if (accountName == null) return;
     // Kept in sessionStorage too: a reload does not reset the idle clock
@@ -316,18 +343,24 @@ export function ShellProvider(props: {
     const touch = () => {
       const at = now();
       lastActivity.current = at;
+      setIdleWarning(false);
       if (at - saved >= ACTIVITY_WRITE_MS) {
         saved = at;
         saveActivity(at);
       }
     };
+    touchRef.current = touch;
     const events = ["pointerdown", "keydown"] as const;
     for (const e of events) window.addEventListener(e, touch);
+    const idleMs = local.idleMinutes * 60_000;
     const timer = setInterval(() => {
+      if (held.current > 0) touch();
       const at = now();
       const current = adminRef.current;
       const acct = accountRef.current;
-      if (at - lastActivity.current > local.idleMinutes * 60_000) signOutRef.current("idle");
+      const idleFor = at - lastActivity.current;
+      if (idleFor <= idleMs && idleFor > idleMs - IDLE_WARNING_MS) setIdleWarning(true);
+      if (idleFor > idleMs) signOutRef.current("idle");
       else if (current != null && current.expiresAt <= at) {
         signOutRef.current(renewalRefusedFor.current === current.token ? ADMIN_HAS_DELEGATE : "session-ended");
       } else if (
@@ -351,6 +384,8 @@ export function ShellProvider(props: {
     return () => {
       for (const e of events) window.removeEventListener(e, touch);
       clearInterval(timer);
+      touchRef.current = () => {};
+      setIdleWarning(false);
     };
   }, [api, accountName, local.idleMinutes, now]);
 
@@ -507,7 +542,8 @@ export function ShellProvider(props: {
           if (result.kind === "mfa-required") setStepUpMfa(result);
           else await finishStepUp(result.account);
         } catch (err) {
-          setStepUpError(message(err));
+          // A refused password is said in the portal's words; anything else (unreachable, ...) as it came.
+          setStepUpError(isCredentialRefusal(err) ? STEP_UP_WRONG_PASSWORD : message(err));
         }
       },
       submitCode: async (code: string) => {
@@ -516,7 +552,7 @@ export function ShellProvider(props: {
           const acct = await api.verifyMfa(stepUpMfa, code.trim());
           await finishStepUp(acct);
         } catch (err) {
-          setStepUpError(message(err));
+          setStepUpError(isCredentialRefusal(err) ? STEP_UP_WRONG_CODE : message(err));
         }
       },
       cancel: () => {
@@ -586,6 +622,7 @@ export function ShellProvider(props: {
         return withStepUp(() => api.adminCall<T>(opened, listed, path, init), options?.once === true);
       },
       stepUp: () => (opened == null ? Promise.reject(new ApiError(0, "signed-out", "no admin session")) : requestStepUp()),
+      holdSession,
       account: <T,>(path: string, init?: RequestInit) => {
         if (account == null) return Promise.reject(new ApiError(0, "signed-out", "not signed in"));
         // A module never sees a token: `access-info` answers it, the shell drops it.
@@ -601,7 +638,7 @@ export function ShellProvider(props: {
         return api.setupFirstAdmin<T>(setupSession, account);
       },
     }),
-    [api, opened, core, cores, account, setupSession, withStepUp, requestStepUp],
+    [api, opened, core, cores, account, setupSession, withStepUp, requestStepUp, holdSession],
   );
 
   // --- acting for a publisher account (developer space) --- //
@@ -873,6 +910,9 @@ export function ShellProvider(props: {
     loadSessionInfo,
     requestStepUp: () => requestStepUp(),
     stepUp,
+    idleWarning,
+    staySignedIn: () => touchRef.current(),
+    storageBlocked: !storageWorks,
     setup,
     setupRegister,
     moduleApi,

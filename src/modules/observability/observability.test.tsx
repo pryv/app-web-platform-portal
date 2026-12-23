@@ -49,7 +49,7 @@ describe("[PCOB] observability", () => {
     expect(within(dialog).getByText("Reporting interval: Default (300 seconds) -> 600 seconds")).toBeTruthy();
     expect(within(dialog).queryByText(/decides where every core sends/)).toBeNull();
     // Every change needs a recent second factor, not only an endpoint change.
-    expect(within(dialog).getByText(/The act needs a recent second factor/)).toBeTruthy();
+    expect(within(dialog).getByText(/You will be asked to confirm your sign-in/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Saved. Each core loads the change at its next restart.")).toBeTruthy();
     expect(stateOf(h).stored).toEqual({ ...seedObservability().stored, appName: "Lab platform", flushIntervalSeconds: 600 });
@@ -230,7 +230,7 @@ describe("[PCOB] observability", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Change the telemetry settings?" })).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Confirm your sign-in" })).getByRole("button", { name: "Cancel" }));
-    expect(await screen.findByText("Cancelled: the act needs a recent second factor.")).toBeTruthy();
+    expect(await screen.findByText("Cancelled: your sign-in was not confirmed, nothing was changed.")).toBeTruthy();
     expect(within(row("App name")).getByText("Mock Platform")).toBeTruthy();
   });
 

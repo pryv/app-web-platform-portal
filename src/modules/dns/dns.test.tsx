@@ -602,7 +602,7 @@ describe("[PCDN] DNS records", () => {
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Delete the record status?" })).getByRole("button", { name: "Delete" }));
     const stepUp = await screen.findByRole("dialog", { name: "Confirm your sign-in" });
     fireEvent.click(within(stepUp).getByRole("button", { name: "Cancel" }));
-    expect(await screen.findByText("Cancelled: the act needs a recent second factor.")).toBeTruthy();
+    expect(await screen.findByText("Cancelled: your sign-in was not confirmed, nothing was changed.")).toBeTruthy();
     expect(document.body.textContent).not.toContain("renew it with POST");
     expect(within(await recordsTable()).getByText("status")).toBeTruthy();
   });

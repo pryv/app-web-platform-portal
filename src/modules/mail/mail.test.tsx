@@ -85,7 +85,7 @@ describe("[PBML] mail templates", () => {
     const h = renderModulePage(<MailPage />, { mock: mailMock, permissions: OWNER, stepUpFresh: () => fresh });
     fireEvent.click(await screen.findByRole("button", { name: "Open welcome-email/en/subject" }));
     const form = await screen.findByRole("form", { name: "Template welcome-email/en/subject" });
-    expect(within(form).getByTestId("secret-note").textContent).toMatch(/a recent second factor is asked/);
+    expect(within(form).getByTestId("secret-note").textContent).toMatch(/you will be asked to confirm your sign-in/);
     fireEvent.change(within(form).getByLabelText(/Template \(Pug\)/), { target: { value: "| Hi #{USERNAME}" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Store the template welcome-email/en/subject?" })).getByRole("button", { name: "Store it" }));

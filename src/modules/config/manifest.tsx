@@ -14,7 +14,7 @@ const config = defineModule({
   id: "config",
   space: "admin",
   nav: [
-    { label: "config:nav", path: "config", order: 60 },
+    { label: "config:nav", path: "config", order: 50, group: "navGroup.platform" },
   ],
   routes: [
     { path: "config", element: <ConfigPage /> },

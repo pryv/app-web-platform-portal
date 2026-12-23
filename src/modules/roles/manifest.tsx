@@ -12,7 +12,7 @@ const roles = defineModule({
   id: "roles",
   space: "admin",
   nav: [
-    { label: "roles:nav", path: "roles", order: 10 },
+    { label: "roles:nav", path: "roles", order: 10, group: "navGroup.people" },
   ],
   routes: [
     { path: "roles", element: <RolesPage /> },

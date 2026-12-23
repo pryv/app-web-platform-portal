@@ -10,7 +10,7 @@ const mail = defineModule({
   id: "mail",
   space: "admin",
   nav: [
-    { label: "mail:nav", path: "mail", order: 70 },
+    { label: "mail:nav", path: "mail", order: 70, group: "navGroup.platform" },
   ],
   routes: [
     { path: "mail", element: <MailPage /> },

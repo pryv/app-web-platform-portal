@@ -133,8 +133,6 @@ describe("[PBST] setup steps", () => {
     );
     fireEvent.change(await screen.findByLabelText(/Setup code/), { target: { value: MOCK_SETUP_CODE } });
     fireEvent.click(screen.getByRole("button", { name: "Start the setup" }));
-    await screen.findByText("The setup code was accepted: follow the steps below.");
-    fireEvent.click(within(screen.getByRole("main")).getByRole("link", { name: "Checks" }));
     expect(await screen.findByRole("list", { name: "Checks" })).toBeTruthy();
     fireEvent.click(screen.getByRole("link", { name: "Next: the first administrator" }));
     fireEvent.change(await screen.findByLabelText("Username or email"), { target: { value: "developer" } });
@@ -164,8 +162,7 @@ describe("[PBST] setup steps", () => {
     );
     fireEvent.change(await screen.findByLabelText(/Setup code/), { target: { value: MOCK_SETUP_CODE } });
     fireEvent.click(screen.getByRole("button", { name: "Start the setup" }));
-    await screen.findByText("The setup code was accepted: follow the steps below.");
-    fireEvent.click(within(screen.getByRole("main")).getByRole("link", { name: "Checks" }));
+    expect(await screen.findByRole("list", { name: "Checks" })).toBeTruthy();
     fireEvent.click(await screen.findByRole("link", { name: "Next: the first administrator" }));
   }
 

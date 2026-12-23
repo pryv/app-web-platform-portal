@@ -75,5 +75,6 @@
     "item": "Validation set to {{status}}",
     "ignored_one": "{{count}} event of this type was not written by the platform: not shown.",
     "ignored_other": "{{count}} events of this type were not written by the platform: not shown."
-  }
+  },
+  "navHint": "The account apps are published under: its details, the developer terms and the reviewers' decisions."
 }

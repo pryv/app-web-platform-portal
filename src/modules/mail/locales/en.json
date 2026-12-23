@@ -31,7 +31,7 @@
   "ownerOnly": "Needs config:security",
   "secret": {
     "read": "This mail carries a one-time secret: only the owner changes its templates (config:security and a recent second factor).",
-    "owner": "This mail carries a one-time secret: a recent second factor is asked to store or delete its templates.",
+    "owner": "This mail carries a one-time secret: you will be asked to confirm your sign-in to store or delete its templates.",
     "notOwner": "This mail carries a one-time secret: changing its templates needs config:security (the owner) and a recent second factor. Shown read-only."
   },
   "action": {

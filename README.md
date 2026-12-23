@@ -353,12 +353,14 @@ Everything a module imports comes from `src/contract/` (`import { ... } from "..
 | `accountAppPage(accountAppUrl, page, username)` | a page of the account app: `""` its account pages, `"security"` the second-factor page; `username` pre-fills its sign-in |
 | `api.admin(path, init, options?)`, `api.adminOn(core, path, init, options?)` | admin calls on `<core>/system/<path>`; step-up handled by the shell (the refused call repeated once). `options.once`: never repeated, the refusal is thrown (a body that must go out once, such as a secret) |
 | `api.stepUp()` | admin space: asks for a recent second factor before an act (silent when the sign-in is recent enough, else the shell's prompt; rejects with id `step-up-cancelled`), so a call marked `once` is not refused for it |
+| `api.holdSession()` | admin space: a long operation the administrator started and watches (a rolling restart of the cores) counts as activity for the idle lock while it runs; call the function it returns when the run ends, whatever the outcome. Not for a page that only waits (a countdown): the idle lock still applies there. One minute before the idle lock, the shell warns with a "Stay signed in" dialog |
 | `api.account(path, init)` | call on an account's API endpoint: the signed-in account, except in the developer space, where it is the publisher account (`usePortal().publisher`). While acting, only the paths the developer pages use are sent, with a JSON body only; any other is refused before a request (`ApiError` id `acting-path-refused` or `acting-body-refused`), and a page left after a switch of publisher is refused too (`publisher-changed`). An `access-info` answer comes without its `token` |
 | `api.setup(path, init)`, `api.setupFirstAdmin()` | setup steps: calls with the setup session; the first administrator is the signed-in account |
-| `ApiError` | `status`, `id`, `data`, `stepUpRequired`, `mfaRequired`, `notHere` (404: the admin gate refuses this administrator on that core); status 0 with id `redirected` when the server answered a redirect (never followed unless the call sets `redirect` itself) |
+| `ApiError`, `isUnreachable(err)` | `status`, `id`, `data`, `stepUpRequired`, `mfaRequired`, `notHere` (404: the admin gate refuses this administrator on that core), `unreachable` (no answer at all: say "could not reach", not "refused", and offer to try again); status 0 with id `redirected` when the server answered a redirect (never followed unless the call sets `redirect` itself) |
 | `selectionPath(path, selection)`, `useSelection()` | what a page is about, in the URL fragment of the portal's own page (never its query string): see [Serving](#serving) |
-| `Button`, `FormField`, `TextInput`, `Select`, `TextArea`, `Notice`, `Table`, `TableScroll`, `Modal`, `ConfirmDialog`, `useConfirm()`, `CoreSection`, `ModulePlaceholder` | the UI kit: theme tokens, no inline style. Confirm with `ConfirmDialog` or `useConfirm()` (`typeToConfirm` for an act that cannot be undone), never `window.confirm`, `alert` or `prompt` (a test refuses them). A hand-written `<table>` sits directly in `TableScroll` (it scrolls sideways on a narrow window, never the page; a test checks the portal's own sources) |
-| `useFanOut(load, deps)`, `FanOut` | fan-out modules: one call per listed core, one `CoreSection` per core; a core that answers 404 says "your roles do not reach this core, or it needs a grant made on this core" |
+| `Button`, `FormField`, `TextInput`, `Select`, `TextArea`, `Checkbox`, `Badge`, `Notice`, `Table`, `TableScroll`, `Modal`, `ConfirmDialog`, `useConfirm()`, `CoreSection`, `ModulePlaceholder` | the UI kit: theme tokens, no inline style. Confirm with `ConfirmDialog` or `useConfirm()`, never `window.confirm`, `alert` or `prompt` (a test refuses them); see the confirmation rule below. `Button` variants: `primary` (the act of the page), `secondary` (other acts, Cancel), `danger-outline` (a destructive act that opens a confirmation), `danger` (the confirming button inside it), `danger-link` (a forced act under the normal one). Dialog footers: Cancel left, the act right, disabled until the value changed. `Notice` tones `info`, `success`, `warning`, `danger`. `Table` stacks its rows below `md` (`stack={false}` keeps the sideways scroll). A hand-written `<table>` sits directly in `TableScroll` (it scrolls sideways on a narrow window, never the page, with a shadow on the edge that hides more; a test checks the portal's own sources) |
+| `formatTime(ms)`, `formatTimeS(s)`, `Time` | the one way to show a time: `2026-11-28 10:00 UTC`, the viewer's local time as the tooltip of `Time` |
+| `useFanOut(load, deps)`, `FanOut` | fan-out modules: one call per listed core, one `CoreSection` per core; a core that answers 404 says "your roles do not reach this core, or it needs a grant made on this core", a core that does not answer says "could not reach"; `FanOut onRetry={reload}` offers "Try again" |
 | `serverNames` | the server's roles (and what each gives), permissions, capabilities, step-up permissions, platform-only writes |
 
 `context` (`PortalContext`) on the current core: `capabilities`, `lockdown` (capability to `readonly` or
@@ -366,6 +368,20 @@ Everything a module imports comes from `src/contract/` (`import { ... } from "..
 `refusedPermissions` (optional: permissions whose own acts this core refuses whatever the roles, for example
 `dns:zone`; the DNS page then shows the bare domain and the files' entries read-only), `permissions`, `denied` (permissions of the caller's roles not held here, with `scope` or `local-policy`),
 `localPolicy` (or null).
+
+**Confirmations: three weights.** A destructive act asks in proportion to what it costs:
+
+- **typed** (`typeToConfirm`, `tone: "danger"`): it destroys something that cannot be made again, or locks
+  people out (erase an account, remove the last signing key, revoke an owner's or one's own grant, any forced
+  act);
+- **danger** (`tone: "danger"`): it removes something that can be made again (a secret, a template, a token);
+- **primary**: the platform configuration's "History of changes" can revert it.
+
+Every danger or typed confirmation ends with one line that says how to undo it ("Undo: ...") or "This cannot
+be undone." The button that opens it is `danger-outline`, never the most prominent control of the page.
+
+**Navigation entries** take an optional `group` (a heading the entry is listed under, entries of a group
+together by `order`) and `hint` (one line under the entry on the space's home page).
 
 **Setup steps** (`requires.setup: "pending"`) run before any administrator exists: no portal context, no
 permission or capability requirement (the registry refuses one). The shell's `setup` page takes the setup code

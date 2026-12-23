@@ -193,7 +193,7 @@ describe("[PBSK] OpenID Connect signing keys", () => {
     expect(screen.queryByTestId("wait-promote-k-new")).toBeNull();
     fireEvent.click(button("Promote k-new"));
     const dialog = await screen.findByRole("dialog", { name: "Promote k-new?" });
-    expect(within(dialog).getByText("Needs a recent second factor.")).toBeTruthy();
+    expect(within(dialog).getByText("Asks you to confirm your sign-in.")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Promote" }));
     await waitFor(() => expect(screen.getByTestId("act-done").textContent).toContain("k-new signs from now on."));
     expect(sent).toEqual([{ path: "admin/oauth/signing-keys/promote", body: { kid: "k-new", ifRev: 3 } }]);

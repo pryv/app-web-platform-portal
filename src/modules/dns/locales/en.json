@@ -79,7 +79,7 @@
     "backId": "Back to the files for {{type}}",
     "backToFiles": "back to each core's files (or the generated value)",
     "confirmTitle": "Change the bare domain's records?",
-    "confirmBody": "Every core serves the platform store's value for these types, whatever its files hold. This decides the mail, the certificate authorities or the delegation of the platform's domain. The act needs a recent second factor.",
+    "confirmBody": "Every core serves the platform store's value for these types, whatever its files hold. This decides the mail, the certificate authorities or the delegation of the platform's domain. You will be asked to confirm your sign-in.",
     "confirm": "Save",
     "soaGenerated": "Generated, not editable: primary {{primary}}, serial {{serial}}. A field left empty keeps the generated value.",
     "hint": {
@@ -108,7 +108,7 @@
     "move": "Move to the platform",
     "moveId": "Move {{name}} of {{core}} to the platform",
     "confirmTitle": "Move {{name}} to the platform?",
-    "confirmBody": "The platform store holds it from now on and every core serves it. The entry stays in the configuration files of {{core}}, which keeps serving its file's value until those lines are removed. The act needs a recent second factor.",
+    "confirmBody": "The platform store holds it from now on and every core serves it. The entry stays in the configuration files of {{core}}, which keeps serving its file's value until those lines are removed. You will be asked to confirm your sign-in.",
     "confirmReplaces": "The platform store holds another value for this name: it is replaced by the file's."
   },
   "generated": {
@@ -188,7 +188,7 @@
   "confirm": {
     "addTitle": "Add the record {{name}}?",
     "replaceTitle": "Replace the record {{name}}?",
-    "body": "Every core serves it under the platform's domain. The act needs a recent second factor.",
+    "body": "Every core serves it under the platform's domain. You will be asked to confirm your sign-in.",
     "replacesExisting": "A record with this name exists: it is replaced as a whole.",
     "add": "Add",
     "replace": "Replace",
@@ -213,7 +213,7 @@
     "coresNotReady": "The core refused: cores of an earlier release ({{cores}}) would drop this record, and the name would stop resolving there. Upgrade them first.",
     "needsZone": "The core refused: the bare domain and the entries of the configuration files need the permission dns:zone (the owner's, at scope platform).",
     "zoneLocked": "The core refused: the operator refuses the permission dns:zone on this core (its lockdown), so the bare domain and the entries of the configuration files are changed in each core's configuration files.",
-    "stepUpCancelled": "Cancelled: the act needs a recent second factor.",
+    "stepUpCancelled": "Cancelled: your sign-in was not confirmed, nothing was changed.",
     "locked": "The operator locked DNS records on this core: they cannot be changed here.",
     "notHere": "Your roles do not let you do this on this core, or this record no longer exists.",
     "invalid": "The core refused the record: {{message}}",

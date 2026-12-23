@@ -826,7 +826,7 @@
       "generateUndo": "Undo: retire the new key once its wait is over.",
       "promoteUndo": "Undo: promote the former key again.",
       "unread": "The JWK Set of these cores could not be read, so whether they publish the key is not known: {{cores}}.",
-      "stepUp": "Needs a recent second factor."
+      "stepUp": "Asks you to confirm your sign-in."
     },
     "force": {
       "title": {
@@ -1134,7 +1134,7 @@
     "value": "This core reads {{value}}",
     "differs": "{{core}} reads {{value}}",
     "unread": "{{core}}: not read (its roles, an earlier release, or no answer): its values are not compared",
-    "stepUp": "A recent second factor is asked. A value the core's release ships by default, or that its schema refuses, is not copied.",
+    "stepUp": "You will be asked to confirm your sign-in. A value the core's release ships by default, or that its schema refuses, is not copied.",
     "confirm_one": "Copy {{count}} key",
     "confirm_other": "Copy {{count}} keys",
     "notHere": "This core does not take over values from its files (an earlier release), or your roles do not let you here.",
@@ -1152,7 +1152,7 @@
     "locked": "The operator locked the cores on this core: restart the workers through another core or on the host.",
     "confirmTitle_one": "Restart the workers of {{count}} core?",
     "confirmTitle_other": "Restart the workers of {{count}} cores?",
-    "confirmBody": "The cores are restarted one after the other, in this order. Each core replaces its workers one at a time and keeps answering meanwhile. The first core whose restart fails stops the run: the cores after it are not touched. A core that cannot be reached is left out. A recent second factor is asked.",
+    "confirmBody": "The cores are restarted one after the other, in this order. Each core replaces its workers one at a time and keeps answering meanwhile. The first core whose restart fails stops the run: the cores after it are not touched. A core that cannot be reached is left out. You will be asked to confirm your sign-in.",
     "confirm": "Restart the workers",
     "progress": "Restart progress",
     "allDone": "Every core listed runs the current platform configuration.",

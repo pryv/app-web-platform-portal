@@ -239,7 +239,7 @@
     }
   },
   "errors": {
-    "stepUpCancelled": "Cancelled: this act needs a recent second factor.",
+    "stepUpCancelled": "Cancelled: your sign-in was not confirmed, nothing was changed.",
     "notFound": "Not found, or not within your roles on this core.",
     "stale": "Changed since it was read: read it again.",
     "tooMany": "Too many attempts: wait a moment.",

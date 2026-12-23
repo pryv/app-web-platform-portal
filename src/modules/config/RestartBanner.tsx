@@ -51,14 +51,21 @@ export default function RestartBanner(props: { pending: string[]; hostPending: s
     setRunning(true);
     setOutcome(null);
     setSteps(order.map((coreId) => ({ coreId, status: "waiting" })));
-    const result = await applyOnAllCores(order, cores, {
-      start: (core) => api.adminOn(core, "admin/core/restart-workers", { method: "POST" }),
-      // A core that does not answer must not hold the run.
-      status: (core) => api.adminOn(core, "admin/core/restart-workers", { signal: AbortSignal.timeout(RESTART_TIMING.readMs) }),
-      pending: async () => parseList(await api.admin("admin/platform-config")).restartPending ?? [],
-      sleep,
-      onStep: (step) => setSteps((prev) => (prev ?? []).map((s) => (s.coreId === step.coreId ? step : s))),
-    });
+    // The run is watched, not clicked: it must not end in an idle sign-out between two cores.
+    const release = api.holdSession?.();
+    let result: RunOutcome;
+    try {
+      result = await applyOnAllCores(order, cores, {
+        start: (core) => api.adminOn(core, "admin/core/restart-workers", { method: "POST" }),
+        // A core that does not answer must not hold the run.
+        status: (core) => api.adminOn(core, "admin/core/restart-workers", { signal: AbortSignal.timeout(RESTART_TIMING.readMs) }),
+        pending: async () => parseList(await api.admin("admin/platform-config")).restartPending ?? [],
+        sleep,
+        onStep: (step) => setSteps((prev) => (prev ?? []).map((s) => (s.coreId === step.coreId ? step : s))),
+      });
+    } finally {
+      release?.();
+    }
     setRunning(false);
     setOutcome(result);
     props.onDone();

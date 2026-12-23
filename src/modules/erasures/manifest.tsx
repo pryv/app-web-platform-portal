@@ -10,7 +10,7 @@ const erasures = defineModule({
   id: "erasures",
   space: "admin",
   nav: [
-    { label: "erasures:nav", path: "erasures", order: 40 },
+    { label: "erasures:nav", path: "erasures", order: 40, group: "navGroup.people" },
   ],
   routes: [
     { path: "erasures", element: <ErasuresPage /> },

@@ -10,7 +10,7 @@ const certs = defineModule({
   id: "certs",
   space: "admin",
   nav: [
-    { label: "certs:nav", path: "certs", order: 80 },
+    { label: "certs:nav", path: "certs", order: 80, group: "navGroup.platform" },
   ],
   routes: [
     { path: "certs", element: <CertsPage /> },

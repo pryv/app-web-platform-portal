@@ -8,7 +8,7 @@ import { DEFAULT_LOCAL_SETTINGS } from "./localSettings";
 import { ShellProvider } from "./ShellProvider";
 
 // jsdom applies no stylesheet: the narrow / wide split is the class contract
-// (`lg:hidden` on the menu bar, `max-lg:hidden` on the closed list), and what
+// (`md:hidden` on the menu bar, `max-md:hidden` on the closed list), and what
 // these tests check besides the behaviour.
 
 async function ownerOn(path: string) {
@@ -31,7 +31,7 @@ async function ownerOn(path: string) {
   return { nav, button, list };
 }
 
-const isClosed = (list: HTMLElement) => list.className.split(/\s+/).includes("max-lg:hidden");
+const isClosed = (list: HTMLElement) => list.className.split(/\s+/).includes("max-md:hidden");
 
 describe("[PNAV] collapsible navigation on narrow windows", () => {
   it("[PNAV1] closed by default: a Menu bar naming the current page, controlling the hidden list; wide classes kept", async () => {
@@ -40,10 +40,10 @@ describe("[PNAV] collapsible navigation on narrow windows", () => {
     expect(button.getAttribute("aria-controls")).toBe(list.id);
     expect(button.textContent).toContain("Menu");
     expect(button.textContent).toContain("Overview");
-    // The bar exists only below `lg`; the list is hidden only below `lg`, so wide windows show the plain list.
-    expect(button.className.split(/\s+/)).toContain("lg:hidden");
+    // The bar exists only below `md`; the list is hidden only below `md`, so wide windows show the plain list.
+    expect(button.className.split(/\s+/)).toContain("md:hidden");
     expect(isClosed(list)).toBe(true);
-    expect(list.className.split(/\s+/).some((c) => c === "hidden" || c === "lg:hidden")).toBe(false);
+    expect(list.className.split(/\s+/).some((c) => c === "hidden" || c === "md:hidden")).toBe(false);
     expect(within(list).getByRole("link", { name: "Overview" })).toBeTruthy();
   });
 

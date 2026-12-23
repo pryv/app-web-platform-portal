@@ -34,7 +34,7 @@
     "endBodyTeams_one": "The membership reaches {{count}} team: the member loses it, and the accesses the group gave them elsewhere are removed.",
     "endBodyTeams_other": "The membership reaches {{count}} teams of this account: ending it removes the member from all of them, and the accesses the group gave them elsewhere are removed.",
     "endUndo": "Undo: the member asks to join again, and you approve the request.",
-    "ended":"Membership of {{member}} ended: the platform removes its accesses."
+    "ended": "Membership of {{member}} ended: the platform removes its accesses."
   },
   "join": {
     "title": "Add a member",
@@ -42,5 +42,6 @@
     "step2": "They hand the request link to an owner or a delegate of this account.",
     "step3": "The owner or delegate opens it in the account app (Group members) and approves it for this team, with read or write access.",
     "rights": "A member never gets more than writing on the team's stream: what users of the application see changes only when the owner or a delegate submits."
-  }
+  },
+  "navHint": "Who may change each app, and the requests to join its team."
 }

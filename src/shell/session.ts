@@ -79,6 +79,10 @@ export function sessionReducer(state: SessionState, event: SessionEvent): Sessio
 
 export const SESSION_STORAGE_KEY = "platform-portal.session";
 
+/** Step-up prompt errors the dialog says in the portal's words. */
+export const STEP_UP_WRONG_PASSWORD = "step-up-wrong-password";
+export const STEP_UP_WRONG_CODE = "step-up-wrong-code";
+
 interface Stored {
   account: AccountSession;
   admin?: AdminSession;
@@ -102,6 +106,19 @@ export function saveSession(state: SessionState, storage: Storage | null = safeS
     }
   } catch {
     // storage blocked or full: the session holds for this page only
+  }
+}
+
+/** Whether this tab's storage keeps a value (false when the browser blocks it): without it, a reload signs out. */
+export function sessionStorageWorks(storage: Storage | null = safeSessionStorage()): boolean {
+  if (storage == null) return false;
+  const probe = "platform-portal.probe";
+  try {
+    storage.setItem(probe, "1");
+    storage.removeItem(probe);
+    return true;
+  } catch {
+    return false;
   }
 }
 

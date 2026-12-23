@@ -12,7 +12,7 @@ import ReviewThreadPage from "./ReviewThreadPage";
 const reviewThread = defineModule({
   id: "review-thread",
   space: "developer",
-  nav: [{ label: "review-thread:nav", path: "apps/review", order: 40 }],
+  nav: [{ label: "review-thread:nav", path: "apps/review", order: 40, hint: "review-thread:navHint" }],
   routes: [{ path: "apps/review", element: <ReviewThreadPage /> }],
   requires: {},
   locales: { en },

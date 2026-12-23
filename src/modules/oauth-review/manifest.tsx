@@ -31,8 +31,8 @@ const oauthReview = defineModule({
   id: "oauth-review",
   space: "admin",
   nav: [
-    { label: "oauth-review:nav.apps", path: "oauth-review", order: 130 },
-    { label: "oauth-review:nav.publishers", path: "oauth-review/publishers", order: 131 },
+    { label: "oauth-review:nav.apps", path: "oauth-review", order: 130, group: "navGroup.apps" },
+    { label: "oauth-review:nav.publishers", path: "oauth-review/publishers", order: 131, group: "navGroup.apps" },
   ],
   routes: [
     { path: "oauth-review", element: <ClientsPage /> },

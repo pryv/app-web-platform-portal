@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { brand, Logo } from "../../brand";
-import { accountAppPage, type SpaceId } from "../../contract";
+import { accountAppPage, Button, Modal, type SpaceId } from "../../contract";
 import type { NavItem } from "../registry";
 import { useShell } from "../shellContext";
 import { useNav, useSpace } from "./hooks";
@@ -25,15 +25,23 @@ export default function Layout() {
     if (space === "developer" && accountName != null) loadControlled();
   }, [space, accountName, loadControlled]);
   const acting = space === "developer" ? (shell.publisher?.acting ?? null) : null;
+  const navigate = useNavigate();
+  // A sign-out by hand leaves the page for the space's home: the next account signs in there, not on a page of the previous one.
+  // (After an idle sign-out the page stays: the same administrator usually comes back to it.)
+  const signOutByHand = () => {
+    navigate(SPACE_HOME[space]);
+    shell.signOut();
+  };
 
   return (
     <div className="min-h-screen bg-body text-ink">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-divider bg-card px-4 py-3">
-        <div className="flex items-center gap-3">
-          <Logo className="h-7 w-7 text-primary" />
-          <span className="font-medium">{brand.portalName}</span>
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-divider bg-card px-4 py-2 sm:py-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <Logo className="h-7 w-7 shrink-0 text-primary" />
+          {/* On a phone the logo stands for the name: the header keeps to one or two short rows. */}
+          <span className="font-medium max-sm:sr-only">{brand.portalName}</span>
           {spaces.length > 1 && (
-            <nav aria-label={t("spaces.label")} className="ml-4 flex gap-2">
+            <nav aria-label={t("spaces.label")} className="flex gap-2 sm:ml-4">
               {spaces.map((s) => (
                 <NavLink
                   key={s}
@@ -49,7 +57,7 @@ export default function Layout() {
             </nav>
           )}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-2">
           {space === "admin" && shell.cores.length > 1 && (
             <label className="flex items-center gap-2 text-sm">
               {t("core.label")}
@@ -70,7 +78,12 @@ export default function Layout() {
           {account && (
             <>
               {shell.accountAppUrl != null ? (
-                <AccountMenu username={account.username} accountAppUrl={shell.accountAppUrl} myRoles={space === "admin" && shell.session.status === "admin"} />
+                <AccountMenu
+                  username={account.username}
+                  accountAppUrl={shell.accountAppUrl}
+                  myRoles={space === "admin" && shell.session.status === "admin"}
+                  onSignOut={signOutByHand}
+                />
               ) : space === "admin" && shell.session.status === "admin" ? (
                 <NavLink to="/my-roles" className="text-sm text-muted hover:text-ink" data-testid="signed-in-as" title={t("myRoles.title")}>
                   {account.username}
@@ -80,13 +93,24 @@ export default function Layout() {
                   {account.username}
                 </span>
               )}
-              <button type="button" onClick={() => shell.signOut()} className="rounded border border-divider px-2 py-1 text-sm">
+              {/* With the account menu, Sign out is also its last item: on a phone the header keeps the menu only. */}
+              <button
+                type="button"
+                onClick={signOutByHand}
+                className={`rounded border border-divider px-2 py-1 text-sm ${shell.accountAppUrl != null ? "max-sm:hidden" : ""}`}
+              >
                 {t("common.signOut")}
               </button>
             </>
           )}
         </div>
       </header>
+      {account && shell.storageBlocked && (
+        <p role="note" data-testid="storage-blocked" className="border-b border-divider bg-warning px-4 py-2 text-sm">
+          {t("session.storageBlocked")}
+        </p>
+      )}
+      {account && shell.idleWarning && <IdleWarning />}
       {account && acting != null && shell.publisher != null && (
         <div role="status" data-testid="acting-banner" className="flex flex-wrap items-center justify-between gap-3 border-b border-divider bg-warning px-4 py-2">
           <p>
@@ -117,7 +141,7 @@ export default function Layout() {
           </button>
         </div>
       )}
-      <div className="mx-auto flex max-w-(--layout-max) flex-col gap-6 px-4 py-6 lg:flex-row">
+      <div className="mx-auto flex max-w-(--layout-max) flex-col gap-6 px-4 py-6 md:flex-row">
         {nav.length > 0 && <SpaceNav label={t(`spaces.${space}`)} items={nav} />}
         <main className="min-w-0 flex-1">
           <Outlet />
@@ -174,7 +198,7 @@ function SpaceNav(props: { label: string; items: NavItem[] }) {
     <nav
       ref={rootRef}
       aria-label={props.label}
-      className="max-lg:relative lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:w-(--layout-nav-width) lg:shrink-0 lg:self-start lg:overflow-y-auto"
+      className="max-md:relative md:sticky md:top-4 md:max-h-[calc(100vh-2rem)] md:w-(--layout-nav-width) md:shrink-0 md:self-start md:overflow-y-auto"
     >
       <button
         ref={buttonRef}
@@ -183,7 +207,7 @@ function SpaceNav(props: { label: string; items: NavItem[] }) {
         aria-expanded={open}
         aria-controls={listId}
         onClick={() => setOpen(!open)}
-        className="flex w-full items-center justify-between gap-3 rounded border border-divider bg-card px-3 py-2 text-left lg:hidden"
+        className="flex w-full items-center justify-between gap-3 rounded border border-divider bg-card px-3 py-2 text-left md:hidden"
       >
         <span className="min-w-0 truncate">
           <span className="font-medium">{t("navMenu.label")}</span>
@@ -195,12 +219,20 @@ function SpaceNav(props: { label: string; items: NavItem[] }) {
         ref={listRef}
         id={listId}
         data-testid="nav-menu-list"
-        className={`space-y-1 max-lg:absolute max-lg:inset-x-0 max-lg:z-20 max-lg:mt-1 max-lg:max-h-[70vh] max-lg:overflow-y-auto max-lg:rounded max-lg:border max-lg:border-divider max-lg:bg-card max-lg:p-2 max-lg:shadow${open ? "" : " max-lg:hidden"}`}
+        className={`space-y-1 max-md:absolute max-md:inset-x-0 max-md:z-20 max-md:mt-1 max-md:max-h-[70vh] max-md:overflow-y-auto max-md:rounded max-md:border max-md:border-divider max-md:bg-card max-md:p-2 max-md:shadow${open ? "" : " max-md:hidden"}`}
       >
-        {props.items.map((item) => (
+        {props.items.map((item, i) => (
           <li key={`${item.moduleId}:${item.path}`}>
+            {/* A group heading before the first entry of each group (entries come sorted, a group's entries together). */}
+            {item.group != null && item.group !== props.items[i - 1]?.group && (
+              <p data-nav-group="" className="mt-3 mb-1 px-2 text-sm text-muted">
+                {t(item.group)}
+              </p>
+            )}
             <NavLink
               to={`/${item.to}`}
+              // Only the exact page when another entry lives under this one's path (both would show active).
+              end={props.items.some((other) => other !== item && other.to.startsWith(`${item.to}/`))}
               onClick={() => {
                 // Also when the link is the current page (no navigation follows).
                 if (!open) return;
@@ -208,7 +240,7 @@ function SpaceNav(props: { label: string; items: NavItem[] }) {
                 buttonRef.current?.focus();
               }}
               className={({ isActive }) =>
-                `block rounded px-2 py-1 ${isActive ? "bg-card font-medium text-primary max-lg:bg-body" : "text-ink hover:bg-card max-lg:hover:bg-body"}`
+                `block rounded px-2 py-1 ${isActive ? "bg-card font-medium text-primary max-md:bg-body" : "text-ink hover:bg-card max-md:hover:bg-body"}`
               }
             >
               {t(item.label)}
@@ -217,6 +249,26 @@ function SpaceNav(props: { label: string; items: NavItem[] }) {
         ))}
       </ul>
     </nav>
+  );
+}
+
+/**
+ * One minute before the idle lock: a dialog that says so, with one button to
+ * stay signed in (any click or key press counts as activity too).
+ */
+function IdleWarning() {
+  const { t } = useTranslation();
+  const shell = useShell();
+  return (
+    <Modal
+      open
+      title={t("session.idleWarningTitle")}
+      onClose={shell.staySignedIn}
+      // One button, which takes the focus: Enter keeps the session.
+      footer={<Button onClick={shell.staySignedIn}>{t("session.staySignedIn")}</Button>}
+    >
+      <p>{t("session.idleWarning", { count: shell.local.idleMinutes })}</p>
+    </Modal>
   );
 }
 
@@ -246,9 +298,8 @@ const MENU_ITEM ="block w-full px-3 py-1.5 text-left text-sm text-ink hover:bg-b
  * ArrowUp, ArrowDown, Home and End move; Escape closes it and focuses the
  * button again; Tab or a press outside closes it.
  */
-function AccountMenu(props: { username: string; accountAppUrl: string; myRoles: boolean }) {
+function AccountMenu(props: { username: string; accountAppUrl: string; myRoles: boolean; onSignOut: () => void }) {
   const { t } = useTranslation();
-  const shell = useShell();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -343,7 +394,7 @@ function AccountMenu(props: { username: string; accountAppUrl: string; myRoles: 
             className={MENU_ITEM}
             onClick={() => {
               setOpen(false);
-              shell.signOut();
+              props.onSignOut();
             }}
           >
             {t("common.signOut")}
@@ -371,13 +422,13 @@ function PublisherSwitcher() {
   // Options are relationships (two may share a username on different hosts).
   const opening = shell.selectingPublisher != null ? list.find((c) => c.username === shell.selectingPublisher)?.relId : undefined;
   return (
-    <div className="flex items-center gap-2 text-sm">
+    <div className="flex flex-wrap items-center gap-2 text-sm max-sm:order-last max-sm:w-full">
       {list.length === 0 && acting == null ? (
         <span role="status" data-testid="publisher-list-failed">
           {t("publisher.switcher.failed")}
         </span>
       ) : (
-        <label className="flex items-center gap-2">
+        <label className="flex min-w-0 items-center gap-2 max-sm:flex-1">
           {t("publisher.switcher.label")}
           <select
             value={opening ?? acting?.relId ?? ""}
@@ -386,7 +437,7 @@ function PublisherSwitcher() {
               const row = list.find((c) => c.relId === e.target.value);
               void shell.selectPublisher(row?.username ?? null, row?.relId);
             }}
-            className="rounded border border-divider bg-body px-2 py-1"
+            className="min-w-0 rounded border border-divider bg-body px-2 py-1 max-sm:flex-1"
             data-testid="publisher-switcher"
           >
             <option value="">{t("publisher.switcher.own", { username: own })}</option>
@@ -406,9 +457,11 @@ function PublisherSwitcher() {
           setRefreshing(true);
           void shell.refreshControlled().finally(() => setRefreshing(false));
         }}
-        className="rounded border border-divider px-2 py-1"
+        aria-label={t("publisher.switcher.refresh")}
+        title={t("publisher.switcher.refresh")}
+        className="min-h-8 min-w-8 rounded border border-divider px-2 py-1"
       >
-        {t("publisher.switcher.refresh")}
+        <span aria-hidden="true">↻</span>
       </button>
     </div>
   );

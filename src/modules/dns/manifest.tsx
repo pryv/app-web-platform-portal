@@ -12,7 +12,7 @@ const dns = defineModule({
   id: "dns",
   space: "admin",
   nav: [
-    { label: "dns:nav", path: "dns", order: 90 },
+    { label: "dns:nav", path: "dns", order: 90, group: "navGroup.platform" },
   ],
   routes: [
     { path: "dns", element: <DnsPage /> },

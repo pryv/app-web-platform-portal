@@ -337,11 +337,13 @@ describe("[FLOW] shell flows against the mock API", () => {
     const api = renderShell({ path: "/setup", modules: [step], scenario: { setup: "pending", mfa: [] } });
     fireEvent.change(await screen.findByLabelText(/Setup code/), { target: { value: "nope" } });
     fireEvent.click(screen.getByRole("button", { name: "Start the setup" }));
-    expect(await screen.findByText("This setup code is unknown or expired.")).toBeTruthy();
+    // The refusal carries the shell command that prints a new code (the command-line page is behind sign-in).
+    expect(await screen.findByText(/^This setup code is unknown or expired\. .*node bin\/admin\.js setup-code --new/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/Setup code/), { target: { value: MOCK_SETUP_CODE } });
     fireEvent.click(screen.getByRole("button", { name: "Start the setup" }));
-    expect(await screen.findByText("The setup code was accepted: follow the steps below.")).toBeTruthy();
-    fireEvent.click(within(screen.getByRole("main")).getByRole("link", { name: "Step" }));
+    // The accepted code opens the first step at once; its sign-in keeps the steps in view.
+    expect(await screen.findByRole("navigation", { name: "Setup steps" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "1. Step" }).getAttribute("aria-current")).toBe("step");
     await signIn("developer");
     expect((await screen.findByTestId("setup-open")).textContent).toBe("true");
     expect(api.calls).not.toContain("openAdminSession");
@@ -796,6 +798,8 @@ describe("[ACTF] acting for a publisher account in the developer space", () => {
     // A choice stored for the first account (as a restored tab could hold) does not apply to another.
     sessionStorage.setItem("platform-portal.publisher", JSON.stringify({ signedIn: "owner", acting: "acme" }));
     await signIn("developer");
+    // The sign-out by hand went to the space's home: the probe is opened from there.
+    fireEvent.click(within(await screen.findByRole("main")).getByRole("link", { name: "Dev probe" }));
     expect(await who()).toBe("as developer");
     expect(screen.queryByTestId("acting-banner")).toBeNull();
     const options = [...((await screen.findByTestId("publisher-switcher")) as HTMLSelectElement).options].map((o) => o.value);

@@ -10,7 +10,7 @@ const extIdNs = defineModule({
   id: "ext-id-ns",
   space: "admin",
   nav: [
-    { label: "ext-id-ns:nav", path: "ext-id-ns", order: 100 },
+    { label: "ext-id-ns:nav", path: "ext-id-ns", order: 100, group: "navGroup.platform" },
   ],
   routes: [
     { path: "ext-id-ns", element: <ExtIdNsPage /> },

@@ -320,7 +320,7 @@ describe("[OARV] oauth-review module", () => {
     await screen.findByRole("heading", { name: "Sleep tracker" });
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     fireEvent.click(within(dialog()).getByRole("button", { name: "Approve" }));
-    expect(await screen.findByText("Cancelled: this act needs a recent second factor.")).toBeTruthy();
+    expect(await screen.findByText("Cancelled: your sign-in was not confirmed, nothing was changed.")).toBeTruthy();
     refusal = new ApiError(404, "unknown-resource", "Unknown oauth client");
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
     fireEvent.click(within(dialog()).getByRole("button", { name: "Approve" }));

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
-import { accountAppPage, ApiError, Button, Notice, useConfirm, usePortal } from "../../contract";
+import { accountAppPage, ApiError, Badge, Button, Notice, useConfirm, usePortal } from "../../contract";
 
 /**
  * The three setup steps, run with the setup session the shell holds (opened
@@ -22,6 +22,9 @@ interface SetupCheck {
   /** Older answers carried one text. */
   message?: string;
 }
+
+/** A check's state as a coloured badge; the word stays (the colour only repeats it). */
+const CHECK_TONE: Record<string, "ok" | "info" | "warning" | "danger"> = { ok: "ok", info: "info", warn: "warning", blocking: "danger" };
 
 function StepFrame(props: { step: StepId; children: ReactNode }) {
   const { t } = useTranslation("setup");
@@ -107,7 +110,9 @@ export function ChecksStep() {
           <ul className="mb-3 space-y-2" aria-label={t("checks.list")}>
             {checks.map((c) => (
               <li key={c.id} data-check={c.id} data-status={c.status} className="rounded border border-divider bg-card px-3 py-2">
-                <span className={`mr-2 text-sm font-medium ${c.status === "blocking" ? "text-danger" : ""}`}>{t(`status.${c.status}`, { defaultValue: c.status })}</span>
+                <span className="mr-2">
+                  <Badge tone={CHECK_TONE[c.status] ?? "neutral"}>{t(`status.${c.status}`, { defaultValue: c.status })}</Badge>
+                </span>
                 <span className="font-medium">{c.title ?? c.id}</span>
                 {(c.detail ?? c.message) != null && <span className="block text-sm text-muted">{c.detail ?? c.message}</span>}
               </li>

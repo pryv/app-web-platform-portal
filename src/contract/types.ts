@@ -23,6 +23,8 @@ export interface ModuleNavEntry {
   order?: number;
   /** Optional heading the entry is listed under. An i18n key or literal text. */
   group?: string;
+  /** Optional one-line description, shown under the entry on the space's home page. An i18n key or literal text. */
+  hint?: string;
 }
 
 export interface ModuleRoute {
@@ -186,6 +188,15 @@ export interface ModuleApi {
    * admin space.
    */
   stepUp?(): Promise<void>;
+  /**
+   * Admin space: a long operation the administrator started and is watching
+   * (a rolling restart of several cores) counts as activity for the idle lock
+   * while it runs. Call it when the run starts and call the function it
+   * returns when the run ends, whatever the outcome. Not for a page that only
+   * waits (a countdown): the idle lock still applies there. Absent outside the
+   * admin space.
+   */
+  holdSession?(): () => void;
   /**
    * Call on an account's API: `path` is relative to its API endpoint, for
    * example `access-info`. In the admin space and the setup steps it is the

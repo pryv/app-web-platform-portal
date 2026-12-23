@@ -11,6 +11,8 @@ import SecondFactorSetup from "./SecondFactorSetup";
 
 const input = "mt-1 block w-full rounded border border-divider bg-body px-2 py-1";
 const button = "rounded bg-primary-fill px-3 py-1.5 text-white disabled:opacity-60";
+/** The sign-in forms keep to a readable width instead of the whole window. */
+const FORM_WIDTH = "max-w-md";
 
 /**
  * Pryv sign-in on the account's home core, then the second factor when the
@@ -45,29 +47,38 @@ export default function SignIn(props: { space: SpaceId; setup?: boolean }) {
 
   if (session.status === "mfa") {
     return (
-      <Card title={t("signIn.mfaTitle")}>
-        <form onSubmit={(e) => run(e, () => shell.verifyMfa(code, { admin }))} className="space-y-3">
-          <p className="text-muted">{t("signIn.mfaIntro")}</p>
-          <label className="block">
-            {t("signIn.mfaCode")}
-            <input className={input} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" inputMode="numeric" required />
-          </label>
-          {error && <p role="alert" className="text-danger">{error}</p>}
-          <button type="submit" className={button} disabled={busy}>
-            {t("signIn.mfaSubmit")}
-          </button>
-        </form>
-      </Card>
+      <div className={FORM_WIDTH}>
+        <Card title={t("signIn.mfaTitle")} page>
+          <form onSubmit={(e) => run(e, () => shell.verifyMfa(code, { admin }))} className="space-y-3">
+            <p className="text-muted">{t("signIn.mfaIntro")}</p>
+            <label className="block">
+              {t("signIn.mfaCode")}
+              {/* The step that follows the password: the code field takes the focus. */}
+              <input className={input} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" inputMode="numeric" required autoFocus />
+            </label>
+            {error && <p role="alert" className="text-danger">{error}</p>}
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="submit" className={button} disabled={busy}>
+                {t("signIn.mfaSubmit")}
+              </button>
+              <button type="button" className="text-primary underline" onClick={() => shell.signOut()} disabled={busy}>
+                {t("signIn.otherAccount")}
+              </button>
+            </div>
+          </form>
+        </Card>
+      </div>
     );
   }
 
   return (
-    <Card title={t("signIn.title")}>
+    <div className={FORM_WIDTH}>
+    <Card title={t("signIn.title")} page>
       <form onSubmit={(e) => run(e, () => shell.signIn(username, password, { admin }))} className="space-y-3">
         {reason === "idle" && <p role="status">{t("signIn.idle")}</p>}
         {reason === "session-ended" && <p role="status">{t("signIn.sessionEnded")}</p>}
         {reason === ADMIN_HAS_DELEGATE && <p role="alert" className="text-danger">{t("signIn.hasDelegateEnded")}</p>}
-        <p className="text-muted">{t(admin ? "signIn.adminIntro" : "signIn.developerIntro")}</p>
+        <p className="text-muted">{t(props.setup === true ? "signIn.setupIntro" : admin ? "signIn.adminIntro" : "signIn.developerIntro")}</p>
         <label className="block">
           {t("signIn.identifier")}
           <input className={input} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
@@ -83,6 +94,7 @@ export default function SignIn(props: { space: SpaceId; setup?: boolean }) {
       </form>
       {props.setup === true && shell.setup.open && <SetupRegister />}
     </Card>
+    </div>
   );
 }
 
@@ -172,6 +184,14 @@ export function AdminEntry() {
   const [busy, setBusy] = useState(false);
   if (shell.session.status !== "account") return null;
   const { account, adminRefused, error } = shell.session;
+  const retry = async () => {
+    setBusy(true);
+    try {
+      await shell.openAdmin();
+    } finally {
+      setBusy(false);
+    }
+  };
   if (adminRefused && error === ADMIN_MFA_REQUIRED) {
     return (
       <Card title={t("spaces.admin")}>
@@ -190,15 +210,40 @@ export function AdminEntry() {
       </Card>
     );
   }
+  if (adminRefused && error != null) {
+    // Not a refusal (unreachable, an unexpected answer): nothing says the account holds no role.
+    return (
+      <Card title={t("spaces.admin")} page>
+        <p role="alert" className="text-danger">
+          {t("signIn.adminOpenFailed", { message: error })}
+        </p>
+        <button type="button" className={`mt-3 ${button}`} disabled={busy} onClick={retry}>
+          {t("error.retry")}
+        </button>
+      </Card>
+    );
+  }
   if (adminRefused) {
     return (
-      <Card title={t("spaces.admin")}>
+      <Card title={t("spaces.admin")} page>
         <p>{t("signIn.noRole", { username: account.username })}</p>
-        {error && <p role="alert" className="text-danger">{error}</p>}
         <p className="mt-2 text-muted">{t("signIn.noRoleHint")}</p>
         <Link to="/claim" className="mt-2 inline-block text-primary underline">
           {t("signIn.enterCode")}
         </Link>
+        {/* The case the command-line page cannot be reached for (it is behind an administrator role). */}
+        <p className="mt-3 text-sm text-muted">{t("signIn.noRoleShell")}</p>
+        <pre className="mt-1 overflow-x-auto rounded bg-body px-2 py-1 text-sm">
+          {"node bin/admin.js roles list\nnode bin/admin.js claim-code --role owner --scope platform"}
+        </pre>
+        {shell.boot.status === "ready" && shell.boot.settings.spaces.includes("developer") && (
+          <p className="mt-3">
+            {t("signIn.lookingForApps")}{" "}
+            <Link to="/developer" className="text-primary underline">
+              {t("signIn.openDevelopers")}
+            </Link>
+          </p>
+        )}
       </Card>
     );
   }

@@ -12,7 +12,7 @@ import en from "./locales/en.json";
 const appTeam = defineModule({
   id: "app-team",
   space: "developer",
-  nav: [{ label: "app-team:nav", path: "apps/team", order: 20 }],
+  nav: [{ label: "app-team:nav", path: "apps/team", order: 20, hint: "app-team:navHint" }],
   routes: [{ path: "apps/team", element: <AppTeamPage /> }],
   requires: {},
   locales: { en },

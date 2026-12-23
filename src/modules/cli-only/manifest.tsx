@@ -11,7 +11,7 @@ const cliOnly = defineModule({
   id: "cli-only",
   space: "admin",
   nav: [
-    { label: "cli-only:nav", path: "cli-only", order: 200 },
+    { label: "cli-only:nav", path: "cli-only", order: 200, group: "navGroup.reference" },
   ],
   routes: [
     { path: "cli-only", element: <CliOnlyPage /> },

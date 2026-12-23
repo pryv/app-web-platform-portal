@@ -10,7 +10,7 @@ const audit = defineModule({
   id: "audit",
   space: "admin",
   nav: [
-    { label: "audit:nav", path: "audit", order: 30 },
+    { label: "audit:nav", path: "audit", order: 150, group: "navGroup.reference" },
   ],
   routes: [
     { path: "audit", element: <AuditPage /> },

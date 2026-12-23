@@ -6,7 +6,7 @@ import { readChecklist, writeChecklist, type ChecklistMark } from "../checklistS
 import { evaluateGate } from "../gates";
 import { fullPath } from "../registry";
 import { useShell } from "../shellContext";
-import { Card } from "./parts";
+import { PageFrame } from "./parts";
 import { SpaceGuard } from "./routes";
 
 /**
@@ -50,7 +50,7 @@ function AfterSetup() {
     })
     .sort((a, b) => a.order - b.order);
   return (
-    <Card title={t("afterSetup.title")}>
+    <PageFrame title={t("afterSetup.title")}>
       <p className="mb-1 text-muted">{t("afterSetup.intro")}</p>
       <p className="mb-3 text-sm text-muted">{t("afterSetup.local")}</p>
       {entries.length === 0 ? (
@@ -97,6 +97,6 @@ function AfterSetup() {
           {t("afterSetup.reset")}
         </Button>
       )}
-    </Card>
+    </PageFrame>
   );
 }

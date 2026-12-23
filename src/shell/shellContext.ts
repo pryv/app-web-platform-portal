@@ -58,6 +58,12 @@ export interface ShellValue {
   requestStepUp(): Promise<void>;
   /** The step-up the shell is asking for, or null. */
   stepUp: StepUpPrompt | null;
+  /** The idle lock signs out within a minute (no activity): the layout offers to stay signed in. */
+  idleWarning: boolean;
+  /** Counts as activity now (the warning's button). */
+  staySignedIn(): void;
+  /** This browser does not keep the session for the tab (storage blocked): a reload signs out. */
+  storageBlocked: boolean;
   /** The setup session, for the setup steps. */
   setup: SetupSessionState;
   /**

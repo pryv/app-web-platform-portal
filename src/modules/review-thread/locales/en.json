@@ -39,5 +39,6 @@
     "hint": "Seen by your team on this application's stream (not sent to the reviewers). At most {{max}} characters.",
     "tooLong": "At most {{max}} characters.",
     "send": "Send"
-  }
+  },
+  "navHint": "Notes your team keeps next to each app, visible to your team only."
 }

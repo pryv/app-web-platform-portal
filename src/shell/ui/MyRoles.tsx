@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { ApiError, Button, Notice, Table } from "../../contract";
 import type { AdminSessionInfo, RoleGrantView } from "../api/types";
 import { useShell } from "../shellContext";
-import { Card } from "./parts";
+import { PageFrame } from "./parts";
 import { SpaceGuard } from "./routes";
 
 /**
@@ -46,7 +46,7 @@ function MyRoles() {
   const info = current?.info ?? null;
 
   return (
-    <Card title={t("myRoles.title")}>
+    <PageFrame title={t("myRoles.title")}>
       <p className="mb-3 text-muted">{t("myRoles.intro", { core: coreId ?? "" })}</p>
       {current?.error != null && <Notice tone="danger">{current.error}</Notice>}
       {current == null && <p role="status">{t("common.loading")}</p>}
@@ -119,6 +119,6 @@ function MyRoles() {
           </div>
         </>
       )}
-    </Card>
+    </PageFrame>
   );
 }

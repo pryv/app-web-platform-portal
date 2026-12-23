@@ -1,17 +1,30 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import i18n from "../../i18n";
 
-export function Card(props: { title?: string; children: ReactNode; tone?: "default" | "warning" | "danger" }) {
+/** A boxed message (sign-in, a gate, an error). `page`: it is the whole page, so its title is the page's h1. */
+export function Card(props: { title?: string; children: ReactNode; tone?: "default" | "warning" | "danger"; page?: boolean }) {
   const tone =
     props.tone === "warning"
       ? "border-divider bg-warning"
       : props.tone === "danger"
         ? "border-danger bg-card"
         : "border-divider bg-card";
+  const Heading = props.page === true ? "h1" : "h2";
   return (
     <section className={`rounded border p-4 ${tone}`}>
-      {props.title && <h2 className="mb-2 text-lg font-medium">{props.title}</h2>}
+      {props.title && <Heading className="mb-2 text-lg font-medium">{props.title}</Heading>}
+      {props.children}
+    </section>
+  );
+}
+
+/** A shell page laid out like a module page: an h1, then the content (no box). */
+export function PageFrame(props: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h1 className="mb-2 text-2xl font-medium">{props.title}</h1>
       {props.children}
     </section>
   );
@@ -26,12 +39,34 @@ export function Loading() {
   );
 }
 
-/** "Not available": a gated or switched-off page. */
-export function NotAvailable(props: { reason: string }) {
+/**
+ * "Not available": a gated or switched-off page. For a page the roles do not
+ * open, it names the permissions missing on this core and links to "My roles"
+ * and to the space's first page the roles do open.
+ */
+export function NotAvailable(props: { reason: string; missing?: readonly string[]; core?: string | null; firstPage?: { to: string; label: string } | null }) {
   const { t } = useTranslation();
+  const roles = props.reason === "permission" || props.reason === "local-policy";
   return (
-    <Card title={t("gate.notAvailableTitle")}>
+    <Card title={t("gate.notAvailableTitle")} page>
       <p data-gate-reason={props.reason}>{t(`gate.${props.reason}`)}</p>
+      {roles && props.missing != null && props.missing.length > 0 && (
+        <p className="mt-2" data-testid="gate-missing">
+          {t("gate.missing", { count: props.missing.length, permissions: props.missing.join(", "), core: props.core ?? "" })}
+        </p>
+      )}
+      {roles && (
+        <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+          <Link to="/my-roles" className="text-primary underline">
+            {t("myRoles.title")}
+          </Link>
+          {props.firstPage != null && (
+            <Link to={`/${props.firstPage.to}`} className="text-primary underline">
+              {t("gate.openFirst", { page: t(props.firstPage.label) })}
+            </Link>
+          )}
+        </p>
+      )}
     </Card>
   );
 }

@@ -306,5 +306,6 @@
     "title": "Delete {{name}}?",
     "body": "Every code, token and session of this application stops working on every core. Its grants on accounts stay until the operator purges them. This cannot be undone.",
     "confirm": "Delete"
-  }
+  },
+  "navHint": "Register the apps that sign users in through this platform, and send them for review."
 }

@@ -1,8 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, FormField, Modal, Notice, TextInput } from "../../contract";
-import { ADMIN_HAS_DELEGATE } from "../session";
+import { ADMIN_HAS_DELEGATE, STEP_UP_WRONG_CODE, STEP_UP_WRONG_PASSWORD } from "../session";
 import { useShell } from "../shellContext";
+
+const STEP_UP_ERRORS: Record<string, string> = {
+  [ADMIN_HAS_DELEGATE]: "stepUp.hasDelegate",
+  [STEP_UP_WRONG_PASSWORD]: "stepUp.wrongPassword",
+  [STEP_UP_WRONG_CODE]: "stepUp.wrongCode",
+};
 
 /**
  * The step-up prompt: a core refused an act until the administrator proves a
@@ -46,11 +52,12 @@ export default function StepUpDialog() {
           })
         }
       >
-        <p className="mb-3 text-muted">{t("stepUp.intro", { username: stepUp.username })}</p>
-        {stepUp.error != null && <Notice tone="danger">{stepUp.error === ADMIN_HAS_DELEGATE ? t("stepUp.hasDelegate") : stepUp.error}</Notice>}
+        <p className="mb-3 text-muted">{stepUp.mfa ? t("stepUp.mfaIntro") : t("stepUp.intro", { username: stepUp.username })}</p>
+        {stepUp.error != null && <Notice tone="danger">{STEP_UP_ERRORS[stepUp.error] != null ? t(STEP_UP_ERRORS[stepUp.error]) : stepUp.error}</Notice>}
         {stepUp.mfa ? (
           <FormField label={t("signIn.mfaCode")}>
-            <TextInput value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" inputMode="numeric" required />
+            {/* Mounted for the second step: the code field takes the focus. */}
+            <TextInput value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" inputMode="numeric" required autoFocus />
           </FormField>
         ) : (
           <FormField label={t("signIn.password")}>

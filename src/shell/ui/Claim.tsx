@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { ApiError, Button, FormField, Notice, TextInput } from "../../contract";
 import type { RoleGrantView } from "../api/types";
 import { useShell } from "../shellContext";
-import { Card, Loading, NotAvailable } from "./parts";
+import { Loading, NotAvailable, PageFrame } from "./parts";
 import SecondFactorSetup from "./SecondFactorSetup";
 import SignIn from "./SignIn";
 
@@ -46,7 +46,7 @@ export default function ClaimPage() {
   };
 
   return (
-    <Card title={t("claim.title")}>
+    <PageFrame title={t("claim.title")}>
       {granted != null ? (
         <>
           <Notice tone="success">{t("claim.done")}</Notice>
@@ -77,7 +77,7 @@ export default function ClaimPage() {
           </Button>
         </form>
       )}
-    </Card>
+    </PageFrame>
   );
 }
 

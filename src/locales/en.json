@@ -57,7 +57,13 @@
       "created": "The account {{username}} was created. If it is not signed in yet, sign in with it above.",
       "taken": "An account with this name (or this email) already exists: sign in with it above, or choose another name.",
       "refused": "The platform refused the account: {{message}} It may require more than this form asks for (extra account fields, an invitation token or a proved email): then create the account with the admin key (POST /system/create-user on a core) and sign in with it above."
-    }
+    },
+    "setupIntro": "Sign in with the account that becomes the first owner of this platform, or create it below.",
+    "otherAccount": "Use another account",
+    "adminOpenFailed": "The administration could not be opened: {{message}}",
+    "noRoleShell": "When no administrator can give you a code, on a core's shell: list the roles, or print an owner code for the account to enter above.",
+    "lookingForApps": "Looking for your apps?",
+    "openDevelopers": "Open Developers"
   },
   "core": {
     "label": "Core",
@@ -74,21 +80,25 @@
     "hidden": "The operator turned this feature off on this core.",
     "disabled": "This page is switched off on this platform.",
     "readOnly": "The operator manages this feature elsewhere: it is read-only here.",
-    "bypassed": "Debug mode: shown although gated ({{reason}}). The server still refuses what you may not do."
+    "bypassed": "Debug mode: shown although gated ({{reason}}). The server still refuses what you may not do.",
+    "missing_one": "Missing on {{core}}: {{permissions}}.",
+    "missing_other": "Missing on {{core}}: {{permissions}}.",
+    "openFirst": "Open {{page}}"
   },
   "setup": {
     "title": "Platform setup",
     "pendingNotice": "This platform is not set up yet.",
     "openSetup": "Open the setup",
-    "builtIn": "Use the platform's built-in setup page with the setup code from the boot log:",
+    "builtIn": "Or use the core's built-in setup page instead (same code, same result):",
     "noSteps": "This portal version has no setup step yet.",
     "done": "This platform is set up.",
     "sessionOpen": "The setup code was accepted: follow the steps below.",
     "code": "Setup code",
     "codeHint": "Printed in the boot log of the core, and written in its setup code file.",
     "codeSubmit": "Start the setup",
-    "codeUnknown": "This setup code is unknown or expired.",
-    "codeTooMany": "Too many attempts on this core: wait, then try again (the code stays valid)."
+    "codeUnknown": "This setup code is unknown or expired. On the core's shell, node bin/admin.js setup-code --new prints a new one.",
+    "codeTooMany": "Too many attempts on this core: wait, then try again (the code stays valid).",
+    "steps": "Setup steps"
   },
   "claim": {
     "title": "Enter an administrator code",
@@ -147,9 +157,12 @@
   },
   "stepUp": {
     "title": "Confirm your sign-in",
-    "intro": "This act needs a recent sign-in. Enter the password of {{username}} (and then your second-factor code, if you have one).",
+    "intro": "This act needs a recent sign-in: enter the password of {{username}}. If the account has a second factor, its code is asked next.",
     "submit": "Confirm",
-    "hasDelegate": "Your sign-in cannot be confirmed for the administration: this account now has a delegate (or a pending delegation request). Detach its delegates from a sign-in of the account, then sign in again."
+    "hasDelegate": "Your sign-in cannot be confirmed for the administration: this account now has a delegate (or a pending delegation request). Detach its delegates from a sign-in of the account, then sign in again.",
+    "mfaIntro": "Enter the code from your authentication app.",
+    "wrongPassword": "This password was refused. Try again.",
+    "wrongCode": "This code was refused. Enter the current code from your authentication app."
   },
   "afterSetup": {
     "title": "After setup: what to review next",
@@ -175,7 +188,8 @@
   "fanOut": {
     "notHere": "Your roles do not reach this core, or it needs a grant made on this core.",
     "unavailable": "This core has not joined the platform yet: nothing answers there.",
-    "error": "This core could not be read: {{message}}"
+    "error": "This core could not be read: {{message}}",
+    "unreachable": "Could not reach {{core}}: {{message}}"
   },
   "home": {
     "adminTitle": "Administration",
@@ -208,5 +222,18 @@
   "error": {
     "title": "Something went wrong on this page",
     "retry": "Try again"
+  },
+  "session": {
+    "storageBlocked": "This browser does not keep the session for this tab: a reload signs you out.",
+    "idleWarningTitle": "You will be signed out",
+    "idleWarning_one": "No activity for almost {{count}} minute: you will be signed out within a minute.",
+    "idleWarning_other": "No activity for almost {{count}} minutes: you will be signed out within a minute.",
+    "staySignedIn": "Stay signed in"
+  },
+  "navGroup": {
+    "people": "People",
+    "platform": "Platform",
+    "apps": "Apps",
+    "reference": "Reference"
   }
 }

@@ -14,7 +14,7 @@ const users = defineModule({
   id: "users",
   space: "admin",
   nav: [
-    { label: "users:nav", path: "users", order: 20 },
+    { label: "users:nav", path: "users", order: 20, group: "navGroup.people" },
   ],
   routes: [
     { path: "users", element: <UsersPage /> },

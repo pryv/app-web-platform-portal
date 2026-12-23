@@ -11,7 +11,7 @@ import PublisherPage from "./PublisherPage";
 const publisher = defineModule({
   id: "publisher",
   space: "developer",
-  nav: [{ label: "publisher:nav", path: "publisher", order: 30 }],
+  nav: [{ label: "publisher:nav", path: "publisher", order: 30, hint: "publisher:navHint" }],
   routes: [{ path: "publisher", element: <PublisherPage /> }],
   requires: {},
   locales: { en },

@@ -12,7 +12,7 @@ const observability = defineModule({
   id: "observability",
   space: "admin",
   nav: [
-    { label: "observability:nav", path: "observability", order: 120 },
+    { label: "observability:nav", path: "observability", order: 110, group: "navGroup.platform" },
   ],
   routes: [
     { path: "observability", element: <ObservabilityPage /> },

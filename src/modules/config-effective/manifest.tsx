@@ -11,7 +11,7 @@ const configEffective = defineModule({
   id: "config-effective",
   space: "admin",
   nav: [
-    { label: "config-effective:nav", path: "config-effective", order: 50 },
+    { label: "config-effective:nav", path: "config-effective", order: 60, group: "navGroup.platform" },
   ],
   routes: [
     { path: "config-effective", element: <ConfigEffectivePage /> },
