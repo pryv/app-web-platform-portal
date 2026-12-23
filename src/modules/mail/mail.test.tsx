@@ -57,9 +57,11 @@ describe("[PBML] mail templates", () => {
   it("[PBML5] without mail:write: templates can be read, nothing can be changed or sent", async () => {
     renderModulePage(<MailPage />, { mock: mailMock, permissions: ["mail:read"] });
     expect(await screen.findByText(/not change them \(mail:write\)/)).toBeTruthy();
+    // The notice is drawn before the list is read: the list first, so that what it lacks is checked on it.
+    const open = await screen.findByRole("button", { name: "Open welcome-email/en/html" });
     expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull();
     expect(screen.queryByRole("form", { name: "Send a test mail" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Open welcome-email/en/html" }));
+    fireEvent.click(open);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).toBeNull());
     expect(((await screen.findByLabelText(/Template \(Pug\)/)) as HTMLTextAreaElement).readOnly).toBe(true);
   });

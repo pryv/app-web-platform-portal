@@ -10,7 +10,7 @@ import { ShellProvider } from "../../shell/ShellProvider";
 import { MODULES } from "../../modules";
 import ConfigPage from "./ConfigPage";
 import configMock, { type ConfigMockState } from "./mock";
-import { renderModulePage } from "./testHarness";
+import { enabledButton, renderModulePage } from "./testHarness";
 
 const ALL = ["config:read", "config:write", "configEffective:read", "oauthClients:write"];
 
@@ -19,7 +19,7 @@ function rowOf(key: string): HTMLElement {
 }
 
 async function change(key: string, value: string) {
-  fireEvent.click(await screen.findByRole("button", { name: `Change ${key}` }));
+  fireEvent.click(await enabledButton(`Change ${key}`));
   const form = await screen.findByRole("form", { name: `Change ${key}` });
   const field = within(form).getByRole("textbox");
   fireEvent.change(field, { target: { value } });
@@ -238,7 +238,7 @@ describe("[PBCF] platform configuration editor", () => {
 
   it("[PBCF8] giving a key back to the files deletes the row with the revision read", async () => {
     const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: ALL });
-    fireEvent.click(await screen.findByRole("button", { name: "Remove the stored value of service.name" }));
+    fireEvent.click(await enabledButton("Remove the stored value of service.name"));
     const dialog = await screen.findByRole("dialog", { name: "Remove the stored value of service.name?" });
     expect(within(dialog).getByText("Pryv Lab")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove the stored value" }));
@@ -394,7 +394,7 @@ describe("[PBCF] platform configuration editor", () => {
 
   it("[PBCF22] the change dialog: named in words with the key under it, Cancel before Save, Save waits for a change of a stored value", async () => {
     renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, path: "/page?section=identity" });
-    fireEvent.click(await screen.findByRole("button", { name: "Change service.name" }));
+    fireEvent.click(await enabledButton("Change service.name"));
     const dialog = await screen.findByRole("dialog", { name: "Change Platform name" });
     expect(within(dialog).getByTestId("edit-key").textContent).toBe("service.name");
     const buttons = within(dialog).getAllByRole("button").map((b) => b.textContent);
@@ -405,7 +405,7 @@ describe("[PBCF] platform configuration editor", () => {
     expect(save.disabled).toBe(false);
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     // A key read from the files: saving the value shown writes a stored value, so Save is offered at once.
-    fireEvent.click(await screen.findByRole("button", { name: "Change service.home" }));
+    fireEvent.click(await enabledButton("Change service.home"));
     const files = await screen.findByRole("dialog", { name: "Change Home page" });
     expect((within(files).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
   });

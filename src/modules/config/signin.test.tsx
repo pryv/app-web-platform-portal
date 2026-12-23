@@ -6,7 +6,7 @@ import { fileGroups } from "../config-effective/api";
 import ConfigPage from "./ConfigPage";
 import configMock, { seedConfig, type ConfigMockState } from "./mock";
 import { SIGN_IN_FLOOR_KEYS, TRUSTED_APPS_KEY, sectionOf } from "./keys";
-import { renderModulePage } from "./testHarness";
+import { enabledButton, renderModulePage } from "./testHarness";
 
 const OWNER = ["config:read", "config:write", "config:security", "configEffective:read", "oauthClients:write"];
 const CORES: CoreRef[] = [
@@ -32,7 +32,7 @@ function codesIn(section: string): string[] {
 }
 
 async function openEditor(key: string): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByRole("button", { name: `Change ${key}` }));
+  fireEvent.click(await enabledButton(`Change ${key}`));
   return screen.findByRole("form", { name: `Change ${key}` });
 }
 

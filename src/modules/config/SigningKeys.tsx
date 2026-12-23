@@ -650,7 +650,8 @@ export default function SigningKeys(props: {
   const pinnedCores = coreRows.filter((r) => r.view?.pinnedLocal === true).map((r) => r.core.id);
 
   return (
-    <div ref={rootRef} id={SIGNING_KEYS_ANCHOR} className="mb-4 scroll-mt-4 rounded border border-divider p-3" data-testid="signing-keys">
+    // Busy while the keys are read (again): the last view stays on screen meanwhile, its acts hold the revision it was read at.
+    <div ref={rootRef} id={SIGNING_KEYS_ANCHOR} className="mb-4 scroll-mt-4 rounded border border-divider p-3" data-testid="signing-keys" aria-busy={current == null}>
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-base font-medium">{t("signingKeys.title")}</h3>
         <Button variant="secondary" disabled={busy} onClick={readAgain}>

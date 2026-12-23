@@ -4,7 +4,7 @@ import { parseDryRun, parseWriteAnswer, writeFailure } from "./api";
 import { ApiError } from "../../contract";
 import ConfigPage from "./ConfigPage";
 import configMock, { type ConfigMockState } from "./mock";
-import { renderModulePage } from "./testHarness";
+import { enabledButton, renderModulePage } from "./testHarness";
 
 const OWNER = ["config:read", "config:write", "config:security", "coreConfig:write", "coreConfig:security"];
 const by = { kind: "session", userId: "id-owner", coreId: "core-a" };
@@ -32,7 +32,7 @@ describe("[PBDG] the destination guard of a platform key", () => {
   it("[PBDG1] a change or a removal of a destination: the bound secrets removed with it once confirmed, the rows of other cores left and said, the answer's lines shown", async () => {
     const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OWNER, state: seeded() });
     // A change: the core's refusal, then its dry run with the removal, in the confirmation.
-    fireEvent.click(await screen.findByRole("button", { name: "Change x.host" }));
+    fireEvent.click(await enabledButton("Change x.host"));
     const form = await screen.findByRole("form", { name: "Change x.host" });
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "b.example" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -55,7 +55,7 @@ describe("[PBDG] the destination guard of a platform key", () => {
 
     // A removal: refused, confirmed, then sent again with the removal of the secrets.
     s.rows["x.secret"] = sealed("77778888", "platform");
-    fireEvent.click(await screen.findByRole("button", { name: "Remove the stored value of x.host" }));
+    fireEvent.click(await enabledButton("Remove the stored value of x.host"));
     fireEvent.click(within((await screen.findByRole("button", { name: "Remove the stored value" })).closest('[role="dialog"]') as HTMLElement).getByRole("button", { name: "Remove the stored value" }));
     const bound = await screen.findByTestId("secret-bound");
     expect(bound.textContent).toMatch(/Removing its stored value moves the destination to each core's files, so the stored secret is removed in the same call/);

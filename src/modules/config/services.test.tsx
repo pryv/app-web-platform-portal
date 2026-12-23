@@ -5,7 +5,7 @@ import { defineMock, type MockRoute } from "../../contract/mock";
 import ConfigPage from "./ConfigPage";
 import configMock, { seedConfig, type ConfigMockState } from "./mock";
 import { MAIL_TEMPLATE_KEYS, sectionOf } from "./keys";
-import { renderModulePage } from "./testHarness";
+import { enabledButton, renderModulePage } from "./testHarness";
 
 const OWNER = ["config:read", "config:write", "config:security", "configEffective:read", "oauthClients:write"];
 const OPERATOR = ["config:read", "config:write", "configEffective:read", "oauthClients:write"];
@@ -38,7 +38,7 @@ function rowOf(key: string): HTMLElement {
 }
 
 async function openEditor(key: string): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByRole("button", { name: `Change ${key}` }));
+  fireEvent.click(await enabledButton(`Change ${key}`));
   return screen.findByRole("form", { name: `Change ${key}` });
 }
 

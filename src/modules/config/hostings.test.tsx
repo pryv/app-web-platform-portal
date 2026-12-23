@@ -5,7 +5,7 @@ import { ApiError } from "../../contract";
 import ConfigPage from "./ConfigPage";
 import { fromModel, hostingsText, modelProblem, toModel } from "./hostings";
 import configMock, { MOCK_HOSTINGS, type ConfigMockState } from "./mock";
-import { renderModulePage } from "./testHarness";
+import { enabledButton, renderModulePage } from "./testHarness";
 
 const OWNER = ["config:read", "config:write", "config:security", "roles:read"];
 const PAGE = "/page?section=hostings";
@@ -18,7 +18,7 @@ function seeded(edit?: (s: ConfigMockState) => void): Record<string, unknown> {
 }
 
 async function openEditor(): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByRole("button", { name: "Change hostings" }));
+  fireEvent.click(await enabledButton("Change hostings"));
   return screen.findByRole("form", { name: "Change hostings" });
 }
 
@@ -146,7 +146,7 @@ describe("[PBHO] hostings hierarchy", () => {
       s.coreHostings = { "core-c": "eu-3" };
     });
     const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, path: PAGE, state });
-    fireEvent.click(await screen.findByRole("button", { name: "Remove the stored value of hostings" }));
+    fireEvent.click(await enabledButton("Remove the stored value of hostings"));
     const dialog = await screen.findByRole("dialog", { name: "Remove the stored value of hostings?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove the stored value" }));
     const notice = await screen.findByTestId("in-use");

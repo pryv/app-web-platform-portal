@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ApiError, ModuleContext, type AdminCallOptions, type CoreRef, type ModuleApi, type PortalContext, type PortalModuleContext, type SetupSessionState } from "../../contract";
@@ -178,6 +178,19 @@ export function renderModulePage(page: ReactNode, opts: HarnessOptions): Harness
     onceCalls,
     call: (kind, path, init) => dispatch(kind, path, init),
   };
+}
+
+/**
+ * A button of the page once it takes a click. The page disables its acts while it writes and while it reads its
+ * list again after a write, and a click on a disabled button is dropped: a test that clicked the button as soon as
+ * it was drawn then waited for a form or a dialog that never came.
+ */
+export function enabledButton(name: string | RegExp): Promise<HTMLButtonElement> {
+  return waitFor(() => {
+    const button = screen.getByRole("button", { name }) as HTMLButtonElement;
+    if (button.disabled) throw new Error(`the button "${String(name)}" is disabled`);
+    return button;
+  });
 }
 
 /** A setup session for setup step pages. */

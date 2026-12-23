@@ -6,7 +6,7 @@ import ConfigPage from "./ConfigPage";
 import { parseHistory, writeFailure } from "./api";
 import configMock, { type ConfigMockState } from "./mock";
 import { applyOnAllCores, RESTART_TIMING, type RestartDeps, type RestartStep } from "./restart";
-import { renderModulePage } from "./testHarness";
+import { enabledButton, renderModulePage } from "./testHarness";
 
 const ALL = ["config:read", "config:write", "cores:read", "cores:write", "configEffective:read", "oauthClients:write"];
 const CORES: CoreRef[] = [
@@ -375,7 +375,7 @@ describe("[PBHI] history of changes, revert", () => {
 
 describe("[PBVO] the core checks a value before the confirmation", () => {
   async function change(key: string, value: string) {
-    fireEvent.click(await screen.findByRole("button", { name: `Change ${key}` }));
+    fireEvent.click(await enabledButton(`Change ${key}`));
     const form = await screen.findByRole("form", { name: `Change ${key}` });
     fireEvent.change(within(form).getByRole("textbox"), { target: { value } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));

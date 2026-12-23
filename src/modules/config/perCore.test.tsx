@@ -7,7 +7,7 @@ import { coreBlocked, parseCoreList, valueAfterCoreRemoval, type CoreConfigEntry
 import { coreGroupOf, hostingEditor } from "./keys";
 import { defineMock, type MockCall, type MockMethod, type ModuleMock } from "../../contract/mock";
 import configMock, { type ConfigMockState } from "./mock";
-import { renderModulePage, type HarnessOptions } from "./testHarness";
+import { enabledButton, renderModulePage, type HarnessOptions } from "./testHarness";
 
 const CORES: CoreRef[] = [
   { id: "core-a", url: "https://core-a.mock.test/", hosting: "eu-1", available: true },
@@ -64,8 +64,9 @@ describe("[PBPC] per-core configuration", () => {
     expect(await screen.findByRole("link", { name: "Per core" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Platform-wide" }).getAttribute("href")).toBe("/page");
     const table = await screen.findByTestId("per-core");
+    // The groups are drawn once the cores' rows are read, after the table itself.
     for (const group of ["Placement", "Processes", "Limits and access requests", "Network and DNS", "Mail delivery and sender", "Sessions and records"]) {
-      expect(within(table).getByRole("columnheader", { name: group })).toBeTruthy();
+      expect(await within(table).findByRole("columnheader", { name: group })).toBeTruthy();
     }
     expect(table.querySelector('[data-core="core-a"]')).not.toBeNull();
     expect(table.querySelector('[data-core="core-b"]')).not.toBeNull();
@@ -94,7 +95,7 @@ describe("[PBPC] per-core configuration", () => {
 
   it("[PBPC2] a cell is changed through its core: the core's dry run, the confirmation, then the write there only", async () => {
     const h = open();
-    fireEvent.click(await screen.findByRole("button", { name: "Change limits.batch.maxTotalItems on core-b" }));
+    fireEvent.click(await enabledButton("Change limits.batch.maxTotalItems on core-b"));
     const form = await screen.findByRole("form", { name: "Change limits.batch.maxTotalItems on core-b" });
     // The form's own bounds first.
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "0" } });
@@ -124,7 +125,7 @@ describe("[PBPC] per-core configuration", () => {
         s.localByCore["core-a"] = { "accesses.deletionRecords.retentionDays": 30 };
       }),
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Change accesses.deletionRecords.retentionDays on core-a" }));
+    fireEvent.click(await enabledButton("Change accesses.deletionRecords.retentionDays on core-a"));
     const form = await screen.findByRole("form", { name: "Change accesses.deletionRecords.retentionDays on core-a" });
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "10" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -144,14 +145,14 @@ describe("[PBPC] per-core configuration", () => {
       }),
       stepUpFresh: () => false,
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Change cluster.apiWorkers on core-a" }));
+    fireEvent.click(await enabledButton("Change cluster.apiWorkers on core-a"));
     let form = await screen.findByRole("form", { name: "Change cluster.apiWorkers on core-a" });
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "4" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Change cluster.apiWorkers on core-a?" })).getByRole("button", { name: "Change it" }));
     // In the form, which stays open over the page.
     expect(await within(form).findByText("This change needs a confirmed sign-in: confirm your sign-in, then try again.")).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: "Change core.hosting on core-a" }));
+    fireEvent.click(await enabledButton("Change core.hosting on core-a"));
     form = await screen.findByRole("form", { name: "Change core.hosting on core-a" });
     // A choice of the hierarchy's hostings.
     const select = within(form).getByRole("combobox") as HTMLSelectElement;
@@ -165,7 +166,7 @@ describe("[PBPC] per-core configuration", () => {
 
   it("[PBPC4] set on every core: each core checks it, then it is written core after core, each result shown", async () => {
     const h = open();
-    fireEvent.click(await screen.findByRole("button", { name: "Set socketIO.maxConnectionsPerUser on every core" }));
+    fireEvent.click(await enabledButton("Set socketIO.maxConnectionsPerUser on every core"));
     const form = await screen.findByRole("form", { name: "Set socketIO.maxConnectionsPerUser on every core" });
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "40" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -186,7 +187,7 @@ describe("[PBPC] per-core configuration", () => {
         s.localByCore["core-b"] = { "accesses.deletionRecords.retentionDays": 60 };
       }),
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Set accesses.deletionRecords.retentionDays on every core" }));
+    fireEvent.click(await enabledButton("Set accesses.deletionRecords.retentionDays on every core"));
     const form = await screen.findByRole("form", { name: "Set accesses.deletionRecords.retentionDays on every core" });
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "45" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -233,7 +234,7 @@ describe("[PBPC] per-core configuration", () => {
       }),
     });
     // Change one core's value: the value before is shown, and how to set it back.
-    fireEvent.click(await screen.findByRole("button", { name: "Change limits.batch.maxTotalItems on core-b" }));
+    fireEvent.click(await enabledButton("Change limits.batch.maxTotalItems on core-b"));
     let form = await screen.findByRole("form", { name: "Change limits.batch.maxTotalItems on core-b" });
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "500" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -241,7 +242,7 @@ describe("[PBPC] per-core configuration", () => {
     expect(within(dialog).getByTestId("undo-line").textContent).toBe("Undo: History of core-b (at the top of its column), Revert.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     // Set on every core.
-    fireEvent.click(await screen.findByRole("button", { name: "Set socketIO.maxConnectionsPerUser on every core" }));
+    fireEvent.click(await enabledButton("Set socketIO.maxConnectionsPerUser on every core"));
     form = await screen.findByRole("form", { name: "Set socketIO.maxConnectionsPerUser on every core" });
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "40" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -305,7 +306,7 @@ describe("[PBPC] per-core configuration", () => {
 
   it("[PBPC8] a row read at start: the restart banner names the core, its column says so", async () => {
     const h = open();
-    fireEvent.click(await screen.findByRole("button", { name: "Change caching.isActive on core-b" }));
+    fireEvent.click(await enabledButton("Change caching.isActive on core-b"));
     const form = await screen.findByRole("form", { name: "Change caching.isActive on core-b" });
     fireEvent.click(within(form).getByLabelText("Access cache"));
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -460,7 +461,7 @@ describe("[PBPC] per-core configuration", () => {
 describe("[PBPC] per-core configuration: failures and locks", () => {
   it("[PBPC13] set on every core: a cancelled second factor stops the run (one prompt, no other core written)", async () => {
     const h = open({ stepUpFresh: () => false });
-    fireEvent.click(await screen.findByRole("button", { name: "Set cluster.apiWorkers on every core" }));
+    fireEvent.click(await enabledButton("Set cluster.apiWorkers on every core"));
     const form = await screen.findByRole("form", { name: "Set cluster.apiWorkers on every core" });
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "4" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -483,7 +484,7 @@ describe("[PBPC] per-core configuration: failures and locks", () => {
         return next();
       }),
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Set socketIO.maxConnectionsPerUser on every core" }));
+    fireEvent.click(await enabledButton("Set socketIO.maxConnectionsPerUser on every core"));
     const form = await screen.findByRole("form", { name: "Set socketIO.maxConnectionsPerUser on every core" });
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "40" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -505,7 +506,7 @@ describe("[PBPC] per-core configuration: failures and locks", () => {
       }),
     });
     const change = async () => {
-      fireEvent.click(await screen.findByRole("button", { name: "Change dns.defaultTTL on core-b" }));
+      fireEvent.click(await enabledButton("Change dns.defaultTTL on core-b"));
       const form = await screen.findByRole("form", { name: "Change dns.defaultTTL on core-b" });
       fireEvent.change(within(form).getAllByRole("textbox")[0], { target: { value: "10" } });
       fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -561,7 +562,7 @@ describe("[PBPC] per-core configuration: failures and locks", () => {
 
   it("[PBPC19] the integrity check interval: a row is 1 minute to 1 day (no 0: turning it off stays a file line)", async () => {
     open();
-    fireEvent.click(await screen.findByRole("button", { name: "Change storages.platform.integrityCheckIntervalMs on core-a" }));
+    fireEvent.click(await enabledButton("Change storages.platform.integrityCheckIntervalMs on core-a"));
     const form = await screen.findByRole("form", { name: "Change storages.platform.integrityCheckIntervalMs on core-a" });
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "0" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));

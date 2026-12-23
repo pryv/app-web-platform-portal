@@ -5,7 +5,7 @@ import { writeFailure } from "./api";
 import ConfigPage from "./ConfigPage";
 import configMock, { MOCK_ROUTES, MOCK_SITES, type ConfigMockState } from "./mock";
 import { mergedParts, routesFromModel, routesProblem, routesText, routesToModel, sitesFromModel, sitesProblem, sitesText, sitesToModel, type SiteItem } from "./sites";
-import { renderModulePage, type HarnessOptions } from "./testHarness";
+import { enabledButton, renderModulePage, type HarnessOptions } from "./testHarness";
 
 const OWNER = ["config:read", "config:write", "config:security", "coreConfig:write", "coreConfig:security"];
 const PAGE = "/page?section=sites";
@@ -30,7 +30,7 @@ async function rowOf(key: string): Promise<HTMLElement> {
 }
 
 async function openEditor(key: string): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByRole("button", { name: `Change ${key}` }));
+  fireEvent.click(await enabledButton(`Change ${key}`));
   return screen.findByRole("form", { name: `Change ${key}` });
 }
 
@@ -409,7 +409,7 @@ describe("[PBLL] a row's log level the core refuses", () => {
   it("[PBLL1] a core whose files say error: the editor shows it, saving it shows the core's reason", async () => {
     const state = seeded((s) => (s.localByCore["core-a"] = { "logs.console.level": "error" }));
     open({ state, path: "/page?tab=per-core", cores: CORES, context: { capabilities: ["config", "coreConfig"] } });
-    fireEvent.click(await screen.findByRole("button", { name: "Change logs.console.level on core-a" }));
+    fireEvent.click(await enabledButton("Change logs.console.level on core-a"));
     const form = await screen.findByRole("form", { name: "Change logs.console.level on core-a" });
     const select = within(form).getByRole("combobox") as HTMLSelectElement;
     expect(select.value).toBe("error");

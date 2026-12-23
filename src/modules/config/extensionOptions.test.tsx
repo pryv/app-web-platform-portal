@@ -6,7 +6,7 @@ import { writeFailure } from "./api";
 import ConfigPage from "./ConfigPage";
 import configMock, { type ConfigMockState } from "./mock";
 import { jsonSecretProblem, secretValue } from "./secrets";
-import { renderModulePage } from "./testHarness";
+import { enabledButton, renderModulePage } from "./testHarness";
 
 const CORE_A: CoreRef = { id: "core-a", url: "https://core-a.mock.test/", hosting: "eu-1", available: true };
 const OWNER = ["config:read", "config:write", "config:security", "oauthClients:write", "cores:read"];
@@ -36,7 +36,7 @@ function open(mock: ModuleMock = configMock, state?: Record<string, unknown>) {
 
 /** The row's button names the key; the dialog it opens names it in words, the key under its title. */
 async function openDialog(): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByRole("button", { name: `Set ${KEY}` }));
+  fireEvent.click(await enabledButton(`Set ${KEY}`));
   const dialog = await screen.findByRole("dialog", { name: `Set ${KEY_NAME}` });
   expect(within(dialog).getByTestId("secret-key").textContent).toBe(KEY);
   return dialog;

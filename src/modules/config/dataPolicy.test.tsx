@@ -5,7 +5,7 @@ import { defineMock, type MockRoute } from "../../contract/mock";
 import ConfigPage from "./ConfigPage";
 import configMock, { seedConfig, type ConfigMockState } from "./mock";
 import { STORE_SECTIONS, sectionOf } from "./keys";
-import { renderModulePage } from "./testHarness";
+import { enabledButton, renderModulePage } from "./testHarness";
 
 const OWNER = ["config:read", "config:write", "config:security", "configEffective:read", "managedStorage:write"];
 const OPERATOR = ["config:read", "config:write", "configEffective:read", "managedStorage:write"];
@@ -40,7 +40,7 @@ function rowOf(key: string): HTMLElement {
 }
 
 async function openEditor(key: string): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByRole("button", { name: `Change ${key}` }));
+  fireEvent.click(await enabledButton(`Change ${key}`));
   return screen.findByRole("form", { name: `Change ${key}` });
 }
 
@@ -419,9 +419,12 @@ describe("[PBDR] after an erasure", () => {
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "3650" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await confirmation()).getByRole("button", { name: "Change it" }));
-    await waitFor(() => expect(stateOf(h).rows[key].value).toBe(3650));
+    // The page's own end of the write (its notice), not the mock's state: the mock holds the row before the page has
+    // its answer, and the removal below is offered again only once the page has read the list again.
+    expect(await screen.findByText(/accountErasure\.ledger\.retentionDays changed\./)).toBeTruthy();
+    expect(stateOf(h).rows[key].value).toBe(3650);
     // The removal is refused too, said in the page.
-    fireEvent.click(await screen.findByRole("button", { name: `Remove the stored value of ${key}` }));
+    fireEvent.click(await enabledButton(`Remove the stored value of ${key}`));
     fireEvent.click(within(await screen.findByRole("dialog", { name: `Remove the stored value of ${key}?`})).getByRole("button", { name: "Remove the stored value" }));
     expect(await screen.findByText(/Refused: this value may only be lengthened from the portal \(the platform store keeps it 3650 days now\)/)).toBeTruthy();
     expect(stateOf(h).rows[key].value).toBe(3650);

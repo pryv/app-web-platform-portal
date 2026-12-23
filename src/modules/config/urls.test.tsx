@@ -4,7 +4,7 @@ import { ApiError, type CoreRef } from "../../contract";
 import { defineMock } from "../../contract/mock";
 import ConfigPage from "./ConfigPage";
 import configMock, { seedConfig, type ConfigMockState } from "./mock";
-import { renderModulePage } from "./testHarness";
+import { enabledButton, renderModulePage } from "./testHarness";
 
 const OWNER = ["config:read", "config:write", "config:security", "configEffective:read", "oauthClients:write"];
 const OPERATOR = ["config:read", "config:write", "configEffective:read", "oauthClients:write"];
@@ -20,7 +20,7 @@ function rowOf(key: string): HTMLElement {
 }
 
 async function openEditor(key: string): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByRole("button", { name: `Change ${key}` }));
+  fireEvent.click(await enabledButton(`Change ${key}`));
   return screen.findByRole("form", { name: `Change ${key}` });
 }
 
@@ -77,7 +77,7 @@ describe("[PBUR] sign-in pages and portal keys", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Change it" }));
     expect(await screen.findByText(/access\.logoHosts changed\./)).toBeTruthy();
     expect(stateOf(h).rows["access.logoHosts"].value).toEqual(["assets.mock.test", "cdn.example.com:8443"]);
-    fireEvent.click(await screen.findByRole("button", { name: "Change portal.cors.allowedOrigins" }));
+    fireEvent.click(await enabledButton("Change portal.cors.allowedOrigins"));
     expect(await screen.findByText(/One origin per line, as a browser sends it/)).toBeTruthy();
   });
 
@@ -155,7 +155,7 @@ describe("[PBUR] sign-in pages and portal keys", () => {
     const s = portalState();
     s.localByCore = { "core-b": { "portal.url": "https://files-b.example.com/" } };
     const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OWNER, cores: CORES, state: asState(s) });
-    fireEvent.click(await screen.findByRole("button", { name: "Remove the stored value of portal.url" }));
+    fireEvent.click(await enabledButton("Remove the stored value of portal.url"));
     const dialog = await screen.findByRole("dialog", { name: "Remove the stored value of portal.url?" });
     const byCore = within(dialog).getByTestId("removal-by-core");
     expect(within(byCore).getByText("core-a: the same value (its files hold it, or none and the release's default applies)")).toBeTruthy();

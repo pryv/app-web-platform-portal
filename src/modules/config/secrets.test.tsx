@@ -6,7 +6,7 @@ import { fingerprintText, parseWriteAnswer, secretView, writeFailure } from "./a
 import ConfigPage from "./ConfigPage";
 import configMock, { mockFingerprint, type ConfigMockState } from "./mock";
 import { emptyDraft, secretValue, type SecretDraft } from "./secrets";
-import { renderModulePage, type HarnessOptions } from "./testHarness";
+import { enabledButton, renderModulePage, type HarnessOptions } from "./testHarness";
 
 const CORES: CoreRef[] = [
   { id: "core-a", url: "https://core-a.mock.test/", hosting: "eu-1", available: true },
@@ -152,7 +152,7 @@ describe("[PBSE] secrets in the platform store", () => {
     expect(within(within(await platformRow(SMS)).getByTestId("secret-state")).getByText(/^by id-owner through core-a, 2023-11-14 22:13 UTC$/)).toBeTruthy();
     cleanup();
     open();
-    fireEvent.click(await screen.findByRole("button", { name: `Set ${SMS}` }));
+    fireEvent.click(await enabledButton(`Set ${SMS}`));
     const dialog = await screen.findByRole("dialog", { name: `Set ${SMS_NAME}` });
     expect(within(dialog).getByTestId("secret-key").textContent).toBe(SMS);
     const buttons = within(dialog).getAllByRole("button").map((b) => b.textContent);
@@ -167,7 +167,7 @@ describe("[PBSE] secrets in the platform store", () => {
     const watched = watchChannels();
     const bodies: Bodies = [];
     const h = open({ mock: recording(bodies) });
-    fireEvent.click(await screen.findByRole("button", { name: `Set ${SMS}` }));
+    fireEvent.click(await enabledButton(`Set ${SMS}`));
     const dialog = await screen.findByRole("dialog", { name: `Set ${SMS_NAME}` });
     fireEvent.change(within(dialog).getByLabelText("Address of the single endpoint (https)"), { target: { value: "https://sms.example.com/send" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add a header to the single endpoint" }));
@@ -192,7 +192,7 @@ describe("[PBSE] secrets in the platform store", () => {
     expect(JSON.stringify(stateOf(h).rows[SMS])).not.toContain(CANARY);
     await waitFor(async () => expect(within(await platformRow(SMS)).getByTestId("secret-state").textContent).toMatch(/^Set, fingerprint/));
     // Replace: the form starts empty.
-    fireEvent.click(await screen.findByRole("button", { name: `Replace ${SMS}` }));
+    fireEvent.click(await enabledButton(`Replace ${SMS}`));
     const again = await screen.findByRole("dialog", { name: `Replace ${SMS_NAME}` });
     expect((within(again).getByLabelText("Address of the single endpoint (https)") as HTMLInputElement).value).toBe("");
     fireEvent.click(within(again).getByRole("button", { name: "Cancel" }));
@@ -220,7 +220,7 @@ describe("[PBSE] secrets in the platform store", () => {
       const watched = watchChannels();
       const bodies: Bodies = [];
       open({ mock: recording(bodies), state: seeded(c.edit), stepUpFresh: () => c.stepUpFresh ?? true });
-      fireEvent.click(await screen.findByRole("button", { name: `Set ${SMS}` }));
+      fireEvent.click(await enabledButton(`Set ${SMS}`));
       const dialog = await screen.findByRole("dialog", { name: `Set ${SMS_NAME}` });
       fireEvent.change(within(dialog).getByLabelText("Address of the single endpoint (https)"), { target: { value: `https://sms.example.com/${CANARY}` } });
       fireEvent.click(within(dialog).getByRole("button", { name: "Set it" }));
@@ -233,7 +233,7 @@ describe("[PBSE] secrets in the platform store", () => {
     }
     // The form's own checks: an http endpoint, one with a user and password in its address.
     open();
-    fireEvent.click(await screen.findByRole("button", { name: `Set ${SMS}` }));
+    fireEvent.click(await enabledButton(`Set ${SMS}`));
     const dialog = await screen.findByRole("dialog", { name: `Set ${SMS_NAME}` });
     const url = within(dialog).getByLabelText("Address of the single endpoint (https)");
     for (const bad of ["http://sms.example.com/", "https://user:secret@sms.example.com/"]) {
@@ -258,7 +258,7 @@ describe("[PBSE] secrets in the platform store", () => {
         s.localByCore["core-a"] = { [HOST]: "smtp.mock.test" };
       }),
     });
-    fireEvent.click(await screen.findByRole("button", { name: `Set ${AUTH} on core-a` }));
+    fireEvent.click(await enabledButton(`Set ${AUTH} on core-a`));
     const dialog = await screen.findByRole("dialog", { name: `Set ${AUTH_NAME} on core-a` });
     expect(within(dialog).getByText(/only core-a can open it/)).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText("SMTP user"), { target: { value: "mailer" } });
@@ -274,7 +274,7 @@ describe("[PBSE] secrets in the platform store", () => {
     await waitFor(() => expect(within(a).getByText("This core uses its own stored value")).toBeTruthy());
     expect(document.body.innerHTML.includes(CANARY)).toBe(false);
     // core-b has no core.secretsKey: its write is refused with what to do.
-    fireEvent.click(await screen.findByRole("button", { name: `Set ${AUTH} on core-b` }));
+    fireEvent.click(await enabledButton(`Set ${AUTH} on core-b`));
     const b = await screen.findByRole("dialog", { name: `Set ${AUTH_NAME} on core-b` });
     fireEvent.change(within(b).getByLabelText("SMTP user"), { target: { value: "mailer" } });
     fireEvent.change(within(b).getByLabelText("SMTP password"), { target: { value: CANARY } });
@@ -325,7 +325,7 @@ describe("[PBSE] secrets in the platform store", () => {
       }),
     });
     // The schema's refusal: the place, never the value.
-    fireEvent.click(await screen.findByRole("button", { name: `Replace ${AUTH} on core-a` }));
+    fireEvent.click(await enabledButton(`Replace ${AUTH} on core-a`));
     const dialog = await screen.findByRole("dialog", { name: `Replace ${AUTH_NAME} on core-a` });
     fireEvent.change(within(dialog).getByLabelText("SMTP user"), { target: { value: `${CANARY}${"x".repeat(320)}` } });
     fireEvent.change(within(dialog).getByLabelText("SMTP password"), { target: { value: CANARY } });
@@ -369,7 +369,7 @@ describe("[PBSE] secrets in the platform store", () => {
         s.coreRows["core-a"] = { [AUTH]: { value: sealed("ccccdddd", "core-a", dest("smtp.old.test")), updatedAt: 1, updatedBy: by } };
       }),
     });
-    fireEvent.click(await screen.findByRole("button", { name: `Change ${HOST} on core-a` }));
+    fireEvent.click(await enabledButton(`Change ${HOST} on core-a`));
     const form = await screen.findByRole("form", { name: `Change ${HOST} on core-a` });
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "smtp.new.test" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -550,7 +550,7 @@ describe("[PBSE] secrets in the platform store", () => {
       },
       state: seeded((s) => (s.localByCore["core-a"] = { [HOST]: "smtp.mock.test" })),
     });
-    fireEvent.click(await screen.findByRole("button", { name: `Set ${AUTH} on core-a` }));
+    fireEvent.click(await enabledButton(`Set ${AUTH} on core-a`));
     const dialog = await screen.findByRole("dialog", { name: `Set ${AUTH_NAME} on core-a` });
     fireEvent.change(within(dialog).getByLabelText("SMTP user"), { target: { value: "mailer" } });
     fireEvent.change(within(dialog).getByLabelText("SMTP password"), { target: { value: CANARY } });
@@ -565,7 +565,7 @@ describe("[PBSE] secrets in the platform store", () => {
     fresh = false;
     const platform: Bodies = [];
     const p = open({ mock: recording(platform), stepUpFresh: () => fresh, onStepUp: () => (fresh = true) });
-    fireEvent.click(await screen.findByRole("button", { name: `Set ${SMS}` }));
+    fireEvent.click(await enabledButton(`Set ${SMS}`));
     const sms = await screen.findByRole("dialog", { name: `Set ${SMS_NAME}` });
     fireEvent.change(within(sms).getByLabelText("Address of the single endpoint (https)"), { target: { value: `https://sms.example.com/${CANARY}` } });
     fireEvent.click(within(sms).getByRole("button", { name: "Set it" }));
@@ -627,7 +627,7 @@ describe("[PBSE] secrets in the platform store", () => {
         s.coreRows["core-a"] = { [AUTH]: { value: sealed("ccccdddd", "core-a", dest("smtp.old.test")), updatedAt: 1, updatedBy: by } };
       }),
     });
-    fireEvent.click(await screen.findByRole("button", { name: `Change ${SECURE} on core-a` }));
+    fireEvent.click(await enabledButton(`Change ${SECURE} on core-a`));
     const form = await screen.findByRole("form", { name: `Change ${SECURE} on core-a` });
     fireEvent.click(within(form).getByRole("checkbox"));
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -639,7 +639,7 @@ describe("[PBSE] secrets in the platform store", () => {
 
   it("[PBSE14] the fields of a secret are no sign-in for password managers; the address and the body of an SMS endpoint are hidden as the header values are", async () => {
     open({ path: "/page?tab=per-core", state: seeded((s) => (s.localByCore["core-a"] = { [HOST]: "smtp.mock.test" })) });
-    fireEvent.click(await screen.findByRole("button", { name: `Set ${AUTH} on core-a` }));
+    fireEvent.click(await enabledButton(`Set ${AUTH} on core-a`));
     const smtp = await screen.findByRole("dialog", { name: `Set ${AUTH_NAME} on core-a` });
     notALogin(within(smtp).getByLabelText("SMTP user"));
     notALogin(within(smtp).getByLabelText("SMTP password"));
@@ -653,7 +653,7 @@ describe("[PBSE] secrets in the platform store", () => {
     for (const label of ["SMTP host", "SMTP port", "SMTP user", "SMTP password"]) notALogin(within(mail).getByLabelText(label));
     cleanup();
     open();
-    fireEvent.click(await screen.findByRole("button", { name: `Set ${SMS}` }));
+    fireEvent.click(await enabledButton(`Set ${SMS}`));
     const dialog = await screen.findByRole("dialog", { name: `Set ${SMS_NAME}` });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add a header to the single endpoint" }));
     const url = within(dialog).getByLabelText("Address of the single endpoint (https)") as HTMLInputElement;

@@ -372,9 +372,9 @@ describe("[PCDN] DNS records", () => {
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Add the record mailer?" })).getByRole("button", { name: "Add" }));
     expect(await screen.findByText("Record mailer saved.")).toBeTruthy();
     expect(stateOf(h).records.mailer).toEqual({ mx: [{ priority: 5, exchange: "mx.example.net" }], caa: [{ flags: 128, tag: "issue", value: "letsencrypt.org" }] });
-    const table = await recordsTable();
-    await waitFor(() => expect(within(table).getByText("5 mx.example.net")).toBeTruthy());
-    expect(within(table).getByText('128 issue "letsencrypt.org"')).toBeTruthy();
+    // The list is read again after the write and its table drawn anew: looked up again until it lists the record.
+    await waitFor(async () => expect(within(await recordsTable()).getByText("5 mx.example.net")).toBeTruthy());
+    expect(within(await recordsTable()).getByText('128 issue "letsencrypt.org"')).toBeTruthy();
   });
 
   it("[PCDN16] the bare domain: sources shown; an edit writes the whole @ row, the stored types kept; a take-over writes the files' value", async () => {

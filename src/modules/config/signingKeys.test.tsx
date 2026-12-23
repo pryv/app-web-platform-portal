@@ -24,7 +24,7 @@ import {
   type JwksRead,
   type SigningKeysView,
 } from "./signingKeysApi";
-import { renderModulePage, type HarnessOptions } from "./testHarness";
+import { enabledButton, renderModulePage, type HarnessOptions } from "./testHarness";
 
 const CORE_A: CoreRef = { id: "core-a", url: "https://core-a.mock.test/", hosting: "eu-1", available: true };
 const CORE_B: CoreRef = { id: "core-b", url: "https://core-b.mock.test/", hosting: "eu-2", available: true };
@@ -398,8 +398,8 @@ describe("[PBSK] OpenID Connect signing keys", () => {
     expect(within(row).getByRole("link", { name: "Open the signing keys" }).getAttribute("href")).toBe("/page?section=oauth-secrets#signing-keys");
     // No value editor for the key: neither Edit nor Set / Replace / Remove.
     expect(within(row).queryByRole("button", { name: /^(Edit|Set|Replace|Remove)/ })).toBeNull();
-    // The owner acts here ([PBSK19]: the others read).
-    expect(within(screen.getByTestId("signing-keys")).getByRole("button", { name: "Generate a key" })).toBeTruthy();
+    // The owner acts here ([PBSK19]: the others read). The section reads its keys on its own, after the list.
+    expect(await within(screen.getByTestId("signing-keys")).findByRole("button", { name: "Generate a key" })).toBeTruthy();
   });
 
   it("[PBSK11] a generic write of the key refused by the core (409 oauth-signing-keys-use-acts) is shown with a link to the section", async () => {
@@ -420,7 +420,7 @@ describe("[PBSK] OpenID Connect signing keys", () => {
       ),
     };
     renderModulePage(<ConfigPage />, { mock, permissions: OWNER, cores: [CORE_A], state: asState(s), path: "/page?section=oauth-secrets" });
-    fireEvent.click(await screen.findByRole("button", { name: "Set oauth.extensionOptions" }));
+    fireEvent.click(await enabledButton("Set oauth.extensionOptions"));
     const dialog = await screen.findByRole("dialog", { name: "Set Options of the OAuth extension" });
     fireEvent.change(within(dialog).getByLabelText("Options of the OAuth extension (JSON)"), { target: { value: '{"vendor":"x"}' } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Set it" }));
@@ -699,6 +699,9 @@ describe("[PBSK] OpenID Connect signing keys", () => {
     expect(document.activeElement).toBe(screen.getByTestId("act-outcome"));
     fireEvent.click(within(refused).getByRole("button", { name: "Reload" }));
     await waitFor(() => expect(screen.queryByTestId("act-refused")).toBeNull());
+    // The refusal goes at the click, before the keys are read again: an act sent from the last view would hold its
+    // revision and be refused again. The act waits for the new view.
+    await waitFor(() => expect(screen.getByTestId("signing-keys").getAttribute("aria-busy")).toBe("false"));
     fireEvent.click(button("Retire k-new"));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Retire k-new?" })).getByRole("button", { name: "Retire" }));
     await waitFor(() => expect(screen.getByTestId("act-done").textContent).toContain("k-new is retired."));
