@@ -280,7 +280,7 @@ describe("[PBHI] history of changes, revert", () => {
     return screen.findByRole("dialog", { name: "History of changes" });
   }
 
-  it("[PBHI1] lists the changes newest first; Revert of a first value removes the store value, confirmed first", async () => {
+  it("[PBHI1] lists the changes newest first; Revert of a first value removes the stored value, confirmed first", async () => {
     const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: ALL });
     const history = await openHistory();
     expect(await within(history).findByText("Revision 3, 2023-11-14 22:13 UTC")).toBeTruthy();
@@ -288,7 +288,7 @@ describe("[PBHI] history of changes, revert", () => {
     expect(within(history).getByText("by id-owner through core-a")).toBeTruthy();
     fireEvent.click(within(history).getByRole("button", { name: "Revert service.name to before revision 3" }));
     const dialog = await screen.findByRole("dialog", { name: "Revert service.name to before revision 3?" });
-    expect(within(dialog).getByText(/the store value is removed/)).toBeTruthy();
+    expect(within(dialog).getByText(/the stored value is removed/)).toBeTruthy();
     expect(within(dialog).getByText("Pryv Lab")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Revert" }));
     // service.name is required at boot: the removal is confirmed once more after the core's refusal.

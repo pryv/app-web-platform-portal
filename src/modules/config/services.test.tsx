@@ -217,7 +217,7 @@ describe("[PBSM] mail", () => {
 });
 
 describe("[PBSC] certificates", () => {
-  it("[PBSC1] the files are a floor: a store value off is not applied on a core whose files turn certificates on, said per core", async () => {
+  it("[PBSC1] the files are a floor: a stored value off is not applied on a core whose files turn certificates on, said per core", async () => {
     const s = seedConfig();
     s.localByCore = { "core-b": { "letsEncrypt.enabled": true } };
     s.rows["letsEncrypt.enabled"] = { value: false, updatedAt: 1, updatedBy: BY };

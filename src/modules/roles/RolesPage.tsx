@@ -79,7 +79,7 @@ export default function RolesPage() {
 
   async function revoke(row: Row) {
     const name = row.entry.username ?? row.entry.userId;
-    const own = me != null && row.entry.username === me;
+    const own = me != null && row.entry.username != null && row.entry.username.toLowerCase() === me.toLowerCase();
     // An owner grant, or the administrator's own grant, may lock people out: the name is typed.
     const typed = own || row.grant.role === "owner";
     const ok = await confirm({

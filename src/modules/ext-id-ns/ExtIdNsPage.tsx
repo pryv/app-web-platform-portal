@@ -217,7 +217,7 @@ export default function ExtIdNsPage() {
               ))}
             </Select>
           </FormField>
-          <div className="flex gap-2">
+          <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setForm(null)}>
               {t("action.cancel")}
             </Button>

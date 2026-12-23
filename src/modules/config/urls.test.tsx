@@ -30,7 +30,7 @@ async function change(key: string, value: string) {
   fireEvent.click(within(form).getByRole("button", { name: "Save" }));
 }
 
-/** The portal is opened from ORIGIN, which `portal.url` (a store value both cores apply) makes accepted. */
+/** The portal is opened from ORIGIN, which `portal.url` (a stored value both cores apply) makes accepted. */
 function portalState(): ConfigMockState {
   const s = seedConfig();
   s.portalOrigin = ORIGIN;
@@ -176,7 +176,7 @@ describe("[PBUR] sign-in pages and portal keys", () => {
     expect(screen.queryByRole("button", { name: "Change it" })).toBeNull();
   });
 
-  it("[PBUR9] a store value another core does not apply says so per core", async () => {
+  it("[PBUR9] a stored value another core does not apply says so per core", async () => {
     const s = seedConfig();
     s.rows["portal.site"] = { value: "portal", updatedAt: 1, updatedBy: BY };
     s.notAppliedByCore = { "core-b": { "portal.site": "this core does not serve the site portal (hostedSites)" } };
@@ -243,7 +243,7 @@ describe("[PBTO] take over from the files", () => {
     expect(await within(dialog).findByText(/does not take over values from its files/)).toBeTruthy();
   });
 
-  it("[PBTO5] the seed route refuses an owner-only key for an operator, and a key with a store value is skipped", async () => {
+  it("[PBTO5] the seed route refuses an owner-only key for an operator, and a key with a stored value is skipped", async () => {
     const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OPERATOR });
     await screen.findByText("Platform name");
     await expect(h.call("admin", "admin/platform-config/seed", { method: "POST", body: JSON.stringify({ keys: ["service.home", "portal.url"] }) })).rejects.toMatchObject({

@@ -96,7 +96,7 @@ describe("[PBSI] sign-in policy: sections", () => {
 });
 
 describe("[PBSF] sign-in policy: each core's own minimum", () => {
-  it("[PBSF1] a store value laxer than a core's own value: that core keeps its value, named per core; the order is said", async () => {
+  it("[PBSF1] a stored value laxer than a core's own value: that core keeps its value, named per core; the order is said", async () => {
     const state = seedConfig();
     state.localByCore = { "core-b": { [MIN_LENGTH]: 12 } };
     state.rows[MIN_LENGTH] = { value: 8, updatedAt: 1, updatedBy: BY };
@@ -110,7 +110,7 @@ describe("[PBSF] sign-in policy: each core's own minimum", () => {
     ).toBeTruthy();
   });
 
-  it("[PBSF2] on the core read through: its own stricter value applies, the store value is said not to; a core's own value without a store value is said", async () => {
+  it("[PBSF2] on the core read through: its own stricter value applies, the stored value is said not to; a core's own value without a stored value is said", async () => {
     const state = seedConfig();
     state.localByCore = { "core-a": { [MIN_LENGTH]: 12 }, "core-b": { "auth.sessionMaxAge": 3600000 } };
     state.rows[MIN_LENGTH] = { value: 8, updatedAt: 1, updatedBy: BY };
@@ -224,7 +224,7 @@ describe("[PBST] trusted apps", () => {
     expect(within(form).getByText("This portal's entry: keep it, or first add another that trusts this portal")).toBeTruthy();
     expect((within(form).getByRole("button", { name: "Remove entry 1" }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(form).getByRole("button", { name: "Remove entry 3" }) as HTMLButtonElement).disabled).toBe(false);
-    expect(within(form).getByText(/No platform store value yet/)).toBeTruthy();
+    expect(within(form).getByText(/No stored value yet/)).toBeTruthy();
     // A second entry that trusts this portal: the first may go.
     fireEvent.click(within(form).getByRole("button", { name: "Add an entry" }));
     fireEvent.change(within(form).getByLabelText("App id of entry 4"), { target: { value: "*" } });

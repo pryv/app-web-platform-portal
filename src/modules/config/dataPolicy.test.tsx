@@ -443,10 +443,10 @@ describe("[PBDR] after an erasure", () => {
     });
   });
 
-  it("[PBDR6] no store value yet: the hint says a first value applies where it keeps the records at least as long as the files", async () => {
+  it("[PBDR6] no stored value yet: the hint says a first value applies where it keeps the records at least as long as the files", async () => {
     renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, path: "/page?section=erasure" });
     const form = await openEditor("accountErasure.ledger.retentionDays");
-    expect(within(form).getByText(/No store value yet: it applies on a core only when it keeps the records at least as long as that core's files/)).toBeTruthy();
+    expect(within(form).getByText(/No stored value yet: it applies on a core only when it keeps the records at least as long as that core's files/)).toBeTruthy();
   });
 
   it("[PBDR2] the managed store's keys: a select, a number of days whose none is the files' value; owner only", async () => {

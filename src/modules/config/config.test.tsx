@@ -65,7 +65,7 @@ describe("[PBCF] platform configuration editor", () => {
     expect(within(disabled).getByText("Locked on this core: managed outside the API")).toBeTruthy();
     expect(within(disabled).queryByRole("button", { name: /Change/ })).toBeNull();
     const pinned = rowOf("oauth.clientRegistration.levels.nonValidated.consent");
-    expect(within(pinned).getByText("Pinned to this core's files: a store value does not apply here")).toBeTruthy();
+    expect(within(pinned).getByText("Pinned to this core's files: a stored value does not apply here")).toBeTruthy();
     expect(within(pinned).getByText("Change it on a core that does not pin it")).toBeTruthy();
   });
 
