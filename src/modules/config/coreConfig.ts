@@ -94,6 +94,8 @@ export function parseCoreList(body: unknown): CoreConfigList {
 
 export const coreListPath = (coreId: string) => `admin/core-config/${encodeURIComponent(coreId)}`;
 export const coreKeyPath = (coreId: string, key: string) => `${coreListPath(coreId)}/${encodeURIComponent(key)}`;
+/** The last changes of a core's rows, newest first, each `revertible` or not (the platform history's shape, with `coreId`). */
+export const coreHistoryPath = (coreId: string) => `${coreListPath(coreId)}/history`;
 
 type Admin = (path: string, init?: RequestInit) => Promise<unknown>;
 

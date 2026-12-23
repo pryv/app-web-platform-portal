@@ -112,6 +112,13 @@ import { ABUSE_MIN, MAIL_KINDS, MAIL_TEMPLATE_KEYS, PORTAL_APP_ID, TRUSTED_APPS_
  * there. A value the key's own check refuses (`valueCheck`: a site's host,
  * a route's path, a log level `error` in a row of a core) answers 400 with
  * its reason in the message.
+ *
+ * Each core keeps the history of its own rows (`coreHistory`, its last 100
+ * changes, a secret or sensitive value by its fingerprint only):
+ * `GET admin/core-config/:coreId/history` answers `{ coreId, entries }`,
+ * newest first, each change `revertible` or `notRevertible` as the core's
+ * `coreRevertProblem` says. A revert is the change's `before` written back
+ * through `PUT` (or `DELETE` when it is null), with the same checks.
  */
 
 export interface MockKeyDef {
@@ -289,6 +296,8 @@ export interface ConfigMockState {
   coreRows: Record<string, Record<string, MockRow>>;
   /** The last revisions that changed a value read at start by each core's workers (`rev`) or main process (`hostRev`), by a row of that core. */
   coreRestartRevs: Record<string, { rev: number; hostRev: number }>;
+  /** The recorded changes of each core's rows, oldest first (each core keeps its last 100). */
+  coreHistory: Record<string, MockHistoryEntry[]>;
   /** What `GET admin/session` answers as the permissions on a core, when not those of the call (the test harness gives every core the same). */
   permissionsByCore: Record<string, string[]>;
   /** Cores of an earlier release: the per-core routes answer 404 there. */
@@ -1164,6 +1173,7 @@ export function seedConfig(): ConfigMockState {
     signingFileKeys: {},
     clockOffset: 0,
     keyRootChangeDeclared: false,
+    coreHistory: {},
     history: [
       {
         rev: 3,
@@ -1226,6 +1236,7 @@ function stateOf(call: MockCall): ConfigMockState {
   s.restartPlan ??= {};
   s.masterStarted ??= {};
   s.history ??= [];
+  s.coreHistory ??= {};
   s.localByCore ??= {};
   s.notAppliedByCore ??= {};
   s.portalOrigin ??= null;
@@ -2041,12 +2052,13 @@ function changeProviders(call: MockCall, s: ConfigMockState, coreId: string, ifR
   const next = change({ ...("providers" in stored ? stored.providers : {}) });
   ssoCrossCheck(s, call, coreId, SSO_PROVIDERS, null, next == null ? 0 : Object.keys(next).length);
   const rows = (s.coreRows[coreId] ??= {});
+  const before = rows[SSO_PROVIDERS];
   if (next == null) delete rows[SSO_PROVIDERS];
   else {
     const sealed: MockSealed = { sealed: "v1", fp: mockFingerprint(coreId, SSO_PROVIDERS, next), sealedFor: coreId, providers: next };
     rows[SSO_PROVIDERS] = { value: sealed, updatedAt: Date.now(), updatedBy: updatedByOf(call) };
   }
-  coreWritten(s, coreId, ["restart"]);
+  coreWritten(s, coreId, ["restart"], { by: updatedByOf(call), changes: [{ key: SSO_PROVIDERS, before, after: rows[SSO_PROVIDERS] }] });
   return rows[SSO_PROVIDERS] ?? null;
 }
 
@@ -2200,9 +2212,10 @@ function clearPlatformBound(call: MockCall, s: ConfigMockState, rows: Array<{ fa
       delete s.rows[b.key];
       written(call, s, b.key, s.keys[b.key], before, updatedByOf(call));
     } else {
-      if (s.coreRows[coreId]?.[b.key] == null) continue;
+      const before = s.coreRows[coreId]?.[b.key];
+      if (before == null) continue;
       delete s.coreRows[coreId][b.key];
-      coreWritten(s, coreId, [s.keys[b.key]?.appliesAt ?? "live"]);
+      coreWritten(s, coreId, [s.keys[b.key]?.appliesAt ?? "live"], { by: updatedByOf(call), changes: [{ key: b.key, before, after: undefined }] });
     }
     cleared.add(b.key);
   }
@@ -2449,13 +2462,36 @@ function coreHostingCheck(s: ConfigMockState, coreId: string, key: string, value
   );
 }
 
-/** A row of a core landed or left: a new revision, this core's revision and restart revisions. */
-function coreWritten(s: ConfigMockState, coreId: string, appliesAt: MockKeyDef["appliesAt"][]): void {
+/** What a write of rows of a core changed, for that core's history: who, and each key's row before and after (undefined: no row). */
+type CoreChanges = { by: MockRow["updatedBy"]; changes: Array<{ key: string; before: MockRow | undefined; after: MockRow | undefined }> };
+
+/** A row of a core landed or left: a new revision, this core's revision and restart revisions, and its history row. */
+function coreWritten(s: ConfigMockState, coreId: string, appliesAt: MockKeyDef["appliesAt"][], record: CoreChanges): void {
   s.rev += 1;
   if (s.coreRevs[coreId] != null) s.coreRevs[coreId] = s.rev;
   const revs = (s.coreRestartRevs[coreId] ??= { rev: 0, hostRev: 0 });
   if (appliesAt.includes("restart")) revs.rev = s.rev;
   if (appliesAt.includes("host-restart")) revs.hostRev = s.rev;
+  // As the core's history of a core: a key it does not know is recorded as a sensitive one (presence only).
+  const defOf = (key: string): MockKeyDef => coreDefOf(s, key) ?? { ...UNKNOWN_KEY, capability: "coreConfig" };
+  const history = (s.coreHistory[coreId] ??= []);
+  history.push({
+    rev: s.rev,
+    at: Date.now(),
+    updatedBy: record.by,
+    changes: record.changes.map((c) => ({ key: c.key, before: historyValue(defOf(c.key), c.before), after: historyValue(defOf(c.key), c.after) })),
+  });
+  if (history.length > 100) history.splice(0, history.length - 100);
+}
+
+/** As the core's `coreRevertProblem`: a change of a core's row can be undone while its key is known, not sensitive, and the row still holds what the change wrote. */
+function coreRevertProblem(s: ConfigMockState, coreId: string, c: MockHistoryEntry["changes"][number]): string | null {
+  if (coreDefOf(s, c.key) == null) return "not a per-core key of this release";
+  if ((c.before != null && !("value" in c.before)) || (c.after != null && !("value" in c.after))) return "a sensitive value: its history keeps a fingerprint only";
+  const row = s.coreRows[coreId]?.[c.key];
+  const now = row == null ? null : { value: row.value };
+  if (JSON.stringify(now) !== JSON.stringify(c.after)) return "changed since: revert the later changes first, or write the value";
+  return null;
 }
 
 const needsStepUp = (def: MockKeyDef) => def.sensitive === true || def.stepUp === true || def.platformScope === true;
@@ -2528,7 +2564,7 @@ function boundSecretsCheck(s: ConfigMockState, call: MockCall, coreId: string, k
  * a removal that fails (`clearFails`) leaves the row. The answer's fields; `s.rev` is then the revision after the
  * whole operation, which the write answers.
  */
-function clearBound(s: ConfigMockState, coreId: string, keys: string[], def: MockKeyDef): Record<string, string[]> {
+function clearBound(s: ConfigMockState, coreId: string, keys: string[], def: MockKeyDef, by: MockRow["updatedBy"]): Record<string, string[]> {
   const cleared: string[] = [];
   const notCleared: string[] = [];
   for (const k of keys) {
@@ -2536,9 +2572,10 @@ function clearBound(s: ConfigMockState, coreId: string, keys: string[], def: Moc
       notCleared.push(k);
       continue;
     }
-    if (s.coreRows[coreId]?.[k] == null) continue;
+    const before = s.coreRows[coreId]?.[k];
+    if (before == null) continue;
     delete s.coreRows[coreId][k];
-    coreWritten(s, coreId, [s.coreKeys[k]?.appliesAt ?? def.appliesAt]);
+    coreWritten(s, coreId, [s.coreKeys[k]?.appliesAt ?? def.appliesAt], { by, changes: [{ key: k, before, after: undefined }] });
     cleared.push(k);
   }
   return { ...(cleared.length > 0 ? { clearedSecrets: cleared } : {}), ...(notCleared.length > 0 ? { notClearedSecrets: notCleared } : {}) };
@@ -2570,6 +2607,28 @@ const CORE_ROUTES: MockRoute[] = [
         hostRestartPending: pending.host.includes(coreId),
         configStore: { ignore: false, localOnly: s.pinnedByCore[coreId] ?? [], secrets: !s.secretsOffByCore.includes(coreId) },
         bootCache: bootCacheOf(s, coreId),
+      };
+    },
+  },
+  {
+    // Before `:key`, as the core's table lists it: the last changes of this core's rows, newest first.
+    method: "GET",
+    path: "admin/core-config/:coreId/history",
+    permission: "config:read",
+    handle(call) {
+      const s = stateOf(call);
+      coreGate(call, s, coreIdOf(call), "config:read");
+      const coreId = coreRoute(call, s);
+      return {
+        coreId,
+        entries: [...(s.coreHistory[coreId] ?? [])].reverse().map((h) => ({
+          ...h,
+          coreId,
+          changes: h.changes.map((c) => {
+            const why = coreRevertProblem(s, coreId, c);
+            return why == null ? { ...c, revertible: true } : { ...c, revertible: false, notRevertible: why };
+          }),
+        })),
       };
     },
   },
@@ -2622,8 +2681,9 @@ const CORE_ROUTES: MockRoute[] = [
           ...(key === SSO_PROVIDERS ? { providers: sealedProviders(coreId, body.value) } : {}),
         };
         const rows = (s.coreRows[coreId] ??= {});
+        const before = rows[key];
         rows[key] = { value: sealed, updatedAt: Date.now(), updatedBy: updatedByOf(call) };
-        coreWritten(s, coreId, [def.appliesAt]);
+        coreWritten(s, coreId, [def.appliesAt], { by: updatedByOf(call), changes: [{ key, before, after: rows[key] }] });
         return {
           entry: coreEntryView(s, call, coreId, key, def),
           appliesAt: def.appliesAt,
@@ -2667,9 +2727,10 @@ const CORE_ROUTES: MockRoute[] = [
       if (needsStepUp(def) && !call.stepUpFresh) throw STEP_UP_REFUSAL();
       checkRev(s, body.ifRev);
       const rows = (s.coreRows[coreId] ??= {});
+      const before = rows[key];
       rows[key] = { value: body.value, updatedAt: Date.now(), updatedBy: updatedByOf(call) };
-      coreWritten(s, coreId, [def.appliesAt]);
-      const cleared = clearBound(s, coreId, toClear, def);
+      coreWritten(s, coreId, [def.appliesAt], { by: updatedByOf(call), changes: [{ key, before, after: rows[key] }] });
+      const cleared = clearBound(s, coreId, toClear, def, updatedByOf(call));
       return { entry: coreEntryView(s, call, coreId, key, def), appliesAt: def.appliesAt, rev: s.rev, ...cleared, ...notApplyAnswer };
     },
   },
@@ -2699,8 +2760,8 @@ const CORE_ROUTES: MockRoute[] = [
       let cleared: Record<string, string[]> = {};
       if (before != null) {
         delete s.coreRows[coreId][key];
-        coreWritten(s, coreId, [def.appliesAt]);
-        cleared = clearBound(s, coreId, toClear, def);
+        coreWritten(s, coreId, [def.appliesAt], { by: updatedByOf(call), changes: [{ key, before, after: undefined }] });
+        cleared = clearBound(s, coreId, toClear, def, updatedByOf(call));
       }
       return {
         key,
@@ -2751,7 +2812,14 @@ const CORE_ROUTES: MockRoute[] = [
           written.push(key);
         }
       }
-      if (written.length > 0) coreWritten(s, coreId, written.map((k) => coreKeyOf(s, k).appliesAt));
+      if (written.length > 0) {
+        coreWritten(
+          s,
+          coreId,
+          written.map((k) => coreKeyOf(s, k).appliesAt),
+          { by: updatedByOf(call), changes: written.map((k) => ({ key: k, before: undefined, after: rows[k] })) },
+        );
+      }
       return {
         coreId,
         written,

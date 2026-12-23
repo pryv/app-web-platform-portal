@@ -43,8 +43,8 @@
     "unsetDone": "{{core}} reads its hosting from its files again.",
     "notHere": "{{core}} keeps its hosting in its files here: {{why}}.",
     "noRow": "it runs {{release}}, which has no per-core hosting row: upgrade it",
-    "undo": "Undo: move {{core}} back to {{hosting}} here (a change of one core is not listed under History of changes).",
-    "undoNone": "Undo: remove the stored hosting of {{core}} here (a change of one core is not listed under History of changes).",
+    "undo": "Undo: move {{core}} back to {{hosting}} here, or Revert it in History of {{core}} (Configuration, Per core).",
+    "undoNone": "Undo: remove the stored hosting of {{core}} here, or Revert it in History of {{core}} (Configuration, Per core).",
     "error": {
       "unknown": "Refused by {{core}}: this is not a hosting of the hierarchy. Name one of {{hostings}}, or first list it under Hostings.",
       "noHierarchy": "Refused: the platform declares no hostings hierarchy, so a core's hosting cannot be chosen here.",

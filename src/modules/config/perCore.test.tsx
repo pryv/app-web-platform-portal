@@ -226,7 +226,7 @@ describe("[PBPC] per-core configuration", () => {
     expect(stateOf(h).rows["services.email.from.name"].value).toBe("Platform");
   });
 
-  it("[PBPC20] a row of one core is not in History of changes: each confirmation says where to set it back", async () => {
+  it("[PBPC20] a row of one core is in that core's own history: each confirmation says where to revert it", async () => {
     open({
       state: seeded((s) => {
         s.coreRows["core-b"] = { "services.email.from.name": { value: "Region B", updatedAt: 2, updatedBy: by } };
@@ -238,9 +238,7 @@ describe("[PBPC] per-core configuration", () => {
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "500" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     let dialog = await screen.findByRole("dialog", { name: "Change limits.batch.maxTotalItems on core-b?" });
-    expect(within(dialog).getByTestId("undo-line").textContent).toBe(
-      "Undo: change it back on core-b to the value shown under Now. A change of one core is not listed under History of changes.",
-    );
+    expect(within(dialog).getByTestId("undo-line").textContent).toBe("Undo: History of core-b (at the top of its column), Revert.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     // Set on every core.
     fireEvent.click(await screen.findByRole("button", { name: "Set socketIO.maxConnectionsPerUser on every core" }));
@@ -248,16 +246,12 @@ describe("[PBPC] per-core configuration", () => {
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "40" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     dialog = await screen.findByRole("dialog", { name: "Set socketIO.maxConnectionsPerUser on 2 cores?" });
-    expect(within(dialog).getByTestId("undo-line").textContent).toBe(
-      "Undo: on each core written, change it back or remove its stored value. A change of one core is not listed under History of changes.",
-    );
+    expect(within(dialog).getByTestId("undo-line").textContent).toBe("Undo: History of each core written (at the top of its column), Revert.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     // Remove one core's row.
     fireEvent.click(within(await cell("core-b", "services.email.from.name")).getByRole("button", { name: "Remove the stored value of services.email.from.name on core-b" }));
     dialog = await screen.findByRole("dialog", { name: "Remove the stored value of services.email.from.name on core-b?" });
-    expect(within(dialog).getByTestId("undo-line").textContent).toBe(
-      "Undo: set it again on core-b to the value shown under Now. A change of one core is not listed under History of changes.",
-    );
+    expect(within(dialog).getByTestId("undo-line").textContent).toBe("Undo: History of core-b (at the top of its column), Revert.");
   });
 
   it("[PBPC6] a cell is locked where the administrator lacks the permission there, where the operator locks it, or pins it; a core of an earlier release is said so", async () => {
@@ -498,7 +492,7 @@ describe("[PBPC] per-core configuration: failures and locks", () => {
     expect(within(results).getByText("core-a: written")).toBeTruthy();
     expect(within(results).getByText(/^core-b: not written\. The platform configuration changed since these values were read/)).toBeTruthy();
     expect(within(results).getByText("core-c: not written (the configuration changed meanwhile: reload, then try again)")).toBeTruthy();
-    expect(within(results).getByText("The cores written keep their row: remove it there to undo.")).toBeTruthy();
+    expect(within(results).getByText("The cores written keep their row: to undo, History of each core, Revert.")).toBeTruthy();
     expect(stateOf(h).coreRows["core-c"]).toBeUndefined();
   });
 

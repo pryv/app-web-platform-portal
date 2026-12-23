@@ -1283,12 +1283,14 @@
       "unset": "Remove this core's stored value"
     },
     "undo": {
-      "set": "Undo: change it back on {{core}} to the value shown under Now. A change of one core is not listed under History of changes.",
-      "unset": "Undo: set it again on {{core}} to the value shown under Now. A change of one core is not listed under History of changes.",
-      "unsetPlain": "Undo: set it again on {{core}}. A change of one core is not listed under History of changes.",
-      "every": "Undo: on each core written, change it back or remove its stored value. A change of one core is not listed under History of changes.",
+      "set": "Undo: History of {{core}} (at the top of its column), Revert.",
+      "setPlain": "Undo: change it back on {{core}} by hand: History of {{core}} keeps a sensitive value's fingerprint only.",
+      "unset": "Undo: History of {{core}} (at the top of its column), Revert.",
+      "unsetPlain": "Undo: set it again on {{core}} by hand: History of {{core}} keeps a sensitive value's fingerprint only.",
+      "every": "Undo: History of each core written (at the top of its column), Revert.",
+      "everyPlain": "Undo: on each core written, change it back by hand: a core's history keeps a sensitive value's fingerprint only.",
       "secret": "Undo: set the secret again on {{core}} (the removed value is not kept).",
-      "bound": "Undo: set the value again on {{core}}; the removed secrets must be set again (their values are not kept).",
+      "bound": "Undo: History of {{core}}, Revert, for the value; the removed secrets must be set again (their values are not kept).",
       "provider": "Undo: add the provider again on {{core}}, with its client secret (the removed one is not kept)."
     },
     "removal": {
@@ -1305,11 +1307,22 @@
       "leftOut": "{{core}}: left out (not read, not joined, or not writable by you there)",
       "none": "No core accepts this value.",
       "eachCore": "each core",
-      "noUndo": "The cores written keep their row: remove it there to undo."
+      "noUndo": "The cores written keep their row: to undo, History of each core, Revert."
     },
     "done": {
       "set": "{{key}} changed on {{core}}.",
       "unset": "The stored value of {{key}} on {{core}} is removed."
+    },
+    "history": {
+      "open": "History of this core",
+      "openOn": "History of {{core}}",
+      "title": "History of {{core}}",
+      "intro": "The last changes of the rows of {{core}}, newest first, as {{core}} records them (a change of the platform-wide values is under History of changes). Revert writes back the value a change replaced, through {{core}}, with the same checks and confirmation as any change there. A sensitive value is shown by its fingerprint only and cannot be reverted.",
+      "notHere": "{{core}} keeps no history of its rows here: {{why}}",
+      "confirmTitle": "Revert {{key}} on {{core}} to before revision {{rev}}?",
+      "confirmSet": "The value this change replaced is written back on {{core}}.",
+      "confirmUnset": "There was no stored value of {{core}} before this change: its stored value is removed.",
+      "done": "{{key}} on {{core}} is reverted to before revision {{rev}}."
     },
     "error": {
       "wrongCore": "The address of {{core}} answered as core {{answered}}: the rows of a core are changed through that core only. Check the core list (the address of {{core}}).",

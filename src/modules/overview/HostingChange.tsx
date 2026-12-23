@@ -97,7 +97,7 @@ export default function HostingChange(props: {
     }
   }
 
-  /** How to undo a change of the core's hosting row: it is not listed under History of changes (a row of one core). */
+  /** How to undo a change of the core's hosting row: here, or that core's own history (a row of one core). */
   function undoLine(entry: CoreConfigEntry): string {
     return typeof entry.effective === "string" && entry.effective !== ""
       ? t("hostingChange.undo", { core: coreId, hosting: entry.effective })

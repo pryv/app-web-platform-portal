@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Modal, Notice, TableScroll, useConfirm, useFanOut, usePortal, useWhyNotHere, type CoreRef, type FanOutResult } from "../../contract";
-import { parseWriteAnswer, secretView, shownValue, writeFailure, type DryRun, type SeedResult, type WriteFailure } from "./api";
+import { parseWriteAnswer, secretView, shownValue, writeFailure, type DryRun, type HistoryChange, type SeedResult, type WriteFailure } from "./api";
+import HistoryPanel from "./HistoryPanel";
 import {
   coreBlocked,
   coreListPath,
@@ -61,6 +62,8 @@ export default function PerCoreTab() {
   // The secret being set on a core (its dialog holds what is typed), and the core whose mail delivery is open.
   const [secretEditing, setSecretEditing] = useState<{ key: string; coreId: string } | null>(null);
   const [mailOn, setMailOn] = useState<string | null>(null);
+  // The core whose own history is open.
+  const [historyOn, setHistoryOn] = useState<CoreRef | null>(null);
   // The notice of each core's sign-in section (kept while that core's list is read again).
   const [ssoMessages, setSsoMessages] = useState<Record<string, SsoMessage | null>>({});
   const [dialog, confirm] = useConfirm();
@@ -222,7 +225,9 @@ export default function PerCoreTab() {
               {t("perCore.secretBound.clears", { key: entry.key, core: c.id, secrets: cleared.join(", ") })}
             </p>
           )}
-          <p className="mt-2 text-sm" data-testid="undo-line">{t(cleared.length > 0 ? "perCore.undo.bound" : "perCore.undo.set", { core: c.id })}</p>
+          <p className="mt-2 text-sm" data-testid="undo-line">
+            {t(cleared.length > 0 ? "perCore.undo.bound" : entry.sensitive === true ? "perCore.undo.setPlain" : "perCore.undo.set", { core: c.id })}
+          </p>
         </>
       ),
       confirmLabel: t("confirm.set"),
@@ -330,7 +335,7 @@ export default function PerCoreTab() {
               t(`perCore.appliesAt.${sample.appliesAt}`, { core: t("perCore.every.eachCore") }),
             ]}
           />
-          <p className="mt-2 text-sm" data-testid="undo-line">{t("perCore.undo.every")}</p>
+          <p className="mt-2 text-sm" data-testid="undo-line">{t(sample.sensitive === true ? "perCore.undo.everyPlain" : "perCore.undo.every")}</p>
         </>
       ),
       confirmLabel: t("perCore.confirm.every"),
@@ -388,7 +393,7 @@ export default function PerCoreTab() {
             after={after === "same" ? null : { value: after.value }}
             lines={[t(after === "same" ? "perCore.removal.same" : after.from === "platform" ? "perCore.removal.platform" : "perCore.removal.files", { core: c.id })]}
           />
-          <p className="mt-2 text-sm" data-testid="undo-line">{t(entry.sensitive === true ? "perCore.undo.unsetPlain" : "perCore.undo.unset", { core: c.id })}</p>
+          <p className="mt-2 text-sm" data-testid="undo-line">{undoUnset(c.id, entry)}</p>
         </>
       ),
       confirmLabel: t("perCore.confirm.unset"),
@@ -397,15 +402,19 @@ export default function PerCoreTab() {
     await removeRow(c, list, entry, false);
   }
 
+  /** How to undo the removal of a row: its core's history can revert it, unless it keeps the value's fingerprint only. */
+  const undoUnset = (coreId: string, entry: CoreConfigEntry) => t(entry.sensitive === true || entry.secret === true ? "perCore.undo.unsetPlain" : "perCore.undo.unset", { core: coreId });
+
   /**
    * The removal itself; a key the boot checks require is removed only once the core's refusal is confirmed (`force`),
-   * a destination of stored secrets only once their removal is confirmed (`clearSecrets`).
+   * a destination of stored secrets only once their removal is confirmed (`clearSecrets`). `doneText`: the notice of
+   * a revert, instead of the removal's.
    */
-  async function removeRow(c: CoreRef, list: CoreConfigList, entry: CoreConfigEntry, force: boolean, clearSecrets = false) {
+  async function removeRow(c: CoreRef, list: CoreConfigList, entry: CoreConfigEntry, force: boolean, clearSecrets = false, doneText?: string) {
     setBusy(true);
     try {
       const answer = parseWriteAnswer(await removeCoreRow(admin(c), c.id, entry.key, list.rev, force, clearSecrets));
-      const done = `${t("perCore.done.unset", { key: entry.key, core: c.id })} ${t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })}`;
+      const done = `${doneText ?? t("perCore.done.unset", { key: entry.key, core: c.id })} ${t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })}`;
       setMessage({ tone: answer.notClearedSecrets.length > 0 ? "danger" : "success", text: withCleared(done, c.id, answer) });
       reload();
     } catch (err) {
@@ -423,7 +432,7 @@ export default function PerCoreTab() {
           confirmLabel: t("perCore.secretBound.removeConfirm"),
           tone: "danger",
         });
-        if (anyway) await removeRow(c, list, entry, force, true);
+        if (anyway) await removeRow(c, list, entry, force, true, doneText);
         return;
       }
       if (f.kind === "boot-required" && !force) {
@@ -434,13 +443,13 @@ export default function PerCoreTab() {
             <div data-testid="boot-required">
               <p className="mb-2">{f.message}</p>
               <p className="text-sm text-muted">{t("bootRequired.hintOn", { core: c.id })}</p>
-              <p className="mt-2 text-sm">{t("perCore.undo.unsetPlain", { core: c.id })}</p>
+              <p className="mt-2 text-sm">{undoUnset(c.id, entry)}</p>
             </div>
           ),
           confirmLabel: t("bootRequired.confirm"),
           tone: "danger",
         });
-        if (anyway) await removeRow(c, list, entry, true);
+        if (anyway) await removeRow(c, list, entry, true, false, doneText);
         return;
       }
       failed(f, c.id);
@@ -504,6 +513,83 @@ export default function PerCoreTab() {
     if (ok) await removeRow(c, list, entry, false);
   }
 
+  /**
+   * Revert a change of a core's history: the value it replaced is written back through that core (its dry run, then
+   * the confirmation, then the write, with the second factor the key asks for), or, when there was no row before, the
+   * row is removed (with the removal's own confirmations: a key the boot checks require, a destination of secrets).
+   */
+  async function revertOn(c: CoreRef, list: CoreConfigList, change: HistoryChange, rev: number) {
+    const entry = list.entries.find((e) => e.key === change.key);
+    const before = change.before;
+    if (entry == null || (before != null && !("value" in before))) return;
+    setMessage(null);
+    const title = t("perCore.history.confirmTitle", { key: entry.key, core: c.id, rev });
+    const doneText = t("perCore.history.done", { key: entry.key, core: c.id, rev });
+    if (before == null) {
+      const after = valueAfterCoreRemoval(entry);
+      const ok = await confirm({
+        title,
+        message: (
+          <>
+            <p className="mb-2">{t("perCore.history.confirmUnset", { core: c.id })}</p>
+            <CoreSummary
+              entry={entry}
+              after={after === "same" ? null : { value: after.value }}
+              lines={[t(after === "same" ? "perCore.removal.same" : after.from === "platform" ? "perCore.removal.platform" : "perCore.removal.files", { core: c.id })]}
+            />
+            <p className="mt-2 text-sm" data-testid="undo-line">{t("perCore.undo.set", { core: c.id })}</p>
+          </>
+        ),
+        confirmLabel: t("history.confirm"),
+      });
+      if (ok) await removeRow(c, list, entry, false, false, doneText);
+      return;
+    }
+    setBusy(true);
+    let check = await validateCoreWrite(admin(c), c.id, entry.key, before.value, list.rev).finally(() => setBusy(false));
+    // A destination of stored secrets: the revert removes them, said in the confirmation (as for a change).
+    let clearSecrets = false;
+    if ("failure" in check && check.failure.kind === "secret-bound") {
+      clearSecrets = true;
+      setBusy(true);
+      check = await validateCoreWrite(admin(c), c.id, entry.key, before.value, list.rev, true).finally(() => setBusy(false));
+    }
+    if ("failure" in check) {
+      failed(check.failure, c.id);
+      return;
+    }
+    const cleared = check.ok.wouldClearSecrets ?? [];
+    const ok = await confirm({
+      title,
+      message: (
+        <>
+          <p className="mb-2">{t("perCore.history.confirmSet", { core: c.id })}</p>
+          <CoreSummary entry={entry} after={{ value: before.value }} lines={[...dryRunLines(c.id, entry, before.value, check.ok), t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })]} />
+          {cleared.length > 0 && (
+            <p className="mt-2 text-sm text-danger" data-testid="clears-secrets">
+              {t("perCore.secretBound.clears", { key: entry.key, core: c.id, secrets: cleared.join(", ") })}
+            </p>
+          )}
+          <p className="mt-2 text-sm" data-testid="undo-line">{t(cleared.length > 0 ? "perCore.undo.bound" : "perCore.undo.set", { core: c.id })}</p>
+        </>
+      ),
+      confirmLabel: t("history.confirm"),
+      tone: cleared.length > 0 ? "danger" : "primary",
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const answer = await writeCoreRowAnswer(admin(c), c.id, entry.key, before.value, list.rev, clearSecrets);
+      const done = `${doneText} ${t(`perCore.appliesAt.${entry.appliesAt}`, { core: c.id })}`;
+      setMessage({ tone: answer.notClearedSecrets.length > 0 ? "danger" : "success", text: withCleared(done, c.id, answer) });
+      reload();
+    } catch (err) {
+      failed(writeFailure(err), c.id);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function tookOver(c: CoreRef, result: SeedResult) {
     setTakeOver(null);
     setMessage({
@@ -562,6 +648,19 @@ export default function PerCoreTab() {
             onClick={() => setTakeOver({ core: r.core, keys: keysToCopy })}
           >
             {t("perCore.takeOver.open")}
+          </Button>
+        )}
+        {list != null && (
+          <Button
+            variant="secondary"
+            className="mt-1 block text-sm font-normal"
+            aria-label={t("perCore.history.openOn", { core: r.core.id })}
+            onClick={() => {
+              setMessage(null);
+              setHistoryOn(r.core);
+            }}
+          >
+            {t("perCore.history.open")}
           </Button>
         )}
       </th>
@@ -676,10 +775,9 @@ export default function PerCoreTab() {
   const secretForm = secretEntry != null ? secretFormOf(secretEntry.key) : null;
   const mailCore = mailOn != null ? (cores.find((c) => c.id === mailOn) ?? null) : null;
   const mailList = mailCore != null ? (lists.get(mailCore.id) ?? null) : null;
-
-  return (
-    <div data-testid="per-core">
-      <p className="mb-3 text-sm text-muted">{t("perCore.intro")}</p>
+  const historyList = historyOn != null ? (lists.get(historyOn.id) ?? null) : null;
+  const notices = (
+    <>
       {stale && (
         <Notice tone="danger">
           <p className="mb-2">{t("perCore.stale")}</p>
@@ -687,6 +785,14 @@ export default function PerCoreTab() {
         </Notice>
       )}
       {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
+    </>
+  );
+
+  return (
+    <div data-testid="per-core">
+      <p className="mb-3 text-sm text-muted">{t("perCore.intro")}</p>
+      {/* While a core's history is open, its notices show there. */}
+      {historyOn == null && notices}
       <RestartBanner pending={pending} hostPending={hostPending} onDone={() => setRound((r) => r + 1)} />
       {lists.size === 0 && results.every((r) => r.status !== "loading") && <Notice>{t("perCore.noCore")}</Notice>}
       <TableScroll>
@@ -867,6 +973,35 @@ export default function PerCoreTab() {
           }}
         />
       )}
+      {/* After the other dialogs, before the confirmation, so the confirmation shows over it. */}
+      <Modal wide open={historyOn != null} title={historyOn == null ? "" : t("perCore.history.title", { core: historyOn.id })} onClose={() => setHistoryOn(null)}>
+        {historyOn != null && (
+          <div data-testid="core-history">
+            <p className="mb-3 text-sm text-muted">{t("perCore.history.intro", { core: historyOn.id })}</p>
+            {notices}
+            <HistoryPanel
+              round={round}
+              onCore={historyOn}
+              label={t("perCore.history.title", { core: historyOn.id })}
+              notHere={t("perCore.history.notHere", { core: historyOn.id, why: notHereWhy(historyOn.id) })}
+              entries={historyList?.entries ?? []}
+              blocked={(e) => {
+                const why = blockedOn(historyOn.id, e);
+                return why == null ? null : t(`perCore.blocked.${why.reason}`, { core: historyOn.id, permission: why.permission ?? "" });
+              }}
+              busy={busy || stale || historyList == null}
+              onRevert={(c, rev) => {
+                if (historyList != null) void revertOn(historyOn, historyList, c, rev);
+              }}
+            />
+            <div className="mt-3 flex justify-end">
+              <Button variant="secondary" onClick={() => setHistoryOn(null)}>
+                {t("history.close")}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
       {dialog}
     </div>
   );
