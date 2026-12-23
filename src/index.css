@@ -21,7 +21,17 @@
   --color-divider: var(--color-pryv-light-gray);
   --color-primary-base: var(--color-pryv-blue);
   --color-danger-base: var(--color-pryv-red);
+  --color-success-base: #3d6b12;
   --color-warning-bg: #fff4d6;
+  /*
+   * Text and borders in the dark palette: the light blue and red above read
+   * under 3:1 on the dark cards, so dark mode uses these lighter values for
+   * links, active entries and danger text. Solid buttons keep the base colour
+   * (`--color-*-fill`), where white text passes.
+   */
+  --color-primary-dark: #8ab8ee;
+  --color-danger-dark: #ff8f8f;
+  --color-success-dark: #9fd46f;
 
   /* The page uses the whole window width (tables of keys, accounts, trails); a theme may set a cap, e.g. 72rem. */
   --layout-max: none;
@@ -44,8 +54,11 @@
     --color-ink: #f0f0f0;
     --color-muted: #a8aaae;
     --color-card: #1d2022;
-    --color-divider: #2c2f33;
+    --color-divider: #3a3e43;
     --color-warning-bg: #3a3016;
+    --color-primary: var(--color-primary-dark);
+    --color-danger: var(--color-danger-dark);
+    --color-success: var(--color-success-dark);
   }
 }
 :root[data-theme="dark"] {
@@ -54,8 +67,11 @@
   --color-ink: #f0f0f0;
   --color-muted: #a8aaae;
   --color-card: #1d2022;
-  --color-divider: #2c2f33;
+  --color-divider: #3a3e43;
   --color-warning-bg: #3a3016;
+  --color-primary: var(--color-primary-dark);
+  --color-danger: var(--color-danger-dark);
+  --color-success: var(--color-success-dark);
 }
 
 /*
@@ -71,12 +87,19 @@
   --color-divider: #c8c8c8;
   --color-primary: #2d68ac;
   --color-danger: #bd1026;
+  --color-success: #3d6b12;
+  --color-primary-fill: #2d68ac;
+  --color-danger-fill: #bd1026;
   --color-warning: #fff4d6;
 }
 
+/* The dark blocks above override these by their higher specificity (`:root:not(...)`, `:root[data-theme]`). */
 :root {
   --color-primary: var(--color-primary-base);
   --color-danger: var(--color-danger-base);
+  --color-success: var(--color-success-base);
+  --color-primary-fill: var(--color-primary-base);
+  --color-danger-fill: var(--color-danger-base);
   --color-warning: var(--color-warning-bg);
 }
 
@@ -89,5 +112,13 @@
     margin: 0;
     background-color: var(--color-body);
     color: var(--color-ink);
+  }
+  /* Native boxes are 13 px: too small to hit on a phone. */
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+    accent-color: var(--color-primary-fill);
   }
 }

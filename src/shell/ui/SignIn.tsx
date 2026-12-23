@@ -10,7 +10,7 @@ import { Card } from "./parts";
 import SecondFactorSetup from "./SecondFactorSetup";
 
 const input = "mt-1 block w-full rounded border border-divider bg-body px-2 py-1";
-const button = "rounded bg-primary px-3 py-1.5 text-white disabled:opacity-60";
+const button = "rounded bg-primary-fill px-3 py-1.5 text-white disabled:opacity-60";
 
 /**
  * Pryv sign-in on the account's home core, then the second factor when the

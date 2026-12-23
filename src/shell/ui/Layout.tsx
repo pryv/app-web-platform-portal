@@ -40,7 +40,7 @@ export default function Layout() {
                   to={SPACE_HOME[s]}
                   end={s === "admin"}
                   className={() =>
-                    `rounded px-2 py-1 ${s === space ? "bg-primary text-white" : "text-muted hover:text-ink"}`
+                    `rounded px-2 py-1 ${s === space ? "bg-primary-fill text-white" : "text-muted hover:text-ink"}`
                   }
                 >
                   {t(`spaces.${s}`)}

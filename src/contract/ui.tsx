@@ -20,39 +20,98 @@ import type { CoreRef } from "./types";
  * `ConfirmDialog` or `useConfirm()`.
  */
 
-const BUTTON: Record<"primary" | "secondary" | "danger", string> = {
-  primary: "bg-primary text-white",
-  secondary: "border border-divider bg-card text-ink",
-  danger: "bg-danger text-white",
+/**
+ * Button weights. `primary`: the act of the page or dialog. `secondary`: any
+ * other act, Cancel. `danger-outline`: a destructive act that opens a
+ * confirmation (it must not outweigh the safe path). `danger`: the solid red
+ * act, kept for the confirming button inside such a confirmation.
+ * `danger-link`: a forced or exceptional act placed under the normal one
+ * ("Cannot wait? Force it now...").
+ */
+const BUTTON: Record<"primary" | "secondary" | "danger" | "danger-outline" | "danger-link", string> = {
+  primary: "rounded px-3 py-1.5 bg-primary-fill text-white",
+  secondary: "rounded px-3 py-1.5 border border-divider bg-card text-ink",
+  danger: "rounded px-3 py-1.5 bg-danger-fill text-white",
+  "danger-outline": "rounded px-3 py-1.5 border border-danger bg-card text-danger",
+  "danger-link": "rounded px-1 py-0.5 text-sm text-danger underline",
 };
 
-export function Button(props: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: keyof typeof BUTTON }) {
+export type ButtonVariant = keyof typeof BUTTON;
+
+export function Button(props: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant }) {
   const { variant = "primary", className = "", type = "button", ...rest } = props;
-  return <button type={type} className={`rounded px-3 py-1.5 disabled:opacity-60 ${BUTTON[variant]} ${className}`} {...rest} />;
+  return <button type={type} className={`disabled:opacity-60 ${BUTTON[variant]} ${className}`} {...rest} />;
 }
 
 const NOTICE: Record<"info" | "warning" | "danger" | "success", string> = {
-  info: "border-divider bg-card",
+  info: "border-divider border-l-4 border-l-primary bg-card",
   warning: "border-divider bg-warning",
   danger: "border-danger bg-card text-danger",
-  success: "border-divider bg-card",
+  success: "border-divider border-l-4 border-l-success bg-card",
 };
 
 /** A short message in the page flow. `danger` is announced (`role="alert"`), the others are a status. */
 export function Notice(props: { tone?: keyof typeof NOTICE; children: ReactNode }) {
   const tone = props.tone ?? "info";
   return (
-    <div role={tone === "danger" ? "alert" : "status"} className={`mb-3 rounded border px-3 py-2 ${NOTICE[tone]}`}>
-      {props.children}
+    <div role={tone === "danger" ? "alert" : "status"} data-tone={tone} className={`mb-3 rounded border px-3 py-2 ${NOTICE[tone]}`}>
+      {tone === "success" ? (
+        <div className="flex items-start gap-2">
+          <span aria-hidden="true" className="font-medium text-success">
+            ✓
+          </span>
+          <div className="min-w-0 flex-1">{props.children}</div>
+        </div>
+      ) : (
+        props.children
+      )}
     </div>
+  );
+}
+
+/**
+ * A state word as a small coloured badge (the word is always kept, the colour
+ * only repeats it): `ok`, `info`, `warning`, `danger`, `neutral`.
+ */
+const BADGE: Record<"ok" | "info" | "warning" | "danger" | "neutral", string> = {
+  ok: "border-success text-success",
+  info: "border-primary text-primary",
+  warning: "border-divider bg-warning text-ink",
+  danger: "border-danger text-danger",
+  neutral: "border-divider text-muted",
+};
+
+export function Badge(props: { tone?: keyof typeof BADGE; title?: string; children: ReactNode }) {
+  return (
+    <span title={props.title} data-tone={props.tone ?? "neutral"} className={`inline-block rounded border px-1.5 text-sm whitespace-nowrap ${BADGE[props.tone ?? "neutral"]}`}>
+      {props.children}
+    </span>
+  );
+}
+
+/** A checkbox with its label: a 20 px box aligned on the first text line, the whole label clickable. */
+export function Checkbox(props: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { label: ReactNode; hint?: ReactNode }) {
+  const { label, hint, className = "", ...rest } = props;
+  return (
+    <label className={`flex min-h-6 items-start gap-2 ${className}`}>
+      <input type="checkbox" className="mt-0.5" {...rest} />
+      <span className="min-w-0">
+        {label}
+        {hint != null && <span className="block text-sm text-muted">{hint}</span>}
+      </span>
+    </label>
   );
 }
 
 const FIELD = "mt-1 block w-full rounded border border-divider bg-body px-2 py-1 disabled:opacity-60";
 
+/** Inputs whose value is short by nature get a width to match, not the whole line. */
+const SHORT_INPUT = new Set(["number", "date", "time", "datetime-local"]);
+
 export function TextInput(props: InputHTMLAttributes<HTMLInputElement>) {
   const { className = "", ...rest } = props;
-  return <input className={`${FIELD} ${className}`} {...rest} />;
+  const short = props.type != null && SHORT_INPUT.has(props.type) ? "max-w-60" : "";
+  return <input className={`${FIELD} ${short} ${className}`} {...rest} />;
 }
 
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
@@ -65,10 +124,13 @@ export function TextArea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea className={`${FIELD} ${className}`} {...rest} />;
 }
 
-/** A labelled field: the label wraps the control, the hint and the error follow it. */
-export function FormField(props: { label: ReactNode; hint?: ReactNode; error?: ReactNode; children: ReactNode }) {
+/**
+ * A labelled field: the label wraps the control, the hint and the error follow it.
+ * Capped at a readable width; `wide` lets an editor (a template, a JSON value) take the line.
+ */
+export function FormField(props: { label: ReactNode; hint?: ReactNode; error?: ReactNode; children: ReactNode; wide?: boolean }) {
   return (
-    <label className="mb-3 block">
+    <label className={`mb-3 block ${props.wide === true ? "" : "max-w-2xl"}`}>
       <span className="font-medium">{props.label}</span>
       {props.children}
       {props.hint != null && <span className="mt-1 block text-sm text-muted">{props.hint}</span>}
@@ -88,6 +150,8 @@ export interface Column<T> {
   render?: (row: T) => ReactNode;
   /** Classes of the column's header and cells (a width, `whitespace-nowrap`, ...). */
   className?: string;
+  /** The column's name as plain text, shown before each cell when the table is stacked; defaults to `header` when it is a string. */
+  label?: string;
 }
 
 /**
@@ -95,25 +159,72 @@ export interface Column<T> {
  * its own, at its natural width, and the page never does. Every table of
  * the portal sits directly in one (`Table` does). Positioned, so that an
  * absolutely placed descendant (a `sr-only` header label) scrolls with it
- * instead of widening the page.
+ * instead of widening the page. While more of the table is hidden on the
+ * right, a shadow on that edge says it scrolls.
  */
 export function TableScroll(props: { children: ReactNode; className?: string }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = frame.current;
+    if (el == null) return;
+    const measure = () => setMore(el.scrollWidth - el.clientWidth - el.scrollLeft > 1);
+    measure();
+    el.addEventListener("scroll", measure, { passive: true });
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    if (observer != null) {
+      observer.observe(el);
+      if (el.firstElementChild != null) observer.observe(el.firstElementChild);
+    } else window.addEventListener("resize", measure);
+    return () => {
+      el.removeEventListener("scroll", measure);
+      if (observer != null) observer.disconnect();
+      else window.removeEventListener("resize", measure);
+    };
+  }, []);
   return (
-    <div data-table-scroll="" className={`relative max-w-full overflow-x-auto ${props.className ?? ""}`}>
-      {props.children}
+    <div className="relative">
+      <div ref={frame} data-table-scroll="" data-more-right={more ? "" : undefined} className={`relative max-w-full overflow-x-auto ${props.className ?? ""}`}>
+        {props.children}
+      </div>
+      {more && <div aria-hidden="true" data-scroll-shadow="" className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-linear-to-l from-black/25 to-transparent" />}
     </div>
   );
 }
 
-/** A plain data table; `empty` is shown when there is no row. */
-export function Table<T>(props: { columns: Column<T>[]; rows: readonly T[]; rowKey: (row: T) => string; empty?: ReactNode; caption?: ReactNode }) {
+/*
+ * Stacked rows (below `md`, unless `stack={false}`): each row becomes a block
+ * of "column: value" lines, the header row is kept for screen readers only.
+ * The column name comes from `data-label` through CSS, so the DOM text is the
+ * same at every width.
+ */
+const STACK = {
+  table: "max-md:block",
+  thead: "max-md:sr-only",
+  tbody: "max-md:block",
+  tr: "max-md:block max-md:py-2",
+  td: "max-md:flex max-md:gap-2 max-md:py-0.5 max-md:pr-0 max-md:before:min-w-28 max-md:before:shrink-0 max-md:before:font-medium max-md:before:text-muted max-md:before:content-[attr(data-label)]",
+};
+
+/** A plain data table; `empty` is shown when there is no row. Below `md` its rows stack (see `stack`). */
+export function Table<T>(props: {
+  columns: Column<T>[];
+  rows: readonly T[];
+  rowKey: (row: T) => string;
+  empty?: ReactNode;
+  caption?: ReactNode;
+  /** Stack the rows on narrow screens (default true); false keeps the sideways scroll. */
+  stack?: boolean;
+}) {
   const { t } = useTranslation();
   if (props.rows.length === 0) return <p className="text-muted">{props.empty ?? t("kit.empty")}</p>;
+  const s = props.stack === false ? { table: "", thead: "", tbody: "", tr: "", td: "" } : STACK;
+  const label = (c: Column<T>) => c.label ?? (typeof c.header === "string" ? c.header : undefined);
   return (
     <TableScroll>
-      <table className="w-full border-collapse text-left">
+      <table className={`w-full border-collapse text-left ${s.table}`}>
         {props.caption != null && <caption className="mb-2 text-left text-muted">{props.caption}</caption>}
-        <thead>
+        <thead className={s.thead}>
           <tr className="border-b border-divider">
             {props.columns.map((c) => (
               <th key={c.key} scope="col" className={`py-1 pr-3 font-medium ${c.className ?? ""}`}>
@@ -122,11 +233,11 @@ export function Table<T>(props: { columns: Column<T>[]; rows: readonly T[]; rowK
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody className={s.tbody}>
           {props.rows.map((row) => (
-            <tr key={props.rowKey(row)} className="border-b border-divider">
+            <tr key={props.rowKey(row)} className={`border-b border-divider ${s.tr}`}>
               {props.columns.map((c) => (
-                <td key={c.key} className={`py-1 pr-3 align-top ${c.className ?? ""}`}>
+                <td key={c.key} data-label={label(c) || undefined} className={`py-1 pr-3 align-top ${c.className ?? ""} ${s.td}`}>
                   {c.render != null ? c.render(row) : String((row as Record<string, unknown>)[c.key] ?? "")}
                 </td>
               ))}

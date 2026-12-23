@@ -29,7 +29,9 @@ export { ApiError } from "./errors";
 export { accountAppPage } from "./accountApp";
 export { serverNames } from "./names";
 export {
+  Badge,
   Button,
+  Checkbox,
   ConfirmDialog,
   CoreSection,
   FormField,
@@ -42,7 +44,8 @@ export {
   TextArea,
   TextInput,
 } from "./ui";
-export type { Column, ConfirmOptions } from "./ui";
+export type { ButtonVariant, Column, ConfirmOptions } from "./ui";
+export { formatTime, formatTimeS, Time } from "./time";
 export { useConfirm } from "./useConfirm";
 export { selectionPath, useSelection } from "./selection";
 export { FanOut } from "./fanOut";
