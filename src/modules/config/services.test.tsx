@@ -177,7 +177,9 @@ describe("[PBSM] mail", () => {
     const dialog = await confirmation();
     expect(within(dialog).getByTestId("write-warning").textContent).toBe("Account holders can no longer reset a forgotten password by mail.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
-    await waitFor(() => expect(stateOf(h).rows[key].value).toBe(false));
+    // The page's own end of the write first (see [PBSO3]): an editor opened before it would be closed by the write.
+    expect(await screen.findByText(/^services\.email\.sendResetPassword changed\./)).toBeTruthy();
+    expect(stateOf(h).rows[key].value).toBe(false);
     form = await openEditor(key);
     fireEvent.click(within(form).getByRole("checkbox"));
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -333,7 +335,10 @@ describe("[PBSO] OAuth", () => {
     const dialog = await confirmation();
     expect(within(dialog).getByTestId("write-warning").textContent).toMatch(/^Any host may serve a client's metadata document/);
     fireEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
-    await waitFor(() => expect(stateOf(h).rows[key].value).toBe("any"));
+    // The page's own end of the write (its notice), not the mock's state: the mock holds the row before the page has
+    // closed its editor and read the list again, and an editor opened in between would be closed by that write.
+    expect(await screen.findByText(/^oauth\.clientMetadataDocuments\.mode changed\./)).toBeTruthy();
+    expect(stateOf(h).rows[key].value).toBe("any");
     const ttl = await openEditor("oauth.clientMetadataDocuments.client.accessTokenTTL");
     expect(within(ttl).getByText(/None \(the platform's\) is not a value of the store/)).toBeTruthy();
     fireEvent.click(within(ttl).getByRole("button", { name: "Save" }));
