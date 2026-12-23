@@ -6,7 +6,7 @@ import { MODULES } from "../../modules";
 import App from "../../shell/App";
 import { MockPortalApi, type MockScenario } from "../../shell/api/mock";
 import type { AdminSession } from "../../shell/api/types";
-import { erasureRefusal, homeCoreUrlOf, isUnknownExtId } from "./api";
+import { bytes, erasureRefusal, homeCoreUrlOf } from "./api";
 import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
 import { SERVER_PERMISSIONS } from "../../shell/serverNames";
 import { ShellProvider } from "../../shell/ShellProvider";
@@ -94,9 +94,15 @@ describe("[USRS] accounts module", () => {
     expect(await screen.findByText("1 to 50 of 58 on this core.")).toBeTruthy();
     expect(within(section("core-a")).getByRole("link", { name: "alice" })).toBeTruthy();
     expect(await within(section("core-b")).findByText("1 to 2 of 2 on this core.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    // Each core pages on its own; a core with one page has no pager.
+    expect(within(section("core-b")).queryByRole("button", { name: /^Next page/ })).toBeNull();
+    fireEvent.click(within(section("core-a")).getByRole("button", { name: "Next page of core-a" }));
     expect(await screen.findByText("51 to 58 of 58 on this core.")).toBeTruthy();
-    expect(api.calls).toContain("admin core-b admin/users?limit=50&skip=50");
+    expect(api.calls).toContain("admin core-a admin/users?limit=50&skip=50");
+    expect(api.calls).not.toContain("admin core-b admin/users?limit=50&skip=50");
+    expect(await within(section("core-b")).findByText("1 to 2 of 2 on this core.")).toBeTruthy();
+    fireEvent.click(within(section("core-a")).getByRole("button", { name: "Previous page of core-a" }));
+    expect(await screen.findByText("1 to 50 of 58 on this core.")).toBeTruthy();
   });
 
   it("[USRS2] the username prefix is searched on every core", async () => {
@@ -106,7 +112,10 @@ describe("[USRS] accounts module", () => {
     fireEvent.change(screen.getByLabelText(/Username starts with/), { target: { value: "Car" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
     expect(await within(section("core-b")).findByRole("link", { name: "carol" })).toBeTruthy();
-    expect(await within(section("core-a")).findByText("0 matching accounts on this core.")).toBeTruthy();
+    // An empty answer in one line, not "No account." and a count under it.
+    expect(await within(section("core-a")).findByText("No account starts with car on this core.")).toBeTruthy();
+    expect(within(section("core-a")).queryByText("No account.")).toBeNull();
+    expect(within(section("core-a")).queryByText(/matching accounts on this core/)).toBeNull();
   });
 
   it("[USRS21] cores can be left out; with one core left, its accounts are listed all at once", async () => {
@@ -146,7 +155,14 @@ describe("[USRS] accounts module", () => {
     expect(within(sectionA).queryByRole("columnheader", { name: "Email" })).toBeNull();
     // A field beyond the known ones, with parts.
     fireEvent.click(within(chooser).getByLabelText("Storage used"));
-    expect(within(sectionA).getAllByRole("cell", { name: "dbDocuments: 12, attachedFiles: 0" }).length).toBe(25);
+    expect(within(sectionA).getAllByRole("cell", { name: "Records (streams and events): 12, Attached files: 0 bytes" }).length).toBe(25);
+  });
+
+  it("[USRS23] sizes in bytes read with their unit", () => {
+    expect(bytes(0)).toBe("0 bytes");
+    expect(bytes(1000)).toBe("1000 bytes");
+    expect(bytes(2048)).toBe("2 KB");
+    expect(bytes(1536 * 1024)).toBe("1.5 MB");
   });
 
   it("[USRS3] a core the roles do not reach says so", async () => {
@@ -164,9 +180,35 @@ describe("[USRS] accounts module", () => {
     fireEvent.click(screen.getByRole("button", { name: "Read the account information" }));
     expect(await screen.findByRole("cell", { name: "pryv-platform-portal" })).toBeTruthy();
     expect(api.calls).toContain("admin core-a user-info/bobby");
+    // Storage parts with labels and units; the last use in the portal's one date format.
+    const info = card("Information");
+    expect(within(info).getByText("Storage used: Records (streams and events)").nextElementSibling?.textContent).toBe("120");
+    expect(within(info).getByText("Storage used: Attached files").nextElementSibling?.textContent).toBe("2 KB");
+    expect(within(info).getByText("2023-11-14 22:13 UTC")).toBeTruthy();
     fireEvent.click(within(card("Second factor")).getByRole("button", { name: "Reset the second factor" }));
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Reset the second factor" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Undo: the holder sets up a second factor again from their account settings.")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reset the second factor" }));
     expect(await screen.findByText("The second factor of bobby is removed.")).toBeTruthy();
+  });
+
+  it("[USRS24] a core that does not answer is said to be out of reach, not to refuse", async () => {
+    class Down extends MockPortalApi {
+      override async adminCall<T>(session: AdminSession, core: CoreRef, path: string, init?: RequestInit): Promise<T> {
+        if (path.startsWith("user-info/")) throw new ApiError(0, "unreachable", "Failed to fetch");
+        return await super.adminCall<T>(session, core, path, init);
+      }
+    }
+    render(
+      <MemoryRouter initialEntries={["/users/account#core=core-a&username=bobby"]}>
+        <ShellProvider api={new Down({ mfa: [] })} apiRoot="https://reg.mock.test/" local={DEFAULT_LOCAL_SETTINGS} modules={MODULES}>
+          <App modules={MODULES} />
+        </ShellProvider>
+      </MemoryRouter>,
+    );
+    await signIn();
+    fireEvent.click(await screen.findByRole("button", { name: "Read the account information" }));
+    expect(await within(card("Information")).findByText(/^Could not reach core-a/)).toBeTruthy();
   });
 
   it("[USRS5] platform registration: preview first, then a typed confirmation and the step-up", async () => {
@@ -201,20 +243,11 @@ describe("[USRS] accounts module", () => {
     expect(within(box).getByText(/Recorded in the account's trail/)).toBeTruthy();
   });
 
-  it("[USRS7] external id release: sent on, past the cores that redirect, to the one holding it", async () => {
-    const api = renderShell("/users");
+  it("[USRS7] the release of an external id is no longer on the accounts page (it is with the namespaces)", async () => {
+    renderShell("/users");
     await signIn();
-    const form = (await screen.findByRole("heading", { name: "Release an external id" })).closest("form") as HTMLElement;
-    fireEvent.change(within(form).getByLabelText("Namespace"), { target: { value: "school" } });
-    fireEvent.change(within(form).getByLabelText(/^Blinded value/), { target: { value: "blind-1" } });
-    fireEvent.change(within(form).getByLabelText(/^Reason/), { target: { value: "claimed by mistake" } });
-    fireEvent.click(within(form).getByRole("button", { name: "Release the id" }));
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Release the id" }));
-    expect(await within(form).findByText(/Released on core core-b/)).toBeTruthy();
-    expect(api.calls.filter((c) => c.endsWith("admin/ext-id/release"))).toEqual(["admin core-a admin/ext-id/release", "admin core-b admin/ext-id/release"]);
-    fireEvent.click(within(form).getByRole("button", { name: "Release the id" }));
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Release the id" }));
-    expect(await within(form).findByText(/No account holds this id/)).toBeTruthy();
+    await screen.findByText("1 to 50 of 58 on this core.");
+    expect(screen.queryByRole("heading", { name: "Release an external id" })).toBeNull();
   });
 
   it("[USRS8] lockdown read-only disables the acts; a missing permission hides one", async () => {
@@ -359,10 +392,7 @@ describe("[USRS] accounts module", () => {
     expect((within(box).getByRole("button", { name: "Erase the account" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("[USRS18] the external-id and home-core refusals of a newer core are read from their data", () => {
-    expect(isUnknownExtId(new ApiError(404, "unknown-resource", "Unknown resource", { id: "unknown-external-id" }))).toBe(true);
-    expect(isUnknownExtId(new ApiError(404, "unknown-resource", "Unknown external id"))).toBe(true);
-    expect(isUnknownExtId(new ApiError(404, "unknown-resource", "Unknown resource"))).toBe(false);
+  it("[USRS18] the home-core refusals of a newer core are read from their data", () => {
     expect(homeCoreUrlOf(new ApiError(400, "invalid-operation", "x", { homeCoreUrl: "https://core-b.mock.test/" }))).toBe("https://core-b.mock.test/");
     expect(homeCoreUrlOf(new ApiError(400, "invalid-parameters-format", "x", { homeCoreUrl: "https://core-b.mock.test/" }))).toBeNull();
   });
@@ -407,18 +437,4 @@ describe("[USRS] accounts module", () => {
     expect(erasureRefusal(op({ homeCoreUrl: "https://core-b.mock.test/" }))).toBeNull();
   });
 
-  it("[USRS12] external id release: a core whose admin gate refuses is said to need a local grant, not 'not held'", async () => {
-    const all = SERVER_PERMISSIONS.filter((p) => p !== "extId:release");
-    const api = renderShell("/users", { permissions: { owner: { "core-a": [...SERVER_PERMISSIONS], "core-b": [...all] } } });
-    await signIn();
-    const form = (await screen.findByRole("heading", { name: "Release an external id" })).closest("form") as HTMLElement;
-    fireEvent.change(within(form).getByLabelText("Namespace"), { target: { value: "school" } });
-    fireEvent.change(within(form).getByLabelText(/^Blinded value/), { target: { value: "blind-1" } });
-    fireEvent.change(within(form).getByLabelText(/^Reason/), { target: { value: "claimed by mistake" } });
-    fireEvent.click(within(form).getByRole("button", { name: "Release the id" }));
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Release the id" }));
-    expect(await within(form).findByText(/your grants do not allow it on core\(s\) core-b/)).toBeTruthy();
-    expect(within(form).queryByText(/No account holds this id/)).toBeNull();
-    expect(api.calls.filter((c) => c.endsWith("admin/ext-id/release"))).toEqual(["admin core-a admin/ext-id/release", "admin core-b admin/ext-id/release"]);
-  });
 });

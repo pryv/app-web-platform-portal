@@ -8,6 +8,8 @@
   "stepUpNeeded": "This act needs you to confirm your sign-in.",
   "notHere": "Your roles do not allow this on this core.",
   "tooMany": "Too many attempts: try again later.",
+  "unreachable": "Could not reach {{core}}: no answer came back (a network failure, or the core is down).",
+  "retry": "Try again",
   "hasDelegate": "This account has a delegate (or a pending delegation request): it gets no administrator role until it detaches its delegates (or cancels the request) from a sign-in of its own. Nothing was granted.",
   "list": {
     "caption": "Grants",
@@ -26,9 +28,11 @@
   },
   "revoke": {
     "short": "Revoke",
-    "button": "Revoke {{role}} of {{name}}",
+    "button": "Revoke {{role}} at {{scope}} of {{name}}",
     "title": "Revoke {{role}} of {{name}}?",
     "message": "{{name}} loses the role {{role}} at scope {{scope}} on every core, from its next request.",
+    "own": "This is your own grant: you lose it at your next request and may be signed out.",
+    "undo": "To give it back: Grant a role to an account, below.",
     "confirm": "Revoke",
     "done": "{{name}} no longer holds {{role}} at scope {{scope}}."
   },
@@ -40,7 +44,12 @@
     "confirmMessage": "Whoever enters this code with their account gets the role {{role}} at scope {{scope}}.",
     "confirmOwner": "Whoever enters this code with their account becomes an owner at scope {{scope}}, the role that grants and revokes administrator roles.",
     "done": "Code for {{role}} at scope {{scope}}, valid until {{at}}:",
-    "once": "Copy it now and give it to that person only: it is not shown again."
+    "panel": "New administrator code",
+    "once": "Copy it now and give it to that person only: it is not shown again. Once this panel is closed or the page left, nobody can read it back.",
+    "copy": "Copy",
+    "copied": "Copied to the clipboard.",
+    "copyFailed": "The browser refused to copy: select the code above and copy it.",
+    "close": "I have copied it, close"
   },
   "grant": {
     "title": "Grant a role to an account",
@@ -66,8 +75,9 @@
     "username": "Username",
     "grantRole": "Role",
     "grantScope": "Scope of the grant",
-    "expires": "Expires",
-    "expiresHint": "Empty: no expiry. An owner grant with an expiry does not keep the platform owned.",
+    "expires": "Expires (your local time)",
+    "expiresUtc": "That is {{at}}.",
+    "expiresHint":"Empty: no expiry. An owner grant with an expiry does not keep the platform owned.",
     "expiresInvalid": "A time in the future."
   }
 }

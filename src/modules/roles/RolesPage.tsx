@@ -8,19 +8,22 @@ import {
   Select,
   Table,
   TextInput,
+  Time,
+  formatTime,
   serverNames,
   useConfirm,
   usePortal,
   type ConfirmOptions,
   type CoreRef,
 } from "../../contract";
-import { SCOPE_RE, grantNotHere, homeCoreUrlOf, isLastOwner, when, type ClaimCode, type Grant, type RoleEntry } from "./api";
+import { SCOPE_RE, grantNotHere, homeCoreUrlOf, isLastOwner, isUnreachable, type ClaimCode, type Grant, type RoleEntry } from "./api";
 
 type Translate = ReturnType<typeof useTranslation>["t"];
 
 /** The text of a refusal, with the cases this page knows. */
-function refusal(err: unknown, t: Translate): string {
+function refusal(err: unknown, t: Translate, core?: string): string {
   if (isLastOwner(err)) return t("lastOwner");
+  if (isUnreachable(err)) return t("unreachable", { core: core ?? "" });
   if (err instanceof ApiError) {
     if (err.stepUpRequired || err.id === "step-up-cancelled") return t("stepUpNeeded");
     if (err.notHere) return t("notHere");
@@ -44,7 +47,7 @@ interface Row {
  */
 export default function RolesPage() {
   const { t } = useTranslation("roles");
-  const { api, context, core } = usePortal();
+  const { api, context, core, username: me } = usePortal();
   const permissions = context?.permissions ?? [];
   const canGrant = permissions.includes("roles:grant");
   const canMint = permissions.includes("claimCodes:mint") && (context?.capabilities.includes("claimCodes") ?? false);
@@ -60,11 +63,11 @@ export default function RolesPage() {
     api
       .admin<{ roles: RoleEntry[] }>("admin/roles")
       .then((body) => live && setListed({ key, rows: body.roles }))
-      .catch((err: unknown) => live && setListed({ key, error: refusal(err, t) }));
+      .catch((err: unknown) => live && setListed({ key, error: refusal(err, t, core?.id) }));
     return () => {
       live = false;
     };
-  }, [api, key, t]);
+  }, [api, key, t, core?.id]);
   const current = listed?.key === key ? listed : null;
 
   const rows: Row[] = (current?.rows ?? []).flatMap((entry) =>
@@ -73,11 +76,21 @@ export default function RolesPage() {
 
   async function revoke(row: Row) {
     const name = row.entry.username ?? row.entry.userId;
+    const own = me != null && row.entry.username === me;
+    // An owner grant, or the administrator's own grant, may lock people out: the name is typed.
+    const typed = own || row.grant.role === "owner";
     const ok = await confirm({
       title: t("revoke.title", { role: row.grant.role, name }),
-      message: t("revoke.message", { role: row.grant.role, scope: row.grant.scope, name }),
+      message: (
+        <>
+          <p className="mb-2">{t("revoke.message", { role: row.grant.role, scope: row.grant.scope, name })}</p>
+          {own && <p className="mb-2 font-medium">{t("revoke.own")}</p>}
+          <p>{t("revoke.undo")}</p>
+        </>
+      ),
       confirmLabel: t("revoke.confirm"),
       tone: "danger",
+      typeToConfirm: typed ? name : undefined,
     });
     if (!ok) return;
     setNotice(null);
@@ -87,7 +100,7 @@ export default function RolesPage() {
       setNotice({ tone: "success", text: t("revoke.done", { role: row.grant.role, scope: row.grant.scope, name }) });
       reload();
     } catch (err) {
-      setNotice({ tone: "danger", text: refusal(err, t) });
+      setNotice({ tone: "danger", text: refusal(err, t, core?.id) });
     }
   }
 
@@ -95,10 +108,17 @@ export default function RolesPage() {
     <section>
       {dialog}
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
-      <p className="mb-4 text-muted">{t("intro")}</p>
+      <p className="mb-4 max-w-prose text-muted">{t("intro")}</p>
       {notice != null && <Notice tone={notice.tone}>{notice.text}</Notice>}
       {current == null && <p role="status">{t("loading")}</p>}
-      {current?.error != null && <Notice tone="danger">{current.error}</Notice>}
+      {current?.error != null && (
+        <Notice tone="danger">
+          <p>{current.error}</p>
+          <Button variant="secondary" className="mt-2" onClick={reload}>
+            {t("retry")}
+          </Button>
+        </Notice>
+      )}
       {current?.rows != null && (
         <Table<Row>
           caption={t("list.caption")}
@@ -123,14 +143,19 @@ export default function RolesPage() {
               render: (r) => (r.grant.scopeState === "orphan" ? `${r.grant.scope} (${t("list.orphan")})` : r.grant.scope),
             },
             { key: "via", header: t("col.via"), render: (r) => `${r.grant.via} (${r.grant.grantedBy})` },
-            { key: "grantedAt", header: t("col.grantedAt"), render: (r) => when(r.grant.grantedAt, "-") },
-            { key: "expiresAt", header: t("col.expires"), render: (r) => when(r.grant.expiresAt, t("never")) },
+            { key: "grantedAt", header: t("col.grantedAt"), render: (r) => <Time ms={r.grant.grantedAt} /> },
+            { key: "expiresAt", header: t("col.expires"), render: (r) => <Time ms={r.grant.expiresAt} fallback={t("never")} /> },
             {
               key: "actions",
               header: <span className="sr-only">{t("col.actions")}</span>,
+              label: t("col.actions"),
               render: (r) =>
                 canGrant ? (
-                  <Button variant="secondary" onClick={() => void revoke(r)} aria-label={t("revoke.button", { role: r.grant.role, name: r.entry.username ?? r.entry.userId })}>
+                  <Button
+                    variant="danger-outline"
+                    onClick={() => void revoke(r)}
+                    aria-label={t("revoke.button", { role: r.grant.role, scope: r.grant.scope, name: r.entry.username ?? r.entry.userId })}
+                  >
                     {t("revoke.short")}
                   </Button>
                 ) : null,
@@ -147,7 +172,7 @@ export default function RolesPage() {
 /** Invite an administrator: a one-time code for a role at a scope (`POST /system/admin/claim-codes`). */
 function InviteForm(props: { confirm: (options: ConfirmOptions) => Promise<boolean> }) {
   const { t } = useTranslation("roles");
-  const { api } = usePortal();
+  const { api, core } = usePortal();
   const [role, setRole] = useState("viewer");
   const [scope, setScope] = useState("platform");
   const [ttl, setTtl] = useState("");
@@ -181,7 +206,7 @@ function InviteForm(props: { confirm: (options: ConfirmOptions) => Promise<boole
       });
       setMinted(answer.claimCode);
     } catch (err) {
-      setError(refusal(err, t));
+      setError(refusal(err, t, core?.id));
     } finally {
       setBusy(false);
     }
@@ -192,17 +217,9 @@ function InviteForm(props: { confirm: (options: ConfirmOptions) => Promise<boole
       <h2 id="roles-invite" className="mb-2 text-lg font-medium">
         {t("invite.title")}
       </h2>
-      <p className="mb-3 text-muted">{t("invite.intro")}</p>
+      <p className="mb-3 max-w-prose text-muted">{t("invite.intro")}</p>
       {error != null && <Notice tone="danger">{error}</Notice>}
-      {minted != null && (
-        <Notice tone="success">
-          <p>{t("invite.done", { role: minted.role, scope: minted.scope, at: when(minted.expiresAt, "-") })}</p>
-          <p className="mt-1 font-mono text-lg" data-testid="claim-code">
-            {minted.code}
-          </p>
-          <p className="mt-1 text-sm">{t("invite.once")}</p>
-        </Notice>
-      )}
+      {minted != null && <OneTimeCode code={minted} onClose={() => setMinted(null)} />}
       <FormField label={t("field.role")}>
         <Select value={role} onChange={(e) => setRole(e.target.value)}>
           {serverNames.roles.map((r) => (
@@ -218,10 +235,46 @@ function InviteForm(props: { confirm: (options: ConfirmOptions) => Promise<boole
       <FormField label={t("field.ttl")} hint={t("field.ttlHint")} error={ttlOk ? null : t("field.ttlInvalid")}>
         <TextInput value={ttl} onChange={(e) => setTtl(e.target.value)} inputMode="numeric" autoComplete="off" />
       </FormField>
-      <Button type="submit" disabled={busy || !scopeOk || !ttlOk}>
+      <Button type="submit" disabled={busy || !scopeOk || !ttlOk || minted != null}>
         {t("invite.submit")}
       </Button>
     </form>
+  );
+}
+
+/** The administrator code just made: shown once, with a copy action; gone when closed or when the page is left. */
+function OneTimeCode(props: { code: ClaimCode; onClose: () => void }) {
+  const { t } = useTranslation("roles");
+  const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
+  const { code } = props;
+  const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
+  return (
+    <div role="region" aria-label={t("invite.panel")} className="mb-4 rounded border border-danger bg-card p-4">
+      <p>{t("invite.done", { role: code.role, scope: code.scope, at: formatTime(code.expiresAt) })}</p>
+      <p className="mt-1 font-mono text-lg break-all" data-testid="claim-code">
+        {code.code}
+      </p>
+      <Notice tone="warning">{t("invite.once")}</Notice>
+      {copy === "copied" && <p role="status" className="mb-2 text-sm">{t("invite.copied")}</p>}
+      {copy === "failed" && <p role="status" className="mb-2 text-sm">{t("invite.copyFailed")}</p>}
+      <div className="flex flex-wrap gap-2">
+        {clipboard != null && (
+          <Button
+            onClick={() => {
+              clipboard.writeText(code.code).then(
+                () => setCopy("copied"),
+                () => setCopy("failed"),
+              );
+            }}
+          >
+            {t("invite.copy")}
+          </Button>
+        )}
+        <Button variant="secondary" onClick={props.onClose}>
+          {t("invite.close")}
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -269,7 +322,7 @@ function GrantForm(props: { onGranted: () => void; confirm: (options: ConfirmOpt
     const name = username.trim().toLowerCase();
     const ok = await props.confirm({
       title: t("grant.confirmTitle", { role, name }),
-      message: t("grant.confirmMessage", { role, scope: scope.trim(), name, at: when(expiresAt, t("never")) }),
+      message: t("grant.confirmMessage", { role, scope: scope.trim(), name, at: formatTime(expiresAt, { fallback: t("never") }) }),
       confirmLabel: t("grant.submit"),
     });
     if (!ok) return;
@@ -294,7 +347,7 @@ function GrantForm(props: { onGranted: () => void; confirm: (options: ConfirmOpt
           const why = grantNotHere(err);
           text = t(why === "account" ? "grant.notOnCore" : why === "gate" ? "grant.notAllowedOn" : "grant.notOnCoreOrNotAllowed", { name, core: looked.home.id });
         }
-      } else text = refusal(err, t);
+      } else text = refusal(err, t, looked?.home.id ?? core?.id);
       setNotice({ tone: "danger", text });
     } finally {
       setBusy(false);
@@ -306,7 +359,7 @@ function GrantForm(props: { onGranted: () => void; confirm: (options: ConfirmOpt
       <h2 id="roles-grant" className="mb-2 text-lg font-medium">
         {t("grant.title")}
       </h2>
-      <p className="mb-3 text-muted">{t("grant.intro")}</p>
+      <p className="mb-3 max-w-prose text-muted">{t("grant.intro")}</p>
       {notice != null && <Notice tone={notice.tone}>{notice.text}</Notice>}
       <FormField label={t("field.username")}>
         <TextInput value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" required />
@@ -323,7 +376,16 @@ function GrantForm(props: { onGranted: () => void; confirm: (options: ConfirmOpt
       <FormField label={t("field.grantScope")} hint={t("field.scopeHint")} error={scopeOk ? null : t("field.scopeInvalid")}>
         <TextInput value={scope} onChange={(e) => setScope(e.target.value)} autoComplete="off" />
       </FormField>
-      <FormField label={t("field.expires")} hint={t("field.expiresHint")} error={expiresOk ? null : t("field.expiresInvalid")}>
+      <FormField
+        label={t("field.expires")}
+        hint={
+          <>
+            {expiresAt != null && Number.isFinite(expiresAt) && <span className="block" data-testid="expires-utc">{t("field.expiresUtc", { at: formatTime(expiresAt) })}</span>}
+            {t("field.expiresHint")}
+          </>
+        }
+        error={expiresOk ? null : t("field.expiresInvalid")}
+      >
         <TextInput type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} />
       </FormField>
       <Button type="submit" disabled={busy || username.trim() === "" || !scopeOk || !expiresOk}>

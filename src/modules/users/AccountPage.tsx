@@ -1,15 +1,16 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { ApiError, Button, FormField, Notice, Table, TextArea, useConfirm, usePortal, useSelection, type CoreRef } from "../../contract";
+import { ApiError, Button, Checkbox, FormField, Notice, Table, TextArea, formatTimeS, useConfirm, usePortal, useSelection, type CoreRef } from "../../contract";
 import {
   USERNAME_RE,
   coreAt,
   erasureRefusal,
   homeCoreUrlOf,
   isRedirect,
+  isUnreachable,
   refusalReason,
-  whenSeconds,
+  storageParts,
   type AutoDeletionReset,
   type ErasureAnswer,
   type UserInfo,
@@ -17,13 +18,15 @@ import {
 
 type Translate = ReturnType<typeof useTranslation>["t"];
 
-function refusal(err: unknown, t: Translate): string {
+function refusal(err: unknown, t: Translate, core: CoreRef): string {
   if (isRedirect(err) || homeCoreUrlOf(err) != null) return t("account.otherCore");
+  if (isUnreachable(err)) return t("account.unreachable", { core: core.id });
   if (err instanceof ApiError) {
     if (err.stepUpRequired || err.id === "step-up-cancelled") return t("stepUpNeeded");
     if (err.notHere) return t("account.notHere");
+    return err.message;
   }
-  return err instanceof Error ? err.message : String(err);
+  return t("account.failed", { message: err instanceof Error ? err.message : String(err) });
 }
 
 function Card(props: { title: string; children: ReactNode }) {
@@ -102,13 +105,14 @@ function Information(props: { core: CoreRef; username: string }) {
     api
       .adminOn<{ userInfo: UserInfo }>(props.core, `user-info/${encodeURIComponent(props.username)}`)
       .then((body) => setState({ info: body.userInfo }))
-      .catch((err: unknown) => setState({ error: refusal(err, t) }));
+      .catch((err: unknown) => setState({ error: refusal(err, t, props.core) }));
   };
   const info = state?.info;
   const storage = info?.storageUsed;
+  const parts = storageParts(storage);
   return (
     <Card title={t("info.title")}>
-      <p className="mb-2 text-muted">{t("info.recorded")}</p>
+      <p className="mb-2 max-w-prose text-muted">{t("info.recorded")}</p>
       {state?.error != null && <Notice tone="danger">{state.error}</Notice>}
       {info == null ? (
         <Button variant="secondary" onClick={read} disabled={state?.busy === true}>
@@ -118,19 +122,19 @@ function Information(props: { core: CoreRef; username: string }) {
         <>
           <dl className="mb-3 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
             <dt className="font-medium">{t("info.lastAccess")}</dt>
-            <dd>{whenSeconds(info.lastAccess, t("info.never"))}</dd>
+            <dd>{formatTimeS(info.lastAccess, { fallback: t("info.never") })}</dd>
             <dt className="font-medium">{t("info.callsTotal")}</dt>
             <dd>{info.callsTotal}</dd>
-            {storage != null && typeof storage === "object" ? (
-              Object.entries(storage).map(([k, v]) => (
-                <div key={k} className="contents">
-                  <dt className="font-medium">{t("info.storage", { what: k })}</dt>
-                  <dd>{String(v)}</dd>
+            {parts.length > 0 ? (
+              parts.map((p) => (
+                <div key={p.name} className="contents">
+                  <dt className="font-medium">{t("info.storagePart", { what: p.part == null ? p.name : t(`storage.${p.part}`) })}</dt>
+                  <dd>{p.text}</dd>
                 </div>
               ))
             ) : (
               <>
-                <dt className="font-medium">{t("info.storage", { what: "" })}</dt>
+                <dt className="font-medium">{t("info.storage")}</dt>
                 <dd>{String(storage ?? "-")}</dd>
               </>
             )}
@@ -158,7 +162,12 @@ function ResetMfa(props: { core: CoreRef; username: string; locked: boolean }) {
   async function reset() {
     const ok = await confirm({
       title: t("mfa.confirmTitle", { username: props.username }),
-      message: t("mfa.confirmMessage", { username: props.username }),
+      message: (
+        <>
+          <p className="mb-2">{t("mfa.confirmMessage", { username: props.username })}</p>
+          <p>{t("mfa.undo")}</p>
+        </>
+      ),
       confirmLabel: t("mfa.submit"),
       tone: "danger",
     });
@@ -168,15 +177,15 @@ function ResetMfa(props: { core: CoreRef; username: string; locked: boolean }) {
       await api.adminOn(props.core, `users/${encodeURIComponent(props.username)}/mfa`, { method: "DELETE" });
       setNotice({ tone: "success", text: t("mfa.done", { username: props.username }) });
     } catch (err) {
-      setNotice({ tone: "danger", text: refusal(err, t) });
+      setNotice({ tone: "danger", text: refusal(err, t, props.core) });
     }
   }
   return (
     <Card title={t("mfa.title")}>
       {dialog}
-      <p className="mb-2 text-muted">{t("mfa.intro")}</p>
+      <p className="mb-2 max-w-prose text-muted">{t("mfa.intro")}</p>
       {notice != null && <Notice tone={notice.tone}>{notice.text}</Notice>}
-      <Button variant="danger" onClick={() => void reset()} disabled={props.locked}>
+      <Button variant="danger-outline" onClick={() => void reset()} disabled={props.locked}>
         {t("mfa.submit")}
       </Button>
     </Card>
@@ -220,7 +229,7 @@ function ClearAutoDeletion(props: { core: CoreRef; username: string; locked: boo
       const why = refusalReason(err);
       if (why === "date-schedule" || why === "erasure-in-progress") setError(t(`autoDeletion.${why}`));
       else if (err instanceof ApiError && err.status === 409) setError(t("autoDeletion.claimed"));
-      else setError(refusal(err, t));
+      else setError(refusal(err, t, props.core));
     } finally {
       setBusy(false);
     }
@@ -230,16 +239,16 @@ function ClearAutoDeletion(props: { core: CoreRef; username: string; locked: boo
     <Card title={t("autoDeletion.title")}>
       {dialog}
       <form onSubmit={submit}>
-        <p className="mb-2 text-muted">{t("autoDeletion.intro")}</p>
+        <p className="mb-2 max-w-prose text-muted">{t("autoDeletion.intro")}</p>
         {error != null && <Notice tone="danger">{error}</Notice>}
         {result != null && (
           <Notice tone="success">
             <p>{t(result.cleared ? "autoDeletion.cleared" : "autoDeletion.unchanged")}</p>
             <p className="text-sm">
-              {t("autoDeletion.was", { mode: result.was.mode, action: result.was.action, at: whenSeconds(result.was.deleteAt, "-") })}
+              {t("autoDeletion.was", { mode: result.was.mode, action: result.was.action, at: formatTimeS(result.was.deleteAt) })}
             </p>
             <p className="text-sm">
-              {t("autoDeletion.now", { mode: result.autoDeletion.mode, action: result.autoDeletion.action, at: whenSeconds(result.autoDeletion.deleteAt, "-") })}
+              {t("autoDeletion.now", { mode: result.autoDeletion.mode, action: result.autoDeletion.action, at: formatTimeS(result.autoDeletion.deleteAt) })}
             </p>
             <p className="text-sm">{t(`autoDeletion.notified.${result.notified}`)}</p>
           </Notice>
@@ -247,10 +256,7 @@ function ClearAutoDeletion(props: { core: CoreRef; username: string; locked: boo
         <FormField label={t("autoDeletion.reason")} hint={t("autoDeletion.reasonHint")}>
           <TextArea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} rows={2} disabled={props.locked} />
         </FormField>
-        <label className="mb-3 flex items-start gap-2">
-          <input type="checkbox" checked={removeSetting} onChange={(e) => setRemoveSetting(e.target.checked)} disabled={props.locked} />
-          <span>{t("autoDeletion.removeSetting")}</span>
-        </label>
+        <Checkbox className="mb-3 max-w-prose" label={t("autoDeletion.removeSetting")} checked={removeSetting} onChange={(e) => setRemoveSetting(e.target.checked)} disabled={props.locked} />
         <Button type="submit" disabled={busy || props.locked || reason.trim() === ""}>
           {t("autoDeletion.submit")}
         </Button>
@@ -281,7 +287,7 @@ function RemoveRegistration(props: { core: CoreRef; username: string; locked: bo
       setPreviewed(true);
       setNotice({ tone: "info", text: t("registration.previewed", { username: props.username }) });
     } catch (err) {
-      setNotice({ tone: "danger", text: refusal(err, t) });
+      setNotice({ tone: "danger", text: refusal(err, t, props.core) });
     }
   }
 
@@ -299,20 +305,20 @@ function RemoveRegistration(props: { core: CoreRef; username: string; locked: bo
       setNotice({ tone: "success", text: t("registration.done", { username: props.username }) });
       setPreviewed(false);
     } catch (err) {
-      setNotice({ tone: "danger", text: refusal(err, t) });
+      setNotice({ tone: "danger", text: refusal(err, t, props.core) });
     }
   }
 
   return (
     <Card title={t("registration.title")}>
       {dialog}
-      <p className="mb-2 text-muted">{t("registration.intro")}</p>
+      <p className="mb-2 max-w-prose text-muted">{t("registration.intro")}</p>
       {notice != null && <Notice tone={notice.tone}>{notice.text}</Notice>}
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" onClick={() => void preview()} disabled={props.locked}>
           {t("registration.preview")}
         </Button>
-        <Button variant="danger" onClick={() => void remove()} disabled={props.locked || !previewed}>
+        <Button variant="danger-outline" onClick={() => void remove()} disabled={props.locked || !previewed}>
           {t("registration.submit")}
         </Button>
       </div>
@@ -380,7 +386,7 @@ function EraseAccount(props: { core: CoreRef; username: string; locked: boolean 
     if (err instanceof ApiError && err.id === "home-core-not-listed") return { tone: "danger", text: err.message };
     if (err instanceof ApiError && err.status === 403 && err.id?.startsWith("admin-lockdown")) return { tone: "danger", text: t("readOnly") };
     if (err instanceof ApiError && err.notHere) return { tone: "danger", text: t("erase.notHere") };
-    return { tone: "danger", text: refusal(err, t) };
+    return { tone: "danger", text: refusal(err, t, props.core) };
   }
 
   async function check() {
@@ -439,7 +445,7 @@ function EraseAccount(props: { core: CoreRef; username: string; locked: boolean 
   return (
     <Card title={t("erase.title")}>
       {dialog}
-      <p className="mb-2 text-muted">{t("erase.intro")}</p>
+      <p className="mb-2 max-w-prose text-muted">{t("erase.intro")}</p>
       {notice != null && <Notice tone={notice.tone}>{notice.text}</Notice>}
       {erased != null ? (
         <Notice tone="success">{t("erase.done", { username: erased })}</Notice>
@@ -457,7 +463,7 @@ function EraseAccount(props: { core: CoreRef; username: string; locked: boolean 
             <Button variant="secondary" onClick={() => void check()} disabled={props.locked || busy}>
               {t("erase.check")}
             </Button>
-            <Button variant="danger" onClick={() => void erase()} disabled={props.locked || busy || checked == null}>
+            <Button variant="danger-outline" onClick={() => void erase()} disabled={props.locked || busy || checked == null}>
               {t("erase.submit")}
             </Button>
           </div>

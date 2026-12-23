@@ -67,17 +67,35 @@ export function isRedirect(err: unknown): boolean {
   return err instanceof ApiError && err.status === 0 && err.id === "redirected";
 }
 
+/** No answer from the core at all (a network failure, status 0): not a refusal. */
+export function isUnreachable(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 0 && err.id === "unreachable";
+}
+
+/** A size in bytes, in the largest unit that keeps it at 1 or more (1024 per step). */
+export function bytes(n: number): string {
+  const units = ["bytes", "KB", "MB", "GB", "TB"];
+  let v = n;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i += 1;
+  }
+  return `${i === 0 ? v : Number(v.toFixed(1))} ${units[i]}`;
+}
+
 /**
- * The release method's own refusal: no account of the platform holds this
- * id (404, `data.id: unknown-external-id`; a core release before it said so
- * in its message only, `Unknown external id`). The admin gate of a core
- * answers a 404 too (`Unknown resource`): that one only says "not with your
- * grants on this core".
+ * The parts of an account's `storageUsed`, labelled: `dbDocuments` is a count
+ * of records (streams and events), `attachedFiles` a size in bytes. A part
+ * the portal does not know keeps its name and its value.
  */
-export function isUnknownExtId(err: unknown): boolean {
-  if (!(err instanceof ApiError) || err.status !== 404) return false;
-  if ((err.data as { id?: unknown } | null)?.id === "unknown-external-id") return true;
-  return err.id === "unknown-resource" && /external id/i.test(err.message);
+export function storageParts(value: unknown): Array<{ part: "records" | "files" | null; name: string; text: string }> {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) return [];
+  return Object.entries(value as Record<string, unknown>).map(([name, v]) => {
+    if (name === "dbDocuments" && typeof v === "number") return { part: "records", name, text: String(v) };
+    if (name === "attachedFiles" && typeof v === "number") return { part: "files", name, text: bytes(v) };
+    return { part: null, name, text: typeof v === "object" ? JSON.stringify(v) : String(v) };
+  });
 }
 
 /**
@@ -137,8 +155,4 @@ export function refusalReason(err: unknown): string | null {
   if (!(err instanceof ApiError)) return null;
   const reason = (err.data as { reason?: unknown } | null)?.reason;
   return typeof reason === "string" ? reason : null;
-}
-
-export function whenSeconds(s: number | null | undefined, never: string): string {
-  return s == null || s === 0 ? never : new Date(s * 1000).toISOString().replace("T", " ").slice(0, 16) + " UTC";
 }

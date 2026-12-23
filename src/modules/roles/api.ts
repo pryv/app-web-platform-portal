@@ -39,6 +39,11 @@ export function isLastOwner(err: unknown): boolean {
   return err instanceof ApiError && err.status === 400 && (err.data as { id?: unknown } | null)?.id === "last-owner";
 }
 
+/** No answer from the core at all (a network failure, status 0): not a refusal. */
+export function isUnreachable(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 0 && err.id === "unreachable";
+}
+
 /** The home core named by a by-username read sent elsewhere (400 `invalid-operation`, data `{ homeCoreUrl }`). */
 export function homeCoreUrlOf(err: unknown): string | null {
   if (!(err instanceof ApiError) || err.id !== "invalid-operation") return null;
@@ -58,8 +63,4 @@ export function grantNotHere(err: unknown): "account" | "gate" | null {
   if (/^Unknown account\b/.test(err.message)) return "account";
   if (err.message === "Unknown resource") return "gate";
   return null;
-}
-
-export function when(ms: number | null | undefined, never: string): string {
-  return ms == null ? never : new Date(ms).toISOString().replace("T", " ").slice(0, 16) + " UTC";
 }

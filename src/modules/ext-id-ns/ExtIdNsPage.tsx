@@ -1,12 +1,15 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, Button, FormField, Notice, Select, Table, TextInput, useConfirm, usePortal, type Column } from "../../contract";
+import { ApiError, Button, FormField, Notice, Select, Table, TextInput, Time, useConfirm, usePortal, type Column } from "../../contract";
+import { isUnreachable } from "./api";
+import ExtIdRelease from "./ExtIdRelease";
 
 /**
  * Namespaces of external ids (`GET / PUT / DELETE /system/admin/ext-id-ns`):
  * a namespace is created with a server-made salt that never changes nor is
- * answered; its label and default mode can be changed; deleting one that
- * accounts still use needs a second, typed confirmation (`?force=true`).
+ * answered; its label and default mode can be changed; a deletion is typed,
+ * and one that accounts still use needs a second, typed confirmation
+ * (`?force=true`). Below, the release of one external id (platform-wide).
  */
 
 interface Namespace {
@@ -38,17 +41,26 @@ export default function ExtIdNsPage() {
     api
       .admin<{ namespaces?: Namespace[] }>("admin/ext-id-ns")
       .then((body) => live && setResult({ key, rows: Array.isArray(body?.namespaces) ? body.namespaces : [] }))
-      .catch((err: unknown) => live && setResult({ key, error: err instanceof Error ? err.message : String(err) }));
+      .catch(
+        (err: unknown) =>
+          live && setResult({ key, error: isUnreachable(err) ? t("error.unreachable", { core: coreId ?? "" }) : t("error.load", { message: err instanceof Error ? err.message : String(err) }) }),
+      );
     return () => {
       live = false;
     };
-  }, [api, key]);
+  }, [api, key, t, coreId]);
   const current = result?.key === key ? result : null;
 
   const failed = (err: unknown) =>
     setMessage({
       tone: "danger",
-      text: err instanceof ApiError && err.status === 404 ? t("error.notHere") : t("error.other", { message: err instanceof Error ? err.message : String(err) }),
+      text: isUnreachable(err)
+        ? t("error.unreachable", { core: coreId ?? "" })
+        : err instanceof ApiError && err.status === 404
+          ? t("error.notHere")
+          : err instanceof ApiError
+            ? t("error.other", { message: err.message })
+            : t("error.failed", { message: err instanceof Error ? err.message : String(err) }),
     });
 
   async function save(ev: FormEvent) {
@@ -84,7 +96,20 @@ export default function ExtIdNsPage() {
 
   async function remove(ns: Namespace) {
     const path = `admin/ext-id-ns/${encodeURIComponent(ns.namespace)}`;
-    const ok = await confirm({ title: t("confirm.deleteTitle", { namespace: ns.namespace }), message: t("confirm.deleteBody"), confirmLabel: t("confirm.delete"), tone: "danger" });
+    // Platform-wide, and its salt goes with it: the name is typed.
+    const ok = await confirm({
+      title: t("confirm.deleteTitle", { namespace: ns.namespace }),
+      message: (
+        <>
+          <p className="mb-2">{t("confirm.deleteBody")}</p>
+          <p className="mb-2">{t("confirm.deleteLinked")}</p>
+          <p>{t("confirm.cannotUndo")}</p>
+        </>
+      ),
+      confirmLabel: t("confirm.delete"),
+      tone: "danger",
+      typeToConfirm: ns.namespace,
+    });
     if (!ok) return;
     setBusy(true);
     setMessage(null);
@@ -96,7 +121,12 @@ export default function ExtIdNsPage() {
         // Accounts still hold ids of this namespace: say what forcing does, typed.
         const force = await confirm({
           title: t("confirm.forceTitle", { namespace: ns.namespace }),
-          message: t("confirm.forceBody"),
+          message: (
+            <>
+              <p className="mb-2">{t("confirm.forceBody")}</p>
+              <p>{t("confirm.cannotUndo")}</p>
+            </>
+          ),
           confirmLabel: t("confirm.force"),
           tone: "danger",
           typeToConfirm: ns.namespace,
@@ -117,7 +147,7 @@ export default function ExtIdNsPage() {
     { key: "namespace", header: t("col.namespace"), render: (n) => <code>{n.namespace}</code> },
     { key: "label", header: t("col.label") },
     { key: "defaultMode", header: t("col.mode"), render: (n) => t(`mode.${n.defaultMode}`, { defaultValue: n.defaultMode }) },
-    { key: "createdAt", header: t("col.created"), render: (n) => new Date(n.createdAt * 1000).toLocaleDateString() },
+    { key: "createdAt", header: t("col.created"), render: (n) => <Time ms={typeof n.createdAt === "number" ? n.createdAt * 1000 : null} /> },
     {
       key: "actions",
       header: t("col.actions"),
@@ -132,7 +162,7 @@ export default function ExtIdNsPage() {
             >
               {t("action.edit")}
             </Button>
-            <Button variant="secondary" disabled={busy} aria-label={t("action.deleteNs", { namespace: n.namespace })} onClick={() => remove(n)}>
+            <Button variant="danger-outline" disabled={busy} aria-label={t("action.deleteNs", { namespace: n.namespace })} onClick={() => remove(n)}>
               {t("action.delete")}
             </Button>
           </span>
@@ -146,10 +176,17 @@ export default function ExtIdNsPage() {
     <section>
       {dialog}
       <h1 className="mb-1 text-2xl font-medium">{t("title")}</h1>
-      <p className="mb-3 text-muted">{t("intro")}</p>
+      <p className="mb-3 max-w-prose text-muted">{t("intro")}</p>
       {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
       {current == null && <p role="status">{t("loading")}</p>}
-      {current?.error != null && <Notice tone="danger">{t("error.load", { message: current.error })}</Notice>}
+      {current?.error != null && (
+        <Notice tone="danger">
+          <p>{current.error}</p>
+          <Button variant="secondary" className="mt-2" onClick={() => setRound((r) => r + 1)}>
+            {t("action.retry")}
+          </Button>
+        </Notice>
+      )}
       {current?.rows != null && (
         <>
           <Table columns={columns} rows={current.rows} rowKey={(n) => n.namespace} empty={t("none")} />
@@ -181,15 +218,16 @@ export default function ExtIdNsPage() {
             </Select>
           </FormField>
           <div className="flex gap-2">
-            <Button type="submit" disabled={busy}>
-              {t("action.save")}
-            </Button>
             <Button variant="secondary" onClick={() => setForm(null)}>
               {t("action.cancel")}
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {t("action.save")}
             </Button>
           </div>
         </form>
       )}
+      <ExtIdRelease />
     </section>
   );
 }

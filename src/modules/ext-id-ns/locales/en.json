@@ -23,7 +23,8 @@
     "delete": "Delete",
     "deleteNs": "Delete {{namespace}}",
     "save": "Save",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "retry": "Try again"
   },
   "formNew": "New namespace",
   "formEdit": "Namespace {{namespace}}",
@@ -43,11 +44,34 @@
     "updateBody": "Its label and default mode ({{mode}}) change on every core; the linked ids stay.",
     "update": "Change",
     "deleteTitle": "Delete the namespace {{namespace}}?",
-    "deleteBody": "Apps can no longer link ids of this namespace.",
+    "deleteBody": "It is deleted on every core: apps can no longer link ids of this namespace, and its salt is gone. A namespace created again under this name gets a new salt.",
+    "deleteLinked": "Accounts already linked: when accounts still hold ids of this namespace, the core keeps it and this page asks again, typed, before forcing the deletion. When none does, no account is touched.",
+    "cannotUndo": "This cannot be undone.",
     "delete": "Delete",
     "forceTitle": "Accounts still hold ids of {{namespace}}",
     "forceBody": "Deleting it anyway loses its salt: the ids linked to accounts can never be matched again, even if a namespace of the same name is created later.",
     "force": "Delete anyway"
+  },
+  "release": {
+    "title": "Release an external id",
+    "intro": "When an external id was claimed by the wrong account: the account that held it is told (by mail when mail is configured) and gets an entry in its own trail. The answer never names that account. The id is looked up on every core: the one holding the account releases it.",
+    "readOnly": "The operator locked external ids on this core: an id cannot be released here.",
+    "namespace": "Namespace",
+    "blindedValue": "Blinded value",
+    "blindedHint": "The blinded form of the id, as the namespace's apps send it.",
+    "reason": "Reason",
+    "reasonHint": "Sent to the account that held the id (at most 500 characters).",
+    "submit": "Release the id",
+    "confirmTitle": "Release this external id?",
+    "confirmMessage": "The account holding this id in {{namespace}} loses it and is told why. This cannot be undone.",
+    "doneMail": "Released on core {{core}}; its former holder was told by mail.",
+    "doneAudit": "Released on core {{core}}; recorded in its former holder's trail (no mail on this platform).",
+    "notHeld": "No account holds this id (answer of core {{core}}).",
+    "needsLocalGrant_one": "Not released: your grants do not allow it on core {{cores}} (it needs a grant made on that core), and no other core you can reach released it.",
+    "needsLocalGrant_other": "Not released: your grants do not allow it on cores {{cores}} (each needs a grant made on that core), and no other core you can reach released it.",
+    "couldNotReach_one": "Could not reach core {{cores}}: it may hold the id.",
+    "couldNotReach_other": "Could not reach cores {{cores}}: one of them may hold the id.",
+    "unreachable": "The id is held on a core you cannot reach from here."
   },
   "done": {
     "created": "{{namespace}} created.",
@@ -58,6 +82,8 @@
     "load": "The namespaces could not be read: {{message}}",
     "name": "The name is 2 to 63 lowercase letters, digits and '-', starting with a letter or a digit.",
     "notHere": "Your roles do not let you do this on this core.",
-    "other": "The core refused: {{message}}"
+    "unreachable": "Could not reach {{core}}: no answer came back (a network failure, or the core is down).",
+    "other": "The core refused: {{message}}",
+    "failed": "The call failed: {{message}}"
   }
 }

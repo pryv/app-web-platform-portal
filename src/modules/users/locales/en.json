@@ -24,30 +24,21 @@
     "core": "Core",
     "storageUsed": "Storage used"
   },
+  "storage": {
+    "records": "Records (streams and events)",
+    "files": "Attached files"
+  },
   "list": {
     "empty": "No account.",
+    "none": "No account on this core.",
+    "noneMatch": "No account starts with {{prefix}} on this core.",
     "all": "All {{total}} matching accounts on this core.",
     "count": "{{total}} matching accounts on this core.",
     "range": "{{from}} to {{to}} of {{total}} on this core.",
     "previous": "Previous page",
-    "next": "Next page"
-  },
-  "extId": {
-    "title": "Release an external id",
-    "intro": "When an external id was claimed by the wrong account: the account that held it is told (by mail when mail is configured) and gets an entry in its own trail. The answer never names that account.",
-    "namespace": "Namespace",
-    "blindedValue": "Blinded value",
-    "blindedHint": "The blinded form of the id, as the namespace's apps send it.",
-    "reason": "Reason",
-    "reasonHint": "Sent to the account that held the id (at most 500 characters).",
-    "submit": "Release the id",
-    "confirmTitle": "Release this external id?",
-    "confirmMessage": "The account holding this id in {{namespace}} loses it and is told why.",
-    "doneMail": "Released on core {{core}}; its former holder was told by mail.",
-    "doneAudit": "Released on core {{core}}; recorded in its former holder's trail (no mail on this platform).",
-    "notHeld": "No account holds this id (answer of core {{core}}).",
-    "needsLocalGrant": "Not released: your grants do not allow it on core(s) {{cores}} (it needs a grant made on that core), and no other core you can reach released it.",
-    "unreachable": "The id is held on a core you cannot reach from here."
+    "previousOf": "Previous page of {{core}}",
+    "next": "Next page",
+    "nextOf": "Next page of {{core}}"
   },
   "account": {
     "back": "All accounts",
@@ -58,7 +49,9 @@
     "badName": "This is not an account name: pick the account again from the list of accounts.",
     "otherCoreHint": "This is not your current core: the core decides what your roles allow there.",
     "notHere": "Refused on this core: your roles do not allow this here (it needs a grant made on this core), or the account is not on this core.",
-    "otherCore": "This account lives on another core: open it from that core's section of the list."
+    "otherCore": "This account lives on another core: open it from that core's section of the list.",
+    "unreachable": "Could not reach {{core}}: no answer came back (a network failure, or the core is down).",
+    "failed": "The call failed: {{message}}"
   },
   "info": {
     "title": "Information",
@@ -67,8 +60,9 @@
     "lastAccess": "Last use",
     "never": "never",
     "callsTotal": "API calls",
-    "storage": "Storage used {{what}}",
-    "perAccess": "Calls per access",
+    "storage": "Storage used",
+    "storagePart": "Storage used: {{what}}",
+    "perAccess":"Calls per access",
     "access": "Access",
     "calls": "Calls"
   },
@@ -78,6 +72,7 @@
     "submit": "Reset the second factor",
     "confirmTitle": "Reset the second factor of {{username}}?",
     "confirmMessage": "{{username}} signs in with the password alone until they set up a second factor again.",
+    "undo": "Undo: the holder sets up a second factor again from their account settings.",
     "done": "The second factor of {{username}} is removed."
   },
   "autoDeletion": {
@@ -90,7 +85,7 @@
     "confirmTitle": "Restart the auto-deletion schedule of {{username}}?",
     "confirmMessage": "The schedule starts again from now.",
     "confirmRemoveTitle": "Remove the auto-deletion setting of {{username}}?",
-    "confirmRemoveMessage": "The holder's own schedule is removed; only do this on their own verified request.",
+    "confirmRemoveMessage": "The holder's own schedule is removed; only do this on their own verified request. Undo: the holder sets their schedule again from their account settings.",
     "cleared": "Done.",
     "unchanged": "Nothing to change: no pending schedule to restart.",
     "was": "Before: {{mode}}, {{action}}, due {{at}}.",
@@ -111,7 +106,7 @@
     "previewed": "Preview: the platform fields of {{username}} can be removed. Nothing was changed.",
     "submit": "Remove the platform registration",
     "confirmTitle": "Remove the platform registration of {{username}}?",
-    "confirmMessage": "Its unique and indexed fields are removed from the platform. This cannot be undone from the portal.",
+    "confirmMessage": "Its unique and indexed fields are removed from the platform. This cannot be undone.",
     "done": "The platform registration of {{username}} is removed."
   },
   "erase": {
@@ -122,7 +117,7 @@
     "roles": "Its administrator roles, revoked by the erasure: {{roles}}.",
     "submit": "Erase the account",
     "confirmTitle": "Erase the account {{username}} for good?",
-    "confirmMessage": "The account {{username}} (id {{userId}}) and everything it holds are erased on core {{core}}. This cannot be undone. If the name now names another account, nothing is erased.",
+    "confirmMessage": "The account {{username}} (id {{userId}}) and everything it holds are erased on core {{core}}. If the name now names another account, nothing is erased. This cannot be undone.",
     "done": "The account {{username}} is erased.",
     "badAnswer": "The core's answer does not name the account: nothing more is sent.",
     "unconfirmed": "Core {{core}} answered without confirming the erasure of {{username}}: it may be done. Open the account again to check before anything else.",
