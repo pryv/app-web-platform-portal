@@ -225,6 +225,7 @@
       "86400": "One day",
       "604800": "Seven days"
     },
+    "keepLeak": "If the current secret may have leaked, choose \"No: it stops working now\": a leaked secret keeps working for as long as it stays accepted.",
     "keepNowWarning": "The current secret stops working at once: your application's sign-ins and token refreshes fail until it is redeployed with the new secret. This cannot be undone.",
     "rotateConfirm": "Replace",
     "cancel": "Cancel",

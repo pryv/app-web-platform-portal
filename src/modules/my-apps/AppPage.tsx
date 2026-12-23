@@ -318,6 +318,7 @@ function RotateDialog(props: { name: string; onClose: () => void; onRotate: (kee
           ))}
         </Select>
       </FormField>
+      {!now && <p className="-mt-2 mb-3 text-sm text-muted">{t("credentials.keepLeak")}</p>}
       {now && (
         <Notice tone="warning">
           <span data-testid="rotate-now-warning">{t("credentials.keepNowWarning")}</span>

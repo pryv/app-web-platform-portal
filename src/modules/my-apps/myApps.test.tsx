@@ -292,6 +292,8 @@ describe("[PDMA] my apps", () => {
     expect(keep.value).toBe("86400");
     const options = Array.from(keep.options).map((o) => o.textContent);
     expect(options.at(-1)).toBe("No: it stops working now");
+    // A leak is the other reason to replace a secret: the dialog says which choice ends it now.
+    expect(within(dialog).getByText(/^If the current secret may have leaked, choose "No: it stops working now"/)).toBeTruthy();
     expect(within(dialog).queryByTestId("rotate-now-warning")).toBeNull();
     const buttons = within(dialog).getAllByRole("button");
     expect(buttons.map((b) => b.textContent)).toEqual(["Cancel", "Replace"]);
