@@ -214,7 +214,7 @@ describe("[PBSE] secrets in the platform store", () => {
     const cases: Array<{ name: string; edit?: (s: ConfigMockState) => void; stepUpFresh?: boolean; text: RegExp; sends: number }> = [
       { name: "key root", edit: (s) => (s.keyRootSet = false), text: /^Refused by core-a: its files do not set auth\.keyRoot/, sends: 1 },
       { name: "secrets off", edit: (s) => s.secretsOffByCore.push("core-a"), text: /takes no secret from the platform store/, sends: 1 },
-      { name: "second factor", stepUpFresh: false, text: /needs a recent second factor/, sends: 0 },
+      { name: "second factor", stepUpFresh: false, text: /needs a confirmed sign-in/, sends: 0 },
     ];
     for (const c of cases) {
       const watched = watchChannels();

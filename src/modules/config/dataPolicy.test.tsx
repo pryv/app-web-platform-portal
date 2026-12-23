@@ -111,7 +111,7 @@ describe("[PBDD] deletions and history", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     const dialog = await confirmation();
     expect(within(dialog).getByText("It applies at once on this core, and on the others at their next check.")).toBeTruthy();
-    expect(within(dialog).getByText("A change needs a recent second factor")).toBeTruthy();
+    expect(within(dialog).getByText("A change needs a confirmed sign-in")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
     expect(await screen.findByText("versioning.deletionMode changed. It applies at once on this core, and on the others at their next check.")).toBeTruthy();
     expect(stateOf(h).rows["versioning.deletionMode"].value).toBe("keep-authors");
@@ -249,7 +249,7 @@ describe("[PBDA] accounts", () => {
     expect(stateOf(h).rows["updates.ignoreProtectedFields"].value).toBe(true);
     const tracking = await waitFor(() => rowOf("accessTracking.isActive"));
     expect(within(tracking).getByText("Applies after a worker restart")).toBeTruthy();
-    expect(within(tracking).getByText("A change needs a recent second factor")).toBeTruthy();
+    expect(within(tracking).getByText("A change needs a confirmed sign-in")).toBeTruthy();
     expect(within(tracking).getByText("A change needs the owner's permission config:security")).toBeTruthy();
     expect(within(tracking).getByText("Needs config:security")).toBeTruthy();
   });
@@ -283,7 +283,7 @@ describe("[PBDE] email verification", () => {
     fireEvent.click(within(form).getByRole("checkbox"));
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     const dialog = await confirmation();
-    expect(within(dialog).getByText("A change needs a recent second factor")).toBeTruthy();
+    expect(within(dialog).getByText("A change needs a confirmed sign-in")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
     expect(await screen.findByText(new RegExp(`${key.replace(/\./g, "\\.")} changed\\.`))).toBeTruthy();
     expect(stateOf(h).rows[key].value).toBe(true);
@@ -297,7 +297,7 @@ describe("[PBDE] email verification", () => {
       "account.emailVerification.registrationCodesPerIpPerHour",
       "account.emailVerification.addressesPerAccountPerDay",
     ]) {
-      expect(within(await waitFor(() => rowOf(key))).getByText("A change needs a recent second factor")).toBeTruthy();
+      expect(within(await waitFor(() => rowOf(key))).getByText("A change needs a confirmed sign-in")).toBeTruthy();
     }
     const form = await typeAndSave("account.emailVerification.registrationCodesPerIpPerHour", "0");
     expect(await within(form).findByText("Enter a value from 1 to 10000.")).toBeTruthy();
@@ -364,7 +364,7 @@ describe("[PBDX] account auto-deletion", () => {
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "50" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await confirmation()).getByRole("button", { name: "Change it" }));
-    expect(await screen.findByText("This change needs a recent second factor: confirm your sign-in, then try again.")).toBeTruthy();
+    expect(await screen.findByText("This change needs a confirmed sign-in: confirm your sign-in, then try again.")).toBeTruthy();
   });
 });
 

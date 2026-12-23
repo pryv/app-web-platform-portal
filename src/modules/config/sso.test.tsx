@@ -308,7 +308,7 @@ describe("[PBSN] third-party sign-in of a core", () => {
     fresh = false;
     const dialog = await addProvider(s, { id: "acme", issuer: "https://login.acme.example", clientId: "c", secret: SECRET });
     const error = await within(dialog).findByTestId("provider-error");
-    expect(error.textContent).toBe("The second factor expired before the write: nothing was stored on core-a, try again.");
+    expect(error.textContent).toBe("The sign-in confirmation expired before the write: nothing was stored on core-a; confirm your sign-in, then try again.");
     expect(h.calls.filter((c) => c === "stepUp")).toHaveLength(1);
     expect(h.calls.filter((c) => c === PROVIDER_PUT)).toHaveLength(1);
     expect(h.onceCalls).toEqual([PROVIDER_PUT]);

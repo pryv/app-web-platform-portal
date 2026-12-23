@@ -599,7 +599,7 @@ describe("[OVHS] cores: the hosting of a core, a row of that core", () => {
     fireEvent.change(await within(form3).findByRole("combobox"), { target: { value: "eu-1" } });
     fireEvent.click(within(form3).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Move core-b to the hosting eu-1?" })).getByRole("button", { name: "Move it" }));
-    expect(await within(form3).findByText("This change needs a recent second factor: confirm your sign-in, then try again.")).toBeTruthy();
+    expect(await within(form3).findByText("This change needs a confirmed sign-in: confirm your sign-in, then try again.")).toBeTruthy();
   });
 
   it("[OVHS7] moving a core says how to move it back (a change of one core is not in History of changes)", async () => {

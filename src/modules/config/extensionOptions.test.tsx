@@ -73,7 +73,7 @@ describe("[PBXO] options of the OAuth extension", () => {
     // The masking itself (a text area has no password type).
     expect(text.className).toContain("[-webkit-text-security:disc]");
     expect(within(dialog).getByText(/given to the OAuth extension at the start of each core's workers/)).toBeTruthy();
-    expect(within(dialog).getByText("A change needs a recent second factor.")).toBeTruthy();
+    expect(within(dialog).getByText("A change needs a confirmed sign-in.")).toBeTruthy();
     expect(within(dialog).getByTestId("secret-applies").textContent).toMatch(/restart/i);
     // Refused in the dialog before any call.
     typeAndSave(dialog, "{ not json");

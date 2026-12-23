@@ -16,8 +16,8 @@
     "none": "default (none set)",
     "place": "{{region}} / {{zone}}",
     "notListed": "not in the hierarchy: list it under Hostings, or change the core's hosting",
-    "note": "A core's hosting (core.hosting) is set in its own files, or by a row of that core in the platform store (the owner, at scope platform, with a recent second factor); the place shown is the one the hostings hierarchy gives it.",
-    "noteRow": "Change hosting writes a row of that core in the platform store, through that core: the administrator grants scoped to a hosting, zone or region follow at once. A recent second factor is asked; the place shown is the one the hostings hierarchy gives it.",
+    "note": "A core's hosting (core.hosting) is set in its own files, or by a row of that core in the platform store (the owner, at scope platform, with a confirmed sign-in); the place shown is the one the hostings hierarchy gives it.",
+    "noteRow": "Change hosting writes a row of that core in the platform store, through that core: the administrator grants scoped to a hosting, zone or region follow at once. You will be asked to confirm your sign-in; the place shown is the one the hostings hierarchy gives it.",
     "edit": "Edit the hierarchy"
   },
   "hostingChange": {
@@ -53,7 +53,7 @@
       "permission": "Refused by {{core}}: this needs the permission {{permission}} there.",
       "locked": "The operator of {{core}} refuses this change there (its lockdown).",
       "pinned": "{{core}} takes its hosting from its own files: change it there.",
-      "stepUp": "This change needs a recent second factor: confirm your sign-in, then try again.",
+      "stepUp": "This change needs a confirmed sign-in: confirm your sign-in, then try again.",
       "stale": "The platform configuration changed since the form was opened: the core was read again; check the hosting and save again.",
       "other": "The change failed: {{message}}"
     }
@@ -85,7 +85,7 @@
     "error": {
       "closedInFiles": "Refused: this core is closed in its own files (core.available: false). Change them on that core and restart it to open it.",
       "notJoined": "Refused: this core did not join yet; its join acknowledgement opens it.",
-      "stepUp": "This act needs a recent second factor: confirm your sign-in, then try again.",
+      "stepUp": "This act needs a confirmed sign-in: confirm your sign-in, then try again.",
       "locked": "The operator refuses this act on this core (its lockdown): change it through another core.",
       "permission": "Refused: opening or closing a core also needs the permission cores:availability from a role granted at scope platform.",
       "notHere": "Your roles do not let you change this core's availability (cores:write and cores:availability at scope platform), or the core is not known here.",

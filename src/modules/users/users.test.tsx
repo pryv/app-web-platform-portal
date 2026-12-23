@@ -305,7 +305,7 @@ describe("[USRS] accounts module", () => {
     expect(screen.queryByRole("region", { name: "Platform registration" })).toBeNull();
   });
 
-  it("[USRS14] erase: a dry run names the account, then a typed confirmation and a recent second factor; the dry run's id goes with the erasure", async () => {
+  it("[USRS14] erase: a dry run names the account, then a typed confirmation and a confirmed sign-in; the dry run's id goes with the erasure", async () => {
     const api = renderErase("/users/account#core=core-a&username=bobby");
     await signIn();
     const box = await screen.findByRole("region", { name: "Erase account" });

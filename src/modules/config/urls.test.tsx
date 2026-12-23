@@ -231,7 +231,7 @@ describe("[PBTO] take over from the files", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Take over from the files: Identity of the platform" }));
     const dialog = await screen.findByRole("dialog", { name: "Take over from the files: Identity of the platform" });
     fireEvent.click(within(dialog).getByRole("button", { name: /^Copy/ }));
-    expect(await within(dialog).findByText("This change needs a recent second factor: confirm your sign-in, then try again.")).toBeTruthy();
+    expect(await within(dialog).findByText("This change needs a confirmed sign-in: confirm your sign-in, then try again.")).toBeTruthy();
   });
 
   it("[PBTO4] a core without the take-over route says so", async () => {

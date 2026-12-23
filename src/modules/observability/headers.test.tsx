@@ -168,7 +168,7 @@ describe("[PBOH] telemetry headers", () => {
     const dialog = await screen.findByRole("dialog", { name: "Replace the OTLP headers" });
     typeAndSend(dialog, "Replace them");
     const error = await within(dialog).findByTestId("headers-error");
-    expect(error.textContent).toBe("The second factor expired before the write: nothing was stored, try again.");
+    expect(error.textContent).toBe("The sign-in confirmation expired before the write: nothing was stored; confirm your sign-in, then try again.");
     expect(h.calls.filter((c) => c === "stepUp")).toHaveLength(1);
     expect(h.calls.filter((c) => c === HEADERS_PUT)).toHaveLength(1);
     expect(h.onceCalls).toEqual([HEADERS_PUT]);

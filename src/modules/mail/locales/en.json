@@ -30,9 +30,9 @@
   },
   "ownerOnly": "Needs config:security",
   "secret": {
-    "read": "This mail carries a one-time secret: only the owner changes its templates (config:security and a recent second factor).",
+    "read": "This mail carries a one-time secret: only the owner changes its templates (config:security and a confirmed sign-in).",
     "owner": "This mail carries a one-time secret: you will be asked to confirm your sign-in to store or delete its templates.",
-    "notOwner": "This mail carries a one-time secret: changing its templates needs config:security (the owner) and a recent second factor. Shown read-only."
+    "notOwner": "This mail carries a one-time secret: changing its templates needs config:security (the owner) and a confirmed sign-in. Shown read-only."
   },
   "action": {
     "edit": "Edit",
@@ -80,7 +80,7 @@
   "error": {
     "problems": "The core refused the template: {{problems}}",
     "unavailable": "The core cannot do it now: {{message}}",
-    "stepUp": "This change needs a recent second factor: confirm your sign-in, then try again.",
+    "stepUp": "This change needs a confirmed sign-in: confirm your sign-in, then try again.",
     "ownerOnly": "The core refused: a template that carries a one-time secret is changed with the owner's permission config:security.",
     "notHere": "Your roles do not let you do this on this core, or this template does not exist.",
     "unreadable": "This core answered the template in a form this portal cannot read.",

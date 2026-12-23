@@ -59,7 +59,7 @@
     "system_adminSession_create": "Open an admin session",
     "system_adminSession_delete": "Close an admin session",
     "system_adminSession_updateExpiry": "Renew an admin session",
-    "system_adminSession_verifyStepUp": "Confirm a recent second factor",
+    "system_adminSession_verifyStepUp": "Confirm the sign-in",
     "system_audit_get": "Read the platform trail",
     "system_erasures_list": "Read the erasure ledger",
     "system_erasures_get": "Look up an erasure",

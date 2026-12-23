@@ -124,8 +124,8 @@ describe("[PBSV] services keys: sections and values", () => {
     ]) {
       expect(within(rowOf(key)).getByRole("button", { name: `Change ${key}` })).toBeTruthy();
     }
-    expect(within(rowOf("letsEncrypt.email")).getByText("A change needs a recent second factor")).toBeTruthy();
-    expect(within(rowOf("sharedSecrets.maxSizeBytes")).queryByText("A change needs a recent second factor")).toBeNull();
+    expect(within(rowOf("letsEncrypt.email")).getByText("A change needs a confirmed sign-in")).toBeTruthy();
+    expect(within(rowOf("sharedSecrets.maxSizeBytes")).queryByText("A change needs a confirmed sign-in")).toBeNull();
     expect(within(rowOf("services.email.from.address")).getByText("Applies after a worker restart")).toBeTruthy();
     expect(within(rowOf("cmc.memberAccess.allowNameOnly")).getByText("Applies after a worker restart")).toBeTruthy();
     expect(within(rowOf("letsEncrypt.enabled")).getByText("Applies at once")).toBeTruthy();
@@ -147,7 +147,7 @@ describe("[PBSM] mail", () => {
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "reset-password-v2" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     const dialog = await confirmation();
-    expect(within(dialog).getByText("A change needs a recent second factor")).toBeTruthy();
+    expect(within(dialog).getByText("A change needs a confirmed sign-in")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
     await waitFor(() => expect(stateOf(h).rows[key].value).toBe("reset-password-v2"));
   });
@@ -406,7 +406,7 @@ describe("[PBSX] messaging, delegation, shared secrets, setup", () => {
     const dialog = await confirmation();
     expect(within(dialog).getByTestId("write-warning").textContent).toBe("Anyone may create an account before the platform has its first administrator.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
-    expect(await screen.findByText("This change needs a recent second factor: confirm your sign-in, then try again.")).toBeTruthy();
+    expect(await screen.findByText("This change needs a confirmed sign-in: confirm your sign-in, then try again.")).toBeTruthy();
   });
 });
 

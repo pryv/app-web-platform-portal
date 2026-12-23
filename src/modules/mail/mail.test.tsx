@@ -76,7 +76,7 @@ describe("[PBML] mail templates", () => {
     fireEvent.click(within(welcome).getByRole("button", { name: "Open welcome-email/en/html" }));
     const form = await screen.findByRole("form", { name: "Template welcome-email/en/html" });
     expect((within(form).getByLabelText(/Template \(Pug\)/) as HTMLTextAreaElement).readOnly).toBe(true);
-    expect(within(form).getByTestId("secret-note").textContent).toMatch(/needs config:security \(the owner\) and a recent second factor/);
+    expect(within(form).getByTestId("secret-note").textContent).toMatch(/needs config:security \(the owner\) and a confirmed sign-in/);
     expect(within(form).queryByRole("button", { name: "Save" })).toBeNull();
   });
 
@@ -89,7 +89,7 @@ describe("[PBML] mail templates", () => {
     fireEvent.change(within(form).getByLabelText(/Template \(Pug\)/), { target: { value: "| Hi #{USERNAME}" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Store the template welcome-email/en/subject?" })).getByRole("button", { name: "Store it" }));
-    expect(await screen.findByText("This change needs a recent second factor: confirm your sign-in, then try again.")).toBeTruthy();
+    expect(await screen.findByText("This change needs a confirmed sign-in: confirm your sign-in, then try again.")).toBeTruthy();
     expect((h.state as unknown as MailMockState).templates.find((x) => x.type === "welcome-email" && x.part === "subject")?.pug).toBe("| Welcome to the platform, #{USERNAME}");
     fresh = true;
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));

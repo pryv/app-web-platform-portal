@@ -150,7 +150,7 @@ describe("[PBPC] per-core configuration", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Change cluster.apiWorkers on core-a?" })).getByRole("button", { name: "Change it" }));
     // In the form, which stays open over the page.
-    expect(await within(form).findByText("This change needs a recent second factor: confirm your sign-in, then try again.")).toBeTruthy();
+    expect(await within(form).findByText("This change needs a confirmed sign-in: confirm your sign-in, then try again.")).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Change core.hosting on core-a" }));
     form = await screen.findByRole("form", { name: "Change core.hosting on core-a" });
     // A choice of the hierarchy's hostings.
@@ -472,7 +472,7 @@ describe("[PBPC] per-core configuration: failures and locks", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Set cluster.apiWorkers on 2 cores?" })).getByRole("button", { name: "Write on these cores" }));
     const results = await screen.findByTestId("every-results");
-    expect(within(results).getByText("core-a: not written. This change needs a recent second factor: confirm your sign-in, then try again.")).toBeTruthy();
+    expect(within(results).getByText("core-a: not written. This change needs a confirmed sign-in: confirm your sign-in, then try again.")).toBeTruthy();
     expect(within(results).getByText("core-b: not written (the second factor was not confirmed: the run stopped)")).toBeTruthy();
     // core-b: its dry run only, no write (so no second prompt).
     expect(h.calls.filter((c) => c === "admin PUT admin/core-config/core-b/cluster.apiWorkers @core-b")).toHaveLength(1);

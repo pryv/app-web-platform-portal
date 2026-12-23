@@ -60,7 +60,7 @@ describe("[PBCF] platform configuration editor", () => {
     expect(within(name).getByText("This core's files say Pryv Lab (replaced by the platform store)")).toBeTruthy();
     expect(within(rowOf("service.home")).getByText("This core's files")).toBeTruthy();
     expect(within(rowOf("service.eventTypes")).getByText("Applies after a worker restart")).toBeTruthy();
-    expect(within(rowOf("service.eventTypes")).getByText("A change needs a recent second factor")).toBeTruthy();
+    expect(within(rowOf("service.eventTypes")).getByText("A change needs a confirmed sign-in")).toBeTruthy();
     const disabled = rowOf("portal.modules.disabled");
     expect(within(disabled).getByText("Locked on this core: managed outside the API")).toBeTruthy();
     expect(within(disabled).queryByRole("button", { name: /Change/ })).toBeNull();
@@ -196,7 +196,7 @@ describe("[PBCF] platform configuration editor", () => {
     await change("service.eventTypes", "https://example.com/types.json");
     // The check before the confirmation asks no second factor (nothing is written).
     await confirmChange();
-    expect(await screen.findByText("This change needs a recent second factor: confirm your sign-in, then try again.")).toBeTruthy();
+    expect(await screen.findByText("This change needs a confirmed sign-in: confirm your sign-in, then try again.")).toBeTruthy();
     expect((h.state as unknown as ConfigMockState).rows["service.eventTypes"]).toBeUndefined();
     // A key without step-up is written as before.
     fresh = false;
@@ -262,7 +262,7 @@ describe("[PBCF] platform configuration editor", () => {
     fireEvent.change(within(form).getByRole("combobox"), { target: { value: "delegated" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     const dialog = await confirmation();
-    expect(within(dialog).getByText("A change needs a recent second factor")).toBeTruthy();
+    expect(within(dialog).getByText("A change needs a confirmed sign-in")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
     expect(await screen.findByText(/Not applied on this core: no OAuth extension/)).toBeTruthy();
     expect((h.state as unknown as ConfigMockState).rows["oauth.clientRegistration.mode"].value).toBe("delegated");
@@ -381,7 +381,7 @@ describe("[PBCF] platform configuration editor", () => {
     await screen.findByText("Platform name");
     const types = within(rowOf("service.eventTypes")).getByTestId("key-badges");
     const twoFa = within(types).getByText("2FA").closest("[title]") as HTMLElement;
-    expect(twoFa.getAttribute("title")).toBe("A change needs a recent second factor");
+    expect(twoFa.getAttribute("title")).toBe("A change needs a confirmed sign-in");
     expect((within(types).getByText("Restart").closest("[title]") as HTMLElement).getAttribute("title")).toBe("Applies after a worker restart");
     // A key that applies at once has no badge for it: said to screen readers only.
     const home = within(rowOf("service.home")).getByTestId("key-badges");

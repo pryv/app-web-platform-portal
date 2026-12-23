@@ -149,7 +149,7 @@ describe("[PBHS] hosted sites and adapter routes as platform rows", () => {
     expect(within(value).getByText(`Platform row: ${DOCS_TEXT}`)).toBeTruthy();
     expect(within(value).getByText("This core's files also serve: admin")).toBeTruthy();
     expect(within(row).getByText("A change needs the owner's permission config:security")).toBeTruthy();
-    expect(within(row).getByText("A change needs a recent second factor")).toBeTruthy();
+    expect(within(row).getByText("A change needs a confirmed sign-in")).toBeTruthy();
     expect(within(row).getByText("Applies after a worker restart")).toBeTruthy();
     // Merged, not replaced: no "replaced by the platform store" line.
     expect(within(row).queryByText(/replaced by the platform store/)).toBeNull();

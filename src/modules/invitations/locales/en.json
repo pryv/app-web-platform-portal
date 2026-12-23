@@ -75,7 +75,7 @@
   },
   "error": {
     "lastToken": "This is the last stored token: without it registration would fall back to invitationTokens of the configuration files (open to anyone when it is not set, its static tokens reusable when it lists some), so the core keeps it. Create another token first, or close registration in the configuration files (invitationTokens: []) and restart the cores.",
-    "stepUpCancelled": "Cancelled: the act needs a recent second factor.",
+    "stepUpCancelled": "Cancelled: the act needs a confirmed sign-in.",
     "locked": "The operator locked invitation tokens on this core: they cannot be changed here.",
     "notHere": "Your roles do not let you do this on this core, or this token no longer exists.",
     "invalid": "The core refused the values: {{message}}",
