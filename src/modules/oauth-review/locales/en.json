@@ -1,16 +1,39 @@
 {
-  "title": "Apps and publishers",
+  "title": "OAuth apps review",
   "loading": "Loading...",
   "urlHost": "(the link goes to host {{host}})",
   "yes": "yes",
   "no": "no",
   "nav": {
-    "apps": "Apps",
+    "apps": "OAuth apps review",
     "publishers": "Publishers"
+  },
+  "fields": {
+    "name": "Name",
+    "clientName": "Name",
+    "description": "Description",
+    "redirectUris": "Redirect addresses",
+    "scope": "Scope",
+    "allowedAudiences": "Audiences",
+    "audiences": "Audiences",
+    "grantTypes": "Grant types",
+    "responseTypes": "Response types",
+    "tokenEndpointAuthMethod": "Client authentication",
+    "applicationType": "Application type",
+    "jwksUri": "Key set address",
+    "jwks": "Key set",
+    "clientUri": "Home page",
+    "logoUri": "Logo address",
+    "policyUri": "Privacy policy",
+    "tosUri": "Terms of service",
+    "contacts": "Contacts",
+    "softwareId": "Software id",
+    "softwareVersion": "Software version",
+    "testers": "Testers"
   },
   "afterSetup": {
     "apps": {
-      "label": "Apps",
+      "label": "OAuth apps review",
       "hint": "OAuth clients, their review, and app publishers: what waits for a decision."
     }
   },
@@ -112,7 +135,7 @@
     "registrationHint": "As the core answers them. An approval covers the fields of the review digest only, not every field listed here (contacts, the software id, secrets and the metadata state are among those it leaves out). Hidden characters are shown as <U+...>.",
     "notFound": "No such client, or it lists regions your roles do not cover.",
     "inQueue": "This client waits for a reviewer.",
-    "submission": "Its developer submitted a change on {{when}}.",
+    "submission": "A submission waits for a reviewer: its developer submitted a change on {{when}}.",
     "openSubmission": "Review the submission",
     "validation": "Who vouches for it now",
     "publisher": "Publisher",
@@ -175,6 +198,7 @@
       "hint": "The app falls back to its publisher's level.",
       "title": "Withdraw the review of {{name}}?",
       "message": "The app loses App Validated at once on every core. Under a policy that refuses its new level, its sessions stop at their next refresh.",
+      "undo": "Undo: approve the app again.",
       "confirm": "Withdraw"
     },
     "suspend": {
@@ -182,6 +206,7 @@
       "hint": "Refused everywhere: sign-ins, consents, refreshes.",
       "title": "Suspend {{name}}?",
       "message": "The client is refused at once on every core: no sign-in, no consent, no token refresh. Existing grants stay and work again when it is resumed.",
+      "undo": "Undo: Resume, on the client's page.",
       "confirm": "Suspend"
     },
     "resume": {
@@ -200,6 +225,7 @@
     "change": "Status",
     "note": "Reason",
     "fields": "(fields: {{fields}})",
+    "changeTo": "{{from}} → {{to}}",
     "empty": "No entry.",
     "acts": {
       "validate": "Validated",
@@ -264,6 +290,9 @@
       "field": "Field",
       "live": "Live",
       "submitted": "Submitted",
+      "legend": "Entries the submission removes are marked - (red) on the live side, entries it adds are marked + (green) on the submitted side.",
+      "removed": "removed:",
+      "added": "added:",
       "empty": "No reviewed field changes.",
       "emptyApplied": "No difference with the live client: its content was applied at submit."
     },
@@ -282,6 +311,7 @@
       "message": "The submission is closed with your reason: users keep the live version.",
       "messageApplied": "The submission is closed with your reason. Its content was applied at submit and stays live: suspend the client to stop it.",
       "messageUnread": "The submission is closed with your reason. If its content was applied at submit, it stays live: suspend the client to stop it.",
+      "undo": "Undo: the developer submits the draft again.",
       "confirm": "Reject"
     },
     "done": {
@@ -334,7 +364,8 @@
     "regionsHint": "Region keys separated by commas: reviewers of those regions decide about it. Empty: platform reviewers only.",
     "submit": "Record the decision",
     "confirmTitle": "Decision about {{account}}",
-    "confirmStatus": "Status: {{from}} -> {{to}}.",
+    "confirmStatus": "Status: {{from}} → {{to}}.",
+    "undoSuspend": "Undo: record another decision for this account.",
     "confirmName": "Name shown: {{name}}.",
     "removed": "removed",
     "confirmRegions": "Regions: {{regions}}.",

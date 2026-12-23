@@ -65,6 +65,29 @@ describe("[OARB] oauth-review submissions", () => {
     expect(await screen.findByText(/No submission waits for this client/)).toBeTruthy();
   });
 
+  it("[OARB13] the diff names each field in words with its key, and marks the entries removed (red, -) and added (green, +)", async () => {
+    open("dev-heart-log", { change: (s) => (s.drafts["evt-heart-draft"].content = { ...s.drafts["evt-heart-draft"].content, scope: ["read:steps"] }) });
+    const table = await screen.findByRole("table");
+    const scope = rowOf(table, "scope");
+    expect(within(scope).getByText("Scope")).toBeTruthy();
+    expect(within(rowOf(table, "redirectUris")).getByText("Redirect addresses")).toBeTruthy();
+    const removed = scope.querySelector("[data-change='removed']") as HTMLElement;
+    const added = scope.querySelector("[data-change='added']") as HTMLElement;
+    expect(removed.textContent).toBe("-removed:read:heart");
+    expect(removed.className).toContain("text-danger");
+    expect(added.textContent).toBe("+added:read:steps");
+    expect(added.className).toContain("text-success");
+    // An entry on both sides is not marked.
+    const redirects = rowOf(table, "redirectUris");
+    expect(Array.from(redirects.querySelectorAll("[data-change]")).map((e) => e.textContent)).toEqual(["+added:https://heart.example/v2/callback"]);
+    // The reject act opens its confirmation from an outlined button; the confirmation says how to undo it.
+    const reject = screen.getByRole("button", { name: "Reject the submission" });
+    expect(reject.className).toContain("border-danger");
+    expect(reject.className).not.toContain("bg-danger-fill");
+    fireEvent.click(reject);
+    expect(within(await screen.findByRole("dialog")).getByText("Undo: the developer submits the draft again.")).toBeTruthy();
+  });
+
   it("[OARB2] another core answers not-home-core: read on the owner's home core, and the acts go there; an applied submission rejected stays live", async () => {
     const h = open("dev-water-log");
     expect(await screen.findByText("Read on core-b, the core of the account that owns this app: the acts below go to it.")).toBeTruthy();

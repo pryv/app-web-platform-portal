@@ -11,7 +11,7 @@ import { DEFAULT_LOCAL_SETTINGS } from "../../shell/localSettings";
 import { ShellProvider } from "../../shell/ShellProvider";
 import { forgetHomeCores } from "./homeCore";
 import { forgetOlderCores } from "./load";
-import { actStates, clientName, errorText, holdsChanges, linkableUrl, matchesLocal, PAGE_SIZE, reasonProblem, unapprovedChanges, visible } from "./logic";
+import { actStates, clientName, errorText, fieldChange, holdsChanges, linkableUrl, matchesLocal, PAGE_SIZE, reasonProblem, unapprovedChanges, visible } from "./logic";
 import oauthReview from "./manifest";
 import mock, { METADATA_CLIENT_KEY, mockDigest, type OauthMockState } from "./mock";
 import { RowUrl } from "./parts";
@@ -354,7 +354,7 @@ describe("[OARV] oauth-review module", () => {
     fireEvent.change(screen.getByLabelText(/^Status/), { target: { value: "suspended" } });
     fireEvent.change(screen.getByLabelText(/^Name shown/), { target: { value: "" } });
     fireEvent.click(submit);
-    expect(within(dialog()).getByText("Status: Validated -> Suspended.")).toBeTruthy();
+    expect(within(dialog()).getByText("Status: Validated → Suspended.")).toBeTruthy();
     fireEvent.change(within(dialog()).getByLabelText(/^Reason/), { target: { value: "Terms breached" } });
     fireEvent.click(within(dialog()).getByRole("button", { name: "Record" }));
     expect(await screen.findByText("Decision recorded.")).toBeTruthy();
@@ -476,6 +476,38 @@ describe("[OARV] oauth-review module", () => {
     renderModule("/oauth-review", { developer: { registration: "delegated", whoMayRegister: "validatedPublishers" } });
     expect((await screen.findByTestId("oauth-review-policy")).textContent).toMatch(/delegated \(validated publishers may register/);
   });
+
+  it("[OARV14] a reviewed client queued only for its submission says the submission waits, not the client; dates in UTC", async () => {
+    renderModule("/oauth-review/client#id=dev-heart-log");
+    expect(await screen.findByRole("heading", { name: "Heart log" })).toBeTruthy();
+    expect(screen.queryByText("This client waits for a reviewer.")).toBeNull();
+    expect(screen.getByText(/^A submission waits for a reviewer: its developer submitted a change on \d{4}-\d\d-\d\d \d\d:\d\d UTC\./)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\d{1,2}\/\d{1,2}\/\d{4}/);
+    // The registration's fields are named in words, the key under each.
+    expect(screen.getByText("Redirect addresses")).toBeTruthy();
+    expect(screen.getByText("redirectUris").tagName).toBe("CODE");
+  });
+
+  it("[OARV15] destructive review acts open their confirmation from outlined buttons; each confirmation says how to undo it", async () => {
+    renderModule("/oauth-review/client#id=dev-step-counter");
+    await screen.findByRole("heading", { name: "Step counter" });
+    for (const name of ["Withdraw review", "Suspend"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button.className).toContain("border-danger");
+      expect(button.className).not.toContain("bg-danger-fill");
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Suspend" }));
+    expect(within(dialog()).getByText("Undo: Resume, on the client's page.")).toBeTruthy();
+    expect(within(dialog()).getByRole("button", { name: "Suspend" }).className).toContain("bg-danger-fill");
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw review" }));
+    expect(within(dialog()).getByText("Undo: approve the app again.")).toBeTruthy();
+  });
+
+  it("[OARV16] the module is named for what it reviews: OAuth apps", async () => {
+    renderModule("/oauth-review");
+    expect(await screen.findByRole("heading", { level: 1, name: "OAuth apps review" })).toBeTruthy();
+  });
 });
 
 describe("[OARL] oauth-review rules", () => {
@@ -503,6 +535,14 @@ describe("[OARL] oauth-review rules", () => {
     const held = { kind: "registry", status: "suspended" as const, statusLog: [{ at: 1, by: "x", from: "active", to: "active", reason: "review", fields: ["scope"] }] };
     expect(actStates(answer(held)).resume).toEqual({ available: false, why: "acts.why.heldChanges" });
     expect(holdsChanges({ clientId: "c", ...held })).toBe(true);
+  });
+
+  it("[OARL8] what a submission changes: a list entry by entry, any other value as a whole", () => {
+    expect(fieldChange(["a", "b"], ["b", "c"])).toEqual({ kind: "list", live: ["a", "b"], submitted: ["b", "c"], removed: ["a"], added: ["c"] });
+    expect(fieldChange(null, ["x"])).toEqual({ kind: "list", live: [], submitted: ["x"], removed: [], added: ["x"] });
+    expect(fieldChange("none", "private_key_jwt")).toEqual({ kind: "whole" });
+    expect(fieldChange([{ kid: "1" }], [])).toEqual({ kind: "whole" });
+    expect(fieldChange(null, null)).toEqual({ kind: "whole" });
   });
 
   it("[OARL2] unapproved changes: the review entries after the last approval", () => {
@@ -603,7 +643,7 @@ describe("[OARS] oauth-review in the shell", () => {
     fireEvent.change(await screen.findByLabelText("Code"), { target: { value: MOCK_MFA_CODE } });
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
     const hint = await screen.findByText(/what waits for a decision/, undefined, { timeout: 10000 });
-    const entry = within(hint.closest("li") as HTMLElement).getByRole("link", { name: "Apps" });
+    const entry = within(hint.closest("li") as HTMLElement).getByRole("link", { name: "OAuth apps review" });
     expect(entry.getAttribute("href")).toBe("/oauth-review");
     fireEvent.click(entry);
     expect(await screen.findByRole("link", { name: "Sleep tracker" })).toBeTruthy();

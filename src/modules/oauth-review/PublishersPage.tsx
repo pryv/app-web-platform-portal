@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, Button, FormField, Notice, Select, Table, TextInput, usePortal, useSelection, type Column } from "../../contract";
 import { onHomeCore, publisherKey } from "./homeCore";
 import { NS, useLoad, usePublishersReadable } from "./hooks";
-import { clientName, errorText, formatTime, pageNumber } from "./logic";
+import { clientName, errorText, formatTime, ID_CELL, pageNumber } from "./logic";
 import { allClientsOf, publishersPageOf } from "./load";
 import { ActDialog, ErrorNotice, Fields, LevelBadge, Loading, Pager, type ActRequest } from "./parts";
 import { addressable, clientPage, clientRoute, clientsPage, publisherPage, publisherRoute, publishersPage } from "./paths";
@@ -58,10 +58,10 @@ function PublisherList() {
       render: (p) =>
         addressable(p.userId) ? (
           <Link to={publisherPage(p.userId)} className="text-primary underline">
-            <code>{p.userId}</code>
+            <code className={ID_CELL}>{p.userId}</code>
           </Link>
         ) : (
-          <code>{p.userId}</code>
+          <code className={ID_CELL}>{p.userId}</code>
         ),
     },
     { key: "status", header: t("col.status"), render: (p) => t(`publisherStatus.${p.status}`, { defaultValue: p.status }) },
@@ -225,6 +225,7 @@ function Decision(props: { userId: string; publisher: Publisher | null; readOnly
           {regionsChanged && <p>{t("decision.confirmRegions", { regions: regionList.length === 0 ? t("regions.every") : regionList.join(", ") })}</p>}
           <p className="mt-2 text-sm text-muted">{t("decision.effect")}</p>
           <p className="mt-2 text-sm text-muted">{t("decision.publisherSees")}</p>
+          {status === "suspended" && <p className="mt-2">{t("decision.undoSuspend")}</p>}
         </>
       ),
       confirmLabel: t("decision.confirm"),
@@ -309,6 +310,7 @@ function PublisherApps(props: { userId: string }) {
           <>
             <p>{t("acts.suspend.message")}</p>
             <p className="mt-2 text-sm text-muted">{t("acts.ownerSees")}</p>
+            <p className="mt-2">{t("acts.suspend.undo")}</p>
           </>
         ),
         confirmLabel: t("acts.suspend.confirm"),
@@ -366,7 +368,7 @@ function PublisherApps(props: { userId: string }) {
                         c.status === "suspended" || !addressable(c.clientId) ? (
                           "-"
                         ) : (
-                          <Button variant="danger" onClick={() => suspend(c)} aria-label={t("publishers.suspendFor", { name: clientName(c.name, c.clientId) })}>
+                          <Button variant="danger-outline" onClick={() => suspend(c)} aria-label={t("publishers.suspendFor", { name: clientName(c.name, c.clientId) })}>
                             {t("publishers.suspend")}
                           </Button>
                         ),
@@ -406,7 +408,7 @@ function PublisherTrail(props: { log: PublisherLogEntry[] }) {
           {
             key: "change",
             header: t("trail.change"),
-            render: (e) => `${t(`publisherStatus.${e.from}`, { defaultValue: e.from })} -> ${t(`publisherStatus.${e.to}`, { defaultValue: e.to })}`,
+            render: (e) => t("trail.changeTo", { from: t(`publisherStatus.${e.from}`, { defaultValue: e.from }), to: t(`publisherStatus.${e.to}`, { defaultValue: e.to }) }),
           },
           { key: "reason", header: t("trail.note"), render: (e) => e.reason },
         ]}

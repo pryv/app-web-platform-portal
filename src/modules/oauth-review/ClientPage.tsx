@@ -5,7 +5,7 @@ import { ApiError, Button, Notice, Table, usePortal, useSelection, type Column }
 import { NS, useLoad, usePublishersReadable } from "./hooks";
 import { onHomeCore } from "./homeCore";
 import { actStates, clientName, errorText, formatTime, holdsChanges, unapprovedChanges, visible, visibleJson, type ActId } from "./logic";
-import { ActDialog, ErrorNotice, Fields, LevelBadge, Loading, RowUrl, type ActRequest } from "./parts";
+import { ActDialog, ErrorNotice, FieldName, Fields, LevelBadge, Loading, RowUrl, type ActRequest } from "./parts";
 import { addressable, clientRoute, clientsPage, publisherPage, submissionPage } from "./paths";
 import type { ClientAnswer, ClientLogEntry, ClientRowView } from "./types";
 
@@ -92,6 +92,8 @@ function ClientView(props: { id: string }) {
   };
 
   const held = unapprovedChanges(row);
+  // A reviewed client queued only for its developer's submission: what waits is the submission, not the client.
+  const onlySubmissionWaits = row.pending != null && answer.reviewStands && !holdsChanges(row);
   const ownerId = row.owner?.userId;
   return (
     <>
@@ -100,7 +102,7 @@ function ClientView(props: { id: string }) {
         <code className="break-all">{visible(row.clientId)}</code>
       </p>
       {outcome != null && <Notice tone={outcome.tone}>{outcome.text}</Notice>}
-      {answer.inQueue && <Notice tone="warning">{t("client.inQueue")}</Notice>}
+      {answer.inQueue && !onlySubmissionWaits && <Notice tone="warning">{t("client.inQueue")}</Notice>}
       {row.pending != null && (
         <Notice tone="warning">
           {t("client.submission", { when: formatTime(row.pending.submittedAt) })}{" "}
@@ -160,11 +162,13 @@ function ClientView(props: { id: string }) {
 function actRequest(t: (key: string, opts?: Record<string, unknown>) => string, id: ActId, answer: ClientAnswer, run: (reason: string | null) => Promise<void>): ActRequest {
   const name = clientName(answer.client.name ?? answer.client.clientName, answer.client.clientId);
   const ownerTrail = answer.client.origin === "developer" && answer.client.owner != null ? <p className="mt-2 text-sm text-muted">{t("acts.ownerSees")}</p> : null;
-  const message = (text: string, extra?: ReactNode) => (
+  // The standard undo line, when there is one, ends the message.
+  const message = (text: string, extra?: ReactNode, undo?: string) => (
     <>
       <p>{text}</p>
       {extra}
       {ownerTrail}
+      {undo != null && <p className="mt-2">{undo}</p>}
     </>
   );
   switch (id) {
@@ -184,9 +188,23 @@ function actRequest(t: (key: string, opts?: Record<string, unknown>) => string, 
       };
     }
     case "unvalidate":
-      return { title: t("acts.unvalidate.title", { name }), message: message(t("acts.unvalidate.message")), confirmLabel: t("acts.unvalidate.confirm"), tone: "danger", reason: "required", run };
+      return {
+        title: t("acts.unvalidate.title", { name }),
+        message: message(t("acts.unvalidate.message"), null, t("acts.unvalidate.undo")),
+        confirmLabel: t("acts.unvalidate.confirm"),
+        tone: "danger",
+        reason: "required",
+        run,
+      };
     case "suspend":
-      return { title: t("acts.suspend.title", { name }), message: message(t("acts.suspend.message")), confirmLabel: t("acts.suspend.confirm"), tone: "danger", reason: "required", run };
+      return {
+        title: t("acts.suspend.title", { name }),
+        message: message(t("acts.suspend.message"), null, t("acts.suspend.undo")),
+        confirmLabel: t("acts.suspend.confirm"),
+        tone: "danger",
+        reason: "required",
+        run,
+      };
     case "resume":
       return { title: t("acts.resume.title", { name }), message: message(t("acts.resume.message")), confirmLabel: t("acts.resume.confirm"), reason: "optional", run };
   }
@@ -206,7 +224,7 @@ function Acts(props: { states: ReturnType<typeof actStates>; mayReview: boolean;
           return (
             <li key={id} className="flex flex-wrap items-center gap-3">
               <Button
-                variant={id === "suspend" || id === "unvalidate" ? "danger" : id === "approve" ? "primary" : "secondary"}
+                variant={id === "suspend" || id === "unvalidate" ? "danger-outline" : id === "approve" ? "primary" : "secondary"}
                 disabled={props.readOnly || !state.available}
                 onClick={() => props.onAct(id)}
               >
@@ -232,7 +250,7 @@ function Registration(props: { row: ClientRowView }) {
       <p className="mb-2 text-sm text-muted">{t("client.registrationHint")}</p>
       <Fields
         rows={rows.map(([k, v]) => [
-          <code key={k}>{visible(k)}</code>,
+          <FieldName key={k} field={k} />,
           typeof v === "string" ? visible(v) : <pre className="whitespace-pre-wrap text-sm">{visibleJson(v)}</pre>,
         ])}
       />
@@ -247,7 +265,7 @@ function Trail(props: { log: ClientLogEntry[] }) {
     { key: "at", header: t("trail.at"), render: (e) => formatTime(e.at) },
     { key: "by", header: t("trail.by"), render: (e) => <code>{e.by}</code> },
     { key: "act", header: t("trail.act"), render: (e) => t(`trail.acts.${e.reason}`, { defaultValue: e.reason }) },
-    { key: "change", header: t("trail.change"), render: (e) => (e.from === e.to ? e.to : `${e.from} -> ${e.to}`) },
+    { key: "change", header: t("trail.change"), render: (e) => (e.from === e.to ? e.to : t("trail.changeTo", { from: e.from, to: e.to })) },
     {
       key: "note",
       header: t("trail.note"),

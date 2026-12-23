@@ -225,10 +225,29 @@ export function errorText(t: TFunction, err: unknown, opts: { write?: boolean } 
   return err instanceof Error ? err.message : String(err);
 }
 
-/** A time as the module shows it (the browser's locale and time zone). */
-export function formatTime(ms: unknown): string {
-  if (typeof ms !== "number" || !Number.isFinite(ms)) return "-";
-  return new Date(ms).toLocaleString();
+/** A time as the module shows it: the portal's one format (UTC). */
+export { formatTime } from "../../contract";
+
+/** Classes of an identifier in a table cell: never broken on a wide table, broken anywhere only when the rows stack. */
+export const ID_CELL = "md:whitespace-nowrap max-md:break-all";
+
+/** A registration value as a list of entries, when it is one (an array of texts or numbers); else null. */
+function entriesOf(v: unknown): string[] | null {
+  if (!Array.isArray(v)) return null;
+  return v.every((x) => typeof x === "string" || typeof x === "number") ? v.map(String) : null;
+}
+
+/**
+ * What a submission changes in one field. A list (redirect addresses, scope,
+ * audiences...) is compared entry by entry: `removed` are in the live value
+ * only, `added` in the submitted one only. Any other value changed as a
+ * whole: `whole` is true. Null on either side counts as an empty list.
+ */
+export function fieldChange(from: unknown, to: unknown): { kind: "list"; live: string[]; submitted: string[]; removed: string[]; added: string[] } | { kind: "whole" } {
+  const a = from == null ? [] : entriesOf(from);
+  const b = to == null ? [] : entriesOf(to);
+  if (a == null || b == null || (from == null && to == null)) return { kind: "whole" };
+  return { kind: "list", live: a, submitted: b, removed: a.filter((x) => !b.includes(x)), added: b.filter((x) => !a.includes(x)) };
 }
 
 /** `limit` / `skip` query of a list call. */

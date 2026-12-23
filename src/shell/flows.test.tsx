@@ -410,8 +410,8 @@ describe("[FLOW] shell flows against the mock API", () => {
     await signIn("owner");
     const card = (await screen.findByRole("heading", { name: "After setup: what to review next" })).closest("section") as HTMLElement;
     const links = (await within(card).findAllByRole("link")).map((a) => a.textContent);
-    expect(links).toEqual(expect.arrayContaining(["Identity of the platform", "Registration policy", "Mail", "Account policy", "Apps"]));
-    const order = ["Identity of the platform", "Registration policy", "Mail", "Account policy", "Apps"].map((l) => links.indexOf(l));
+    expect(links).toEqual(expect.arrayContaining(["Identity of the platform", "Registration policy", "Mail", "Account policy", "OAuth apps review"]));
+    const order = ["Identity of the platform", "Registration policy", "Mail", "Account policy", "OAuth apps review"].map((l) => links.indexOf(l));
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 });

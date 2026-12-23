@@ -2,7 +2,7 @@ import type { FocusEvent, KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { FormField, Notice, Select, Table, TextInput, usePortal, type Column } from "../../contract";
-import { clientName, pageNumber, visible, type ClientFilters } from "./logic";
+import { clientName, ID_CELL, pageNumber, visible, type ClientFilters } from "./logic";
 import { clientsPageOf, publishersPageOf } from "./load";
 import { NS, useLoad, usePublishersReadable } from "./hooks";
 import { ErrorNotice, LevelBadge, Loading, Pager, RowUrl, Tabs } from "./parts";
@@ -80,9 +80,9 @@ function useClientColumns(): Column<ClientListItem>[] {
         </>
       ),
     },
-    { key: "clientId", header: t("col.clientId"), render: (c) => <code className="break-all">{visible(c.clientId)}</code> },
+    { key: "clientId", header: t("col.clientId"), render: (c) => <code className={ID_CELL}>{visible(c.clientId)}</code> },
     { key: "origin", header: t("col.origin"), render: (c) => t(`origin.${c.origin}`, { defaultValue: c.origin }) },
-    { key: "owner", header: t("col.owner"), render: (c) => (c.owner?.userId != null ? <code>{c.owner.userId}</code> : "-") },
+    { key: "owner", header: t("col.owner"), render: (c) => (c.owner?.userId != null ? <code className={ID_CELL}>{c.owner.userId}</code> : "-") },
     { key: "level", header: t("col.level"), render: (c) => <LevelBadge level={c.validation?.level} /> },
     { key: "status", header: t("col.status"), render: (c) => t(`status.${c.status}`, { defaultValue: c.status }) },
     { key: "regions", header: t("col.regions"), render: (c) => (c.regions?.length ? c.regions.join(", ") : t("regions.none")) },
@@ -141,7 +141,7 @@ function PendingPublishers() {
       header: t("col.account"),
       render: (p) => (
         <Link to={publisherPage(p.userId)} className="text-primary underline">
-          <code>{p.userId}</code>
+          <code className={ID_CELL}>{p.userId}</code>
         </Link>
       ),
     },
@@ -158,7 +158,7 @@ function PendingPublishers() {
           <Table columns={columns} rows={pending.data.rows} rowKey={(p) => p.userId} empty={t("queue.publishersEmpty")} />
           {pending.data.hasNext && (
             <p className="mt-2">
-              <Link to={publishersPage({ status: "pending" })}className="text-primary underline">
+              <Link to={publishersPage({ status: "pending" })} className="text-primary underline">
                 {t("queue.morePublishers")}
               </Link>
             </p>

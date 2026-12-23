@@ -53,17 +53,31 @@ export function RowUrl(props: { url: string }) {
   );
 }
 
-/** A small key / value list. */
+/** A small key / value list. A value wraps between words, and inside a long token (a digest, a URL) only when it must. */
 export function Fields(props: { rows: Array<[ReactNode, ReactNode]> }) {
   return (
     <dl className="mb-3 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
       {props.rows.map(([k, v], i) => (
         <div key={i} className="contents">
           <dt className="font-medium">{k}</dt>
-          <dd className="break-all">{v}</dd>
+          <dd className="min-w-0 [overflow-wrap:anywhere]">{v}</dd>
         </div>
       ))}
     </dl>
+  );
+}
+
+/** A registration field: its name in words when the module knows it, the key under it in monospace. */
+export function FieldName(props: { field: string }) {
+  const { t } = useTranslation(NS);
+  const key = <code className="text-sm text-muted">{visible(props.field)}</code>;
+  const label = t(`fields.${props.field}`, { defaultValue: props.field });
+  if (label === props.field) return key;
+  return (
+    <>
+      <span className="block">{label}</span>
+      {key}
+    </>
   );
 }
 

@@ -4,15 +4,15 @@ import { Link } from "react-router-dom";
 import { ApiError, Button, Notice, Table, usePortal, useSelection, type Column, type CoreRef } from "../../contract";
 import { HOME_CORE_UNASKED, HOME_CORE_UNREACHED, onHomeCore } from "./homeCore";
 import { NS, useLoad } from "./hooks";
-import { clientName, errorText, formatTime, homeUnaskedText, visible, visibleJson } from "./logic";
-import { ActDialog, ErrorNotice, Fields, LevelBadge, Loading, type ActRequest } from "./parts";
+import { clientName, errorText, fieldChange, formatTime, homeUnaskedText, visible, visibleJson } from "./logic";
+import { ActDialog, ErrorNotice, FieldName, Fields, LevelBadge, Loading, type ActRequest } from "./parts";
 import { addressable, clientPage, clientRoute, submissionRoute } from "./paths";
 import type { ClientAnswer, SubmissionAnswer } from "./types";
 
 /**
  * A developer's submission (`oauth-review/submission#id=<clientId>`): the
  * draft the developer submitted, read again on the owner's home core against
- * the live client, with the reviewed fields it changes (live -> submitted).
+ * the live client, with the reviewed fields it changes (live, then submitted).
  *
  * The read and the approval are served by the owner's home core only (another
  * core answers 421 `not-home-core`): the page asks the cores this
@@ -137,6 +137,7 @@ function SubmissionView(props: { id: string }) {
                 <>
                   <p>{t(s.applied ? "submission.reject.messageApplied" : "submission.reject.message")}</p>
                   <p className="mt-2 text-sm text-muted">{t("acts.ownerSees")}</p>
+                  <p className="mt-2">{t("submission.reject.undo")}</p>
                 </>
               ),
               confirmLabel: t("submission.reject.confirm"),
@@ -185,7 +186,7 @@ function SubmissionView(props: { id: string }) {
               <span className="text-sm text-muted">{block != null ? t(block) : t("submission.approve.hint")}</span>
             </li>
             <li className="flex flex-wrap items-center gap-3">
-              <Button variant="danger" disabled={readOnly} onClick={() => ask("reject")}>
+              <Button variant="danger-outline" disabled={readOnly} onClick={() => ask("reject")}>
                 {t("submission.reject.button")}
               </Button>
               <span className="text-sm text-muted">{t("submission.reject.hint")}</span>
@@ -204,21 +205,72 @@ function SubmissionView(props: { id: string }) {
 
 function shown(v: unknown): ReactNode {
   if (v == null) return <span className="text-muted">-</span>;
-  if (typeof v === "string") return <span className="break-all">{visible(v)}</span>;
-  return <pre className="whitespace-pre-wrap text-sm">{visibleJson(v)}</pre>;
+  if (typeof v === "string") return <span className="[overflow-wrap:anywhere]">{visible(v)}</span>;
+  return <pre className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{visibleJson(v)}</pre>;
 }
 
-/** The reviewed fields the submission changes: the live value, then the submitted one. */
+type Mark = "removed" | "added";
+
+/**
+ * A value the submission removes (live side, red, `-`) or adds (submitted
+ * side, green, `+`). The sign and a word for screen readers say it without
+ * the colour.
+ */
+function Marked(props: { mark: Mark; children: ReactNode }) {
+  const { t } = useTranslation(NS);
+  const removed = props.mark === "removed";
+  return (
+    <div data-change={props.mark} className={`flex gap-1 ${removed ? "text-danger" : "text-success"}`}>
+      <span aria-hidden="true" className="shrink-0 font-mono">
+        {removed ? "-" : "+"}
+      </span>
+      <span className="sr-only">{t(removed ? "submission.diff.removed" : "submission.diff.added")}</span>
+      <div className="min-w-0">{props.children}</div>
+    </div>
+  );
+}
+
+/** One side of a changed field: a list entry by entry (what changes marked), any other value marked as a whole. */
+function Side(props: { value: unknown; change: ReturnType<typeof fieldChange>; side: "live" | "submitted" }) {
+  const mark: Mark = props.side === "live" ? "removed" : "added";
+  const c = props.change;
+  if (c.kind === "list") {
+    const items = props.side === "live" ? c.live : c.submitted;
+    const changed = props.side === "live" ? c.removed : c.added;
+    if (items.length === 0) return <span className="text-muted">-</span>;
+    return (
+      <ul>
+        {items.map((x, i) => (
+          <li key={i} className="[overflow-wrap:anywhere]">
+            {changed.includes(x) ? <Marked mark={mark}>{visible(x)}</Marked> : <span className="pl-3">{visible(x)}</span>}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  if (props.value == null) return <span className="text-muted">-</span>;
+  return <Marked mark={mark}>{shown(props.value)}</Marked>;
+}
+
+/** The reviewed fields the submission changes: the live value, then the submitted one, what is removed and added marked. */
 function Diff(props: { answer: SubmissionAnswer }) {
   const { t } = useTranslation(NS);
   const s = props.answer.submission;
-  const rows = s.fields.map((field) => ({ field, ...(s.diff[field] ?? { from: null, to: null }) }));
+  const rows = s.fields.map((field) => {
+    const d = s.diff[field] ?? { from: null, to: null };
+    return { field, ...d, change: fieldChange(d.from, d.to) };
+  });
   const columns: Column<(typeof rows)[number]>[] = [
-    { key: "field", header: t("submission.diff.field"), render: (r) => <code>{r.field}</code> },
-    { key: "from", header: t("submission.diff.live"), render: (r) => shown(r.from) },
-    { key: "to", header: t("submission.diff.submitted"), render: (r) => shown(r.to) },
+    { key: "field", header: t("submission.diff.field"), render: (r) => <FieldName field={r.field} /> },
+    { key: "from", header: t("submission.diff.live"), render: (r) => <Side value={r.from} change={r.change} side="live" /> },
+    { key: "to", header: t("submission.diff.submitted"), render: (r) => <Side value={r.to} change={r.change} side="submitted" /> },
   ];
-  return <Table columns={columns} rows={rows} rowKey={(r) => r.field} empty={t(s.applied ? "submission.diff.emptyApplied" : "submission.diff.empty")} />;
+  return (
+    <>
+      <p className="mb-2 text-sm text-muted">{t("submission.diff.legend")}</p>
+      <Table columns={columns} rows={rows} rowKey={(r) => r.field} empty={t(s.applied ? "submission.diff.emptyApplied" : "submission.diff.empty")} />
+    </>
+  );
 }
 
 type T = ReturnType<typeof useTranslation>["t"];
@@ -279,7 +331,12 @@ function RejectFromRow(props: { id: string; onOutcome: (o: Outcome) => void }) {
   if (row.loading || digest == null) return null;
   const request: ActRequest = {
     title: t("submission.reject.title", { name: clientName(row.data?.client.name, props.id) }),
-    message: <p>{t("submission.reject.messageUnread")}</p>,
+    message: (
+      <>
+        <p>{t("submission.reject.messageUnread")}</p>
+        <p className="mt-2">{t("submission.reject.undo")}</p>
+      </>
+    ),
     confirmLabel: t("submission.reject.confirm"),
     tone: "danger",
     reason: "required",
@@ -301,7 +358,7 @@ function RejectFromRow(props: { id: string; onOutcome: (o: Outcome) => void }) {
   };
   return (
     <>
-      <Button variant="danger" onClick={() => setOpen(true)}>
+      <Button variant="danger-outline" onClick={() => setOpen(true)}>
         {t("submission.reject.button")}
       </Button>
       <ActDialog request={open ? request : null} onClose={() => setOpen(false)} />
