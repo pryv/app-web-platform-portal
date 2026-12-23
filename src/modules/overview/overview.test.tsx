@@ -197,12 +197,12 @@ describe("[OVAV] cores: place in the hierarchy, open or closed to new accounts",
     await screen.findByTestId("availability-c-open");
     expect(screen.queryByRole("button", { name: /to new accounts/ })).toBeNull();
     cleanup();
-    renderModulePage(<RestartBanner pending={["core-a"]} hostPending={[]} keys={[]} onDone={() => undefined} />, {
+    renderModulePage(<RestartBanner pending={["core-a"]} hostPending={[]} onDone={() => undefined} />, {
       mock: coresMock(rows),
       permissions: ["cores:read", "cores:write"],
       context: { refusedPermissions: ["cores:availability"] },
     });
-    expect(screen.getByRole("button", { name: "Apply on all cores" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Restart the workers of 1 core..." })).toBeTruthy();
   });
 
   it("[OVAV3] a core is closed, then reopened, each confirmed; who closed it and when is shown", async () => {

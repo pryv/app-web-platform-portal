@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
-import { Button, Modal, Notice, Table, useConfirm, usePortal, type Column } from "../../contract";
+import { Badge, Button, Modal, Notice, Table, formatTime, useConfirm, usePortal, type Column } from "../../contract";
 import {
   fingerprintOf,
   fingerprintText,
@@ -65,6 +65,8 @@ import { SIGNING_KEYS_KEY } from "./signingKeysApi";
 
 /** Where the signing keys are rotated: their section of this page. */
 const SIGNING_KEYS_LINK = "?section=oauth-secrets#signing-keys";
+/** The `section` value that shows every section. */
+const ALL_SECTIONS_PARAM = "all";
 
 /** The text of `config:appliesAt.*` for a key. */
 const appliesKey = (e: Pick<ConfigEntry, "appliesAt">) =>
@@ -85,8 +87,10 @@ export default function ConfigPage() {
   const { api, core, cores, context, readOnly } = usePortal();
   const [params] = useSearchParams();
   const asked = params.get("section");
-  // One section, or a group of them (`account-policy`).
-  const section = asked != null && (ALL_SECTIONS.includes(asked as SectionId) || SECTION_GROUPS[asked] != null) ? asked : null;
+  // One section, or a group of them (`account-policy`); null: every section (`?section=all`). Without a section
+  // asked, the first one: the whole list is a very long page.
+  const section =
+    asked === ALL_SECTIONS_PARAM ? null : asked != null && (ALL_SECTIONS.includes(asked as SectionId) || SECTION_GROUPS[asked] != null) ? asked : NAV_SECTIONS[0];
   const inGroup = section != null && SECTION_GROUPS[section] != null;
   const coreId = core?.id;
   // The keys each core decides for itself (`?tab=per-core`), on a core that offers them (capability `coreConfig`).
@@ -95,7 +99,8 @@ export default function ConfigPage() {
 
   const [round, setRound] = useState(0);
   const [result, setResult] = useState<{ round: number; core: string | undefined; list?: ConfigList; error?: string } | null>(null);
-  const [editing, setEditing] = useState<{ key: string; draft: string | string[]; error: string | null } | null>(null);
+  // `initial`: the draft as the form opened (Save waits for a change); absent, the draft is already a change.
+  const [editing, setEditing] = useState<{ key: string; draft: string | string[]; initial?: string | string[]; error: string | null } | null>(null);
   // The secret being set or replaced (its dialog holds what is typed, never this page).
   const [secretEditing, setSecretEditing] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
@@ -279,11 +284,16 @@ export default function ConfigPage() {
           message: (
             <div className="text-sm" data-testid="key-root-change">
               <p className="mb-2">{t("keyRootChange.body")}</p>
-              <p className="text-muted">{t("keyRootChange.core", { message: f.message })}</p>
+              <p className="mb-2">{t("keyRootChange.cores")}</p>
+              <p className="mb-2">{t("keyRootChange.next")}</p>
+              <p className="mb-2 text-muted">{t("keyRootChange.core", { message: f.message })}</p>
+              <p>{t("confirm.cannotUndo")}</p>
             </div>
           ),
           confirmLabel: t("keyRootChange.confirm"),
           tone: "danger",
+          // The same gate as a forced act on the signing keys: the key is typed.
+          typeToConfirm: entry.key,
         });
         if (anyway) return saveSecret(entry, value, true);
       }
@@ -304,7 +314,8 @@ export default function ConfigPage() {
           <p className="mb-2">
             {t("secret.confirm.unsetBody")} {v.fingerprint != null && <Fingerprint fp={v.fingerprint} />}
           </p>
-          <p>{v.local != null ? t("secret.confirm.thenFiles", { core: coreId ?? "" }) : t("secret.confirm.thenNone", { core: coreId ?? "" })}</p>
+          <p className="mb-2">{v.local != null ? t("secret.confirm.thenFiles", { core: coreId ?? "" }) : t("secret.confirm.thenNone", { core: coreId ?? "" })}</p>
+          <p>{t("confirm.undoSecret")}</p>
         </div>
       ),
       confirmLabel: t("secret.action.remove"),
@@ -516,6 +527,7 @@ export default function ConfigPage() {
           <p className="mb-2">{f.message}</p>
           <p className="text-sm text-muted">{t("bootRequired.hint")}</p>
           {preview}
+          <p className="mt-2 text-sm">{t("confirm.undoHistory")}</p>
         </div>
       ),
       confirmLabel: t("bootRequired.confirm"),
@@ -585,7 +597,8 @@ export default function ConfigPage() {
           message: (
             <div className="text-sm" data-testid="secret-bound">
               <p className="mb-2">{t("secretBound.removeBody", { key: entry.key, secrets: f.secrets.join(", ") })}</p>
-              {f.left.length > 0 && <p>{t("secretBound.leaves", { rows: leftText(f.left) })}</p>}
+              {f.left.length > 0 && <p className="mb-2">{t("secretBound.leaves", { rows: leftText(f.left) })}</p>}
+              <p>{t("confirm.undoBound")}</p>
             </div>
           ),
           confirmLabel: t("secretBound.removeConfirm"),
@@ -613,7 +626,12 @@ export default function ConfigPage() {
     if (checked == null) return;
     const ok = await confirm({
       title: t("confirm.setTitle", { key: entry.key }),
-      message: <WriteSummary entry={entry} after={parsed.value} checked={checked} />,
+      message: (
+        <>
+          <WriteSummary entry={entry} after={parsed.value} checked={checked} />
+          <p className="mt-2 text-sm">{t(checked.bound != null ? "confirm.undoBound" : "confirm.undoHistory")}</p>
+        </>
+      ),
       confirmLabel: t("confirm.set"),
       ...(checked.bound != null ? { tone: "danger" as const } : {}),
     });
@@ -631,6 +649,7 @@ export default function ConfigPage() {
           <p className="mb-2">{t("confirm.unsetBody")}</p>
           <WriteSummary entry={entry} after={undefined} />
           {byCore}
+          <p className="mt-2 text-sm">{t("confirm.undoHistory")}</p>
         </>
       ),
       confirmLabel: t("confirm.unset"),
@@ -655,6 +674,7 @@ export default function ConfigPage() {
           <p className="mb-2">{t(before == null ? "history.confirmUnset" : "history.confirmSet")}</p>
           <WriteSummary entry={entry} after={before == null ? undefined : before.value} checked={checked} />
           {byCore}
+          <p className="mt-2 text-sm">{t(checked.bound != null ? "confirm.undoBound" : "confirm.undoHistory")}</p>
         </>
       ),
       confirmLabel: t("history.confirm"),
@@ -679,37 +699,34 @@ export default function ConfigPage() {
     return own !== "" ? own : (docs?.[key] ?? null);
   };
 
+  // Four columns, each cell one block (stacked below `md`, the column's name before it): what a key is and does,
+  // its value with what the core says of it, its state as short badges, the acts.
   const columns: Column<ConfigEntry>[] = [
     {
       key: "key",
       header: t("col.key"),
-      className: "whitespace-nowrap",
-      render: (e) => {
-        const about = opened.includes(e.key) ? aboutOf(e.key) : null;
-        return (
-          <>
-            <span className="font-medium">{t(`label.${e.key}`, { defaultValue: e.key })}</span>
-            <code className="block text-sm text-muted">{e.key}</code>
-            {about != null && <p className="mt-1 max-w-prose text-sm whitespace-normal text-muted">{about}</p>}
-          </>
-        );
-      },
-    },
-    {
-      key: "about",
-      header: <span className="sr-only">{t("about.column")}</span>,
-      className: "w-8",
+      className: "md:min-w-48",
       render: (e) => {
         const about = aboutOf(e.key);
-        if (about == null) return null;
         const open = opened.includes(e.key);
         return (
-          <AboutButton
-            label={t("about.label", { key: e.key })}
-            text={about}
-            open={open}
-            onToggle={() => setOpened((prev) => (open ? prev.filter((x) => x !== e.key) : [...prev, e.key]))}
-          />
+          <div className="min-w-0">
+            <span className="flex items-start gap-1">
+              <span className="font-medium">{t(`label.${e.key}`, { defaultValue: e.key })}</span>
+              {about != null && (
+                <AboutButton
+                  label={t("about.label", { key: e.key })}
+                  text={about}
+                  open={open}
+                  onToggle={() => setOpened((prev) => (open ? prev.filter((x) => x !== e.key) : [...prev, e.key]))}
+                />
+              )}
+            </span>
+            <code className="block text-sm text-muted">
+              <KeyName name={e.key} />
+            </code>
+            {about != null && open && <p className="mt-1 max-w-prose text-sm text-muted">{about}</p>}
+          </div>
         );
       },
     },
@@ -719,101 +736,107 @@ export default function ConfigPage() {
       className: "w-full",
       render: (e) => {
         const secret = secretView(e);
-        if (secret != null) return <SecretState view={secret} family="platform" />;
-        return MERGED_ROW_KEYS.includes(e.key) ? (
-          <MergedValue entry={e} show={(v) => show(e, v)} />
-        ) : (
-          <>
-            <span className="break-all">{show(e, e.effective)}</span>
-            {e.localOverride != null && <span className="block text-sm text-muted">{t("state.localOverride", { value: show(e, e.localOverride.value) })}</span>}
-          </>
+        return (
+          <div className="min-w-0">
+            {secret != null ? (
+              <SecretState view={secret} family="platform" />
+            ) : MERGED_ROW_KEYS.includes(e.key) ? (
+              <MergedValue entry={e} show={(v) => show(e, v)} />
+            ) : (
+              <>
+                <span className="wrap-anywhere">{show(e, e.effective)}</span>
+                {e.localOverride != null && <span className="block text-sm text-muted">{t("state.localOverride", { value: show(e, e.localOverride.value) })}</span>}
+              </>
+            )}
+            <KeyNotes entry={e} here={coreId ?? ""} perCoreTab={perCoreOffered} elsewhere={entriesElsewhere(e.key)} show={(v) => show(e, v)} />
+            <span className="mt-1 block text-sm text-muted">
+              {t("col.source")}: <span>{t(e.source === "platform-db" ? "source.store" : "source.local")}</span>
+              {e.updatedBy != null && (
+                <span className="block">
+                  {t(`updatedBy.${e.updatedBy.kind}`, {
+                    defaultValue: e.updatedBy.kind,
+                    userId: e.updatedBy.userId ?? "",
+                    coreId: e.updatedBy.coreId,
+                    at: formatTime(e.updatedAt, { fallback: "" }),
+                  })}
+                </span>
+              )}
+            </span>
+          </div>
         );
       },
-    },
-    {
-      key: "source",
-      header: t("col.source"),
-      render: (e) => (
-        <>
-          {t(e.source === "platform-db" ? "source.store" : "source.local")}
-          {e.updatedBy != null && (
-            <span className="block text-sm text-muted">
-              {t(`updatedBy.${e.updatedBy.kind}`, {
-                defaultValue: e.updatedBy.kind,
-                userId: e.updatedBy.userId ?? "",
-                coreId: e.updatedBy.coreId,
-                at: e.updatedAt != null ? new Date(e.updatedAt).toLocaleString() : "",
-              })}
-            </span>
-          )}
-        </>
-      ),
     },
     {
       key: "state",
       header: t("col.state"),
-      render: (e) => (
-        <KeyState entry={e} here={coreId ?? ""} perCoreTab={perCoreOffered} locked={lockedHere(e)} elsewhere={entriesElsewhere(e.key)} show={(v) => show(e, v)} />
-      ),
+      render: (e) => <KeyBadges entry={e} locked={lockedHere(e)} />,
     },
     {
       key: "actions",
       header: t("col.actions"),
-      render: (e) => {
-        // The signing keys are rotated by their acts (their section), never written whole.
-        if (ROTATED_KEYS.includes(e.key)) {
-          return (
-            <span className="text-sm text-muted" data-testid="rotated-key">
-              {t("signingKeys.rowHint")}{" "}
-              <Link to={SIGNING_KEYS_LINK} className="text-primary underline">
-                {t("signingKeys.open")}
-              </Link>
-            </span>
-          );
-        }
-        const why = blocked(e);
-        if (why != null) return <span className="text-sm text-muted">{why}</span>;
-        const secret = secretView(e);
-        if (secret != null) {
-          // A secret this portal has no form for is set from a core's shell.
-          if (secretFormOf(e.key) == null) return <span className="text-sm text-muted">{t("secret.shellOnly")}</span>;
-          return (
-            <span className="flex flex-wrap gap-2">
-              <Button variant="secondary" disabled={busy || stale || list == null} aria-label={t(secret.set ? "secret.action.replaceKey" : "secret.action.setKey", { key: e.key })} onClick={() => setSecretEditing(e.key)}>
-                {t(secret.set ? "secret.action.replace" : "secret.action.set")}
-              </Button>
-              {secret.set && (
-                <Button variant="secondary" disabled={busy || stale || list == null} aria-label={t("secret.action.removeKey", { key: e.key })} onClick={() => void unsetSecret(e)}>
-                  {t("secret.action.remove")}
-                </Button>
-              )}
-            </span>
-          );
-        }
-        return (
-          <span className="flex flex-wrap gap-2">
-            <Button
-              variant="secondary"
-              disabled={busy || stale || list == null}
-              aria-label={t("action.editKey", { key: e.key })}
-              // A sensitive key's value is never put in the form: a new one is typed. A row merged with
-              // the files' entries is edited alone (what a core reads holds its files' entries too).
-              onClick={() =>
-                setEditing({ key: e.key, draft: e.sensitive === true ? "" : toDraft(editorFor(e.key, e.effective), MERGED_ROW_KEYS.includes(e.key) ? e.value : e.effective), error: null })
-              }
-            >
-              {t("action.edit")}
-            </Button>
-            {e.source === "platform-db" && (
-              <Button variant="secondary" disabled={busy || stale || list == null} aria-label={t("action.unsetKey", { key: e.key })} onClick={() => unset(e)}>
-                {t("action.unset")}
-              </Button>
-            )}
-          </span>
-        );
-      },
+      render: (e) => <div className="min-w-0">{actionsOf(e)}</div>,
     },
   ];
+
+  /** The acts of a key's row, or why there is none. */
+  function actionsOf(e: ConfigEntry): ReactNode {
+    // The signing keys are rotated by their acts (their section), never written whole.
+    if (ROTATED_KEYS.includes(e.key)) {
+      return (
+        <span className="text-sm text-muted" data-testid="rotated-key">
+          {t("signingKeys.rowHint")}{" "}
+          <Link to={SIGNING_KEYS_LINK} className="text-primary underline">
+            {t("signingKeys.open")}
+          </Link>
+        </span>
+      );
+    }
+    const why = blocked(e);
+    if (why != null) return <span className="text-sm text-muted">{why}</span>;
+    const secret = secretView(e);
+    if (secret != null) {
+      // A secret this portal has no form for is set from a core's shell.
+      if (secretFormOf(e.key) == null) return <span className="text-sm text-muted">{t("secret.shellOnly")}</span>;
+      return (
+        <span className="flex flex-wrap gap-2">
+          <Button variant="secondary" disabled={busy || stale || list == null} aria-label={t(secret.set ? "secret.action.replaceKey" : "secret.action.setKey", { key: e.key })} onClick={() => setSecretEditing(e.key)}>
+            {t(secret.set ? "secret.action.replace" : "secret.action.set")}
+          </Button>
+          {secret.set && (
+            <Button variant="secondary" disabled={busy || stale || list == null} aria-label={t("secret.action.removeKey", { key: e.key })} onClick={() => void unsetSecret(e)}>
+              {t("secret.action.remove")}
+            </Button>
+          )}
+        </span>
+      );
+    }
+    return (
+      <span className="flex flex-wrap gap-2">
+        <Button
+          variant="secondary"
+          disabled={busy || stale || list == null}
+          aria-label={t("action.editKey", { key: e.key })}
+          // A sensitive key's value is never put in the form: a new one is typed. A row merged with
+          // the files' entries is edited alone (what a core reads holds its files' entries too).
+          onClick={() => {
+            const editor = editorFor(e.key, e.effective);
+            const draft = e.sensitive === true ? "" : toDraft(editor, MERGED_ROW_KEYS.includes(e.key) ? e.value : e.effective);
+            // Save waits for a change of what the store holds: a sensitive value must be typed, a stored value changed.
+            // A key read from the files has no stored value yet: saving the value shown writes one.
+            const initial = e.sensitive === true ? "" : e.source === "platform-db" && e.value !== undefined ? toDraft(editor, e.value) : undefined;
+            setEditing({ key: e.key, draft, ...(initial !== undefined ? { initial } : {}), error: null });
+          }}
+        >
+          {t("action.edit")}
+        </Button>
+        {e.source === "platform-db" && (
+          <Button variant="secondary" disabled={busy || stale || list == null} aria-label={t("action.unsetKey", { key: e.key })} onClick={() => unset(e)}>
+            {t("action.unset")}
+          </Button>
+        )}
+      </span>
+    );
+  }
 
   const editedEntry = editing == null ? null : (entries.find((e) => e.key === editing.key) ?? null);
   /** The cores this portal lists, with the hosting their files name (the hostings editor shows them beside each hosting). */
@@ -901,15 +924,16 @@ export default function ConfigPage() {
         {t("history.open")}
       </Button>
       <nav aria-label={t("sections")} className="mb-4 flex flex-wrap gap-3">
-        <Link to="?" className={section == null ? "font-medium" : "text-primary underline"}>
-          {t("section.all")}
-        </Link>
         {NAV_SECTIONS.map((s) => (
-          <Link key={s} to={`?section=${s}`} className={section === s ? "font-medium" : "text-primary underline"}>
+          <Link key={s} to={`?section=${s}`} aria-current={section === s ? "page" : undefined} className={section === s ? "font-medium" : "text-primary underline"}>
             {t(`section.${s}`)}
           </Link>
         ))}
+        <Link to={`?section=${ALL_SECTIONS_PARAM}`} aria-current={section == null ? "page" : undefined} className={section == null ? "font-medium" : "text-primary underline"}>
+          {t("section.all")}
+        </Link>
       </nav>
+      <StateLegend />
       {!readOnly && !permissions.includes("config:write") && <Notice>{t("noWrite")}</Notice>}
       {stale && (
         <Notice tone="danger">
@@ -928,22 +952,25 @@ export default function ConfigPage() {
         </p>
       )}
       {lastList?.restartPending != null && (
-        <RestartBanner pending={lastList.restartPending} hostPending={lastList.hostRestartPending ?? []} keys={restartKeys} onDone={() => setRound((r) => r + 1)} />
+        <RestartBanner pending={lastList.restartPending} hostPending={lastList.hostRestartPending ?? []} onDone={() => setRound((r) => r + 1)} />
       )}
-      {shownList != null && (shownList.coresBehind.length > 0 || (shownList.restartPending == null && restartKeys.length > 0)) && (
+      {shownList != null && shownList.coresBehind.length > 0 && (
         <Notice tone="warning">
-          {shownList.coresBehind.length > 0 && (
-            <div className="mb-1" data-testid="cores-behind">
-              <p>{t("behind.title", { rev: shownList.rev })}</p>
-              <ul className="list-disc pl-6">
-                {shownList.coresBehind.map((c) => (
-                  <li key={c.coreId}>{c.rev == null ? t("behind.never", { core: c.coreId }) : t("behind.core", { core: c.coreId, rev: c.rev })}</li>
-                ))}
-              </ul>
-              <p className="text-sm">{t("behind.hint")}</p>
-            </div>
-          )}
-          {shownList.restartPending == null && restartKeys.length > 0 && <p data-testid="restart-keys">{t("restart", { keys: restartKeys.join(", ") })}</p>}
+          <div className="mb-1" data-testid="cores-behind">
+            <p>{t("behind.title", { rev: shownList.rev })}</p>
+            <ul className="list-disc pl-6">
+              {shownList.coresBehind.map((c) => (
+                <li key={c.coreId}>{c.rev == null ? t("behind.never", { core: c.coreId }) : t("behind.core", { core: c.coreId, rev: c.rev })}</li>
+              ))}
+            </ul>
+            <p className="text-sm">{t("behind.hint")}</p>
+          </div>
+        </Notice>
+      )}
+      {/* A core of an earlier release does not say whether a restart is owed: information, not a warning. */}
+      {shownList != null && shownList.restartPending == null && restartKeys.length > 0 && (
+        <Notice tone="info">
+          <p data-testid="restart-keys">{t("restart", { keys: restartKeys.join(", ") })}</p>
         </Notice>
       )}
       {shownList != null &&
@@ -990,15 +1017,23 @@ export default function ConfigPage() {
           );
         })}
       {/* The editor opens over the list (below a long list it would be out of sight). */}
-      <Modal wide open={editing != null && editedEntry != null} title={editing == null ? "" : t("editTitle", { key: editing.key })} onClose={() => setEditing(null)}>
+      <Modal
+        wide
+        open={editing != null && editedEntry != null}
+        title={editing == null ? "" : t("editTitle", { name: t(`label.${editing.key}`, { defaultValue: editing.key }) })}
+        onClose={() => setEditing(null)}
+      >
       {editing != null && editedEntry != null && (
         <form
-          aria-label={t("editTitle", { key: editing.key })}
+          aria-label={t("action.editKey", { key: editing.key })}
           onSubmit={(ev) => {
             ev.preventDefault();
             void save(editedEntry);
           }}
         >
+          <p className="-mt-2 mb-3 font-mono text-sm text-muted" data-testid="edit-key">
+            {editing.key}
+          </p>
           <ValueField
             editor={editorFor(editedEntry.key, editedEntry.effective)}
             stored={editedEntry.value === undefined ? undefined : keyValueText(editedEntry.key, editedEntry.value, tr)}
@@ -1021,12 +1056,12 @@ export default function ConfigPage() {
           {editedEntry.stepUp === true && <p className="mb-2 text-sm text-muted">{t("state.stepUp")}</p>}
           {lockoutNotice}
           {inUseNotice}
-          <div className="flex gap-2">
-            <Button type="submit" disabled={busy || stale || list == null}>
-              {t("action.save")}
-            </Button>
+          <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setEditing(null)}>
               {t("action.cancel")}
+            </Button>
+            <Button type="submit" disabled={busy || stale || list == null || !draftChanged(editing)}>
+              {t("action.save")}
             </Button>
           </div>
         </form>
@@ -1034,7 +1069,7 @@ export default function ConfigPage() {
       </Modal>
       {secretEntry != null && secretForm != null && (
         <SecretDialog
-          title={t(secretEntry.set === true ? "secret.dialog.replaceTitle" : "secret.dialog.setTitle", { key: secretEntry.key })}
+          title={t(secretEntry.set === true ? "secret.dialog.replaceTitle" : "secret.dialog.setTitle", { name: t(`label.${secretEntry.key}`, { defaultValue: secretEntry.key }) })}
           keyName={secretEntry.key}
           form={secretForm}
           replacing={secretEntry.set === true}
@@ -1162,14 +1197,106 @@ const leftText = (rows: LeftSecret[]) => rows.map((r) => `${r.key} (${r.coreId})
 /** The text of a floor order (`config:floor.*`). */
 const floorText = (f: FloorOrder) => (f.stricter === "lower" ? (f.zeroIsOff === true ? "floor.lowerZeroOff" : "floor.lower") : `floor.${String(f.stricter)}`);
 
-/** What the core says about a key, as short lines. */
-function KeyState(props: {
+/** Whether the edited value differs from the one the form opened with. */
+function draftChanged(editing: { draft: string | string[]; initial?: string | string[] }): boolean {
+  return editing.initial === undefined || JSON.stringify(editing.draft) !== JSON.stringify(editing.initial);
+}
+
+/** A configuration key that breaks only after its dots, never inside a word (its text stays the key, whole). */
+function KeyName(props: { name: string }) {
+  return (
+    <>
+      {props.name.split(".").map((p, i) => (
+        <Fragment key={i}>
+          {i > 0 && "."}
+          {i > 0 && <wbr />}
+          {p}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/**
+ * A state of a key as a short badge: the short word shown, the whole sentence as its tooltip and for screen
+ * readers (the same sentence the page said in full before).
+ */
+function StateBadge(props: { short: ReactNode; full: string; tone?: "info" | "warning" | "neutral" }) {
+  return (
+    <Badge tone={props.tone ?? "neutral"} title={props.full}>
+      <span aria-hidden="true">{props.short}</span>
+      <span className="sr-only">{props.full}</span>
+    </Badge>
+  );
+}
+
+/** The one line above the tables that says what the state badges mean. */
+function StateLegend() {
+  const { t } = useTranslation("config");
+  return (
+    <p className="mb-3 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted" data-testid="state-legend">
+      <span>{t("legend.label")}</span>
+      <Badge tone="info">{t("badge.stepUp")}</Badge>
+      <span>{t("legend.stepUp")}</span>
+      <Badge tone="info">{t("badge.ownerOnly")}</Badge>
+      <span>{t("legend.ownerOnly")}</span>
+      <Badge>{t("badge.restart")}</Badge>
+      <span>{t("legend.restart")}</span>
+      <Badge>{t("badge.perCore")}</Badge>
+      <span>{t("legend.perCore")}</span>
+      <span>{t("legend.none")}</span>
+    </p>
+  );
+}
+
+/** What a key's state is, as short badges (each with its sentence as a tooltip): who may change it, when it applies. */
+function KeyBadges(props: { entry: ConfigEntry; locked: boolean }) {
+  const { t } = useTranslation("config");
+  const e = props.entry;
+  const badges: Array<{ key: string; node: ReactNode }> = [];
+  if (props.locked) {
+    badges.push({
+      key: "locked",
+      node: (
+        <StateBadge
+          tone="warning"
+          short={
+            <>
+              <LockIcon label={t("state.lockedIcon")} />
+              {t("badge.locked")}
+            </>
+          }
+          full={t("state.locked")}
+        />
+      ),
+    });
+  }
+  if (e.pinnedLocal === true) badges.push({ key: "pinned", node: <StateBadge tone="warning" short={t("badge.pinned")} full={t("state.pinned")} /> });
+  if (e.secret === true) badges.push({ key: "secret", node: <StateBadge short={t("badge.secret")} full={t("state.secret")} /> });
+  else if (e.sensitive === true) badges.push({ key: "sensitive", node: <StateBadge short={t("badge.sensitive")} full={t("state.sensitive")} /> });
+  if (e.stepUp === true) badges.push({ key: "stepUp", node: <StateBadge tone="info" short={t("badge.stepUp")} full={t("state.stepUp")} /> });
+  if (e.ownerOnly === true) badges.push({ key: "ownerOnly", node: <StateBadge tone="info" short={t("badge.ownerOnly")} full={t("state.ownerOnly")} /> });
+  if (e.perCore === true) badges.push({ key: "perCore", node: <StateBadge short={t("badge.perCore")} full={t("state.perCore")} /> });
+  if (e.early === true) badges.push({ key: "early", node: <EarlyBadge /> });
+  if (e.appliesAt === "restart" || e.appliesAt === "host-restart") badges.push({ key: "applies", node: <StateBadge short={t(`badge.${e.appliesAt}`)} full={t(`state.${e.appliesAt}`)} /> });
+  return (
+    <ul className="flex flex-wrap gap-1 text-sm" data-testid="key-badges">
+      {badges.map((b) => (
+        <li key={b.key}>{b.node}</li>
+      ))}
+      {/* No badge: applies at once, said to screen readers. */}
+      {e.appliesAt !== "restart" && e.appliesAt !== "host-restart" && <li className="sr-only">{t("state.live")}</li>}
+    </ul>
+  );
+}
+
+/** What the core says about a key's value, as short lines under it: per-core rows, the stricter values of cores, why it does not apply. */
+function KeyNotes(props: {
   entry: ConfigEntry;
   /** The current core. */
   here: string;
   /** The per-core tab is offered (a key's rows of one core are edited there). */
   perCoreTab: boolean;
-  locked: boolean;
   elsewhere: Array<{ coreId: string; entry: ConfigEntry }>;
   show: (v: unknown) => string;
 }) {
@@ -1191,15 +1318,25 @@ function KeyState(props: {
     ];
     lines.push(
       <span key="perCore" data-testid="per-core-override">
-        {overridden.length === 0
-          ? t("perCore.platformKey")
-          : t("perCore.overriddenOn", { cores: overridden.map((o) => t("perCore.overriddenCore", { core: o.coreId, value: o.text })).join(", ") })}
-        {props.perCoreTab && (
-          <>
-            {" "}
+        {overridden.length === 0 ? (
+          props.perCoreTab ? (
             <Link to="?tab=per-core" className="text-primary underline">
-              {t("perCore.openTab")}
+              {t("perCore.alsoPerCore")}
             </Link>
+          ) : (
+            t("perCore.alsoPerCore")
+          )
+        ) : (
+          <>
+            {t("perCore.overriddenOn", { cores: overridden.map((o) => t("perCore.overriddenCore", { core: o.coreId, value: o.text })).join(", ") })}
+            {props.perCoreTab && (
+              <>
+                {" "}
+                <Link to="?tab=per-core" className="text-primary underline">
+                  {t("perCore.openTab")}
+                </Link>
+              </>
+            )}
           </>
         )}
       </span>,
@@ -1249,25 +1386,11 @@ function KeyState(props: {
       lines.push(<span key={`own-${o.coreId}`}>{t("floorNote.ownOn", { core: o.coreId, value: props.show(there.localFloor.value) })}</span>);
     }
   }
-  if (props.locked) {
-    lines.push(
-      <span key="locked">
-        <LockIcon label={t("state.lockedIcon")} />
-        {t("state.locked")}
-      </span>,
-    );
-  }
-  if (e.pinnedLocal === true) lines.push(<span key="pinned">{t("state.pinned")}</span>);
-  // A secret's reason is said beside its state (the value column).
+  // A secret's reason is said in its state (the value's lines).
   if (!secret && e.notApplied != null && e.clampedBy == null) lines.push(<span key="notApplied">{t("state.notApplied", { reason: e.notApplied })}</span>);
-  if (secret) lines.push(<span key="secret">{t("state.secret")}</span>);
-  else if (e.sensitive === true) lines.push(<span key="sensitive">{t("state.sensitive")}</span>);
-  if (e.stepUp === true) lines.push(<span key="stepUp">{t("state.stepUp")}</span>);
-  if (e.ownerOnly === true) lines.push(<span key="ownerOnly">{t("state.ownerOnly")}</span>);
-  if (e.early === true) lines.push(<EarlyBadge key="early" />);
-  lines.push(<span key="applies">{t(e.appliesAt === "restart" ? "state.restart" : e.appliesAt === "host-restart" ? "state.host-restart" : "state.live")}</span>);
+  if (lines.length === 0) return null;
   return (
-    <ul className="text-sm">
+    <ul className="mt-1 text-sm">
       {lines.map((l, i) => (
         <li key={i}>{l}</li>
       ))}

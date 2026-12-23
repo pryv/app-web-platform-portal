@@ -1,11 +1,12 @@
 {
-  "title": "Effective configuration",
-  "nav": "Effective configuration",
+  "title": "What each core runs",
+  "nav": "What each core runs",
   "intro": "The configuration each core runs with, secrets redacted by the core. The platform digest covers the keys that must be equal on every core.",
   "allSame": "Every core that answered has the same platform configuration.",
   "reload": "Read again",
   "loading": "Loading...",
   "showKeys": "Show the keys",
+  "hideKeys": "Hide the keys",
   "filter": {
     "label": "Filter",
     "hint": "Matches key names and what they do.",
@@ -51,7 +52,7 @@
     "hide": "Hide the configuration files",
     "title": "Configuration files",
     "intro": "The keys this core's own files and environment set, and what can be done with each line. Values are not shown; the files are changed on the core's host.",
-    "notReported": "This core does not report its configuration files (a release before the files report, or the report failed there: see its logs).",
+    "notReported": "This core does not report its configuration files (an earlier release, or the report failed there: see its logs).",
     "none": "This core's files and environment set no key.",
     "summary": "{{removable}} can be removed, {{movable}} can move to the platform store, {{floor}} stay in the files.",
     "status": {

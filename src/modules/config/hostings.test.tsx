@@ -146,9 +146,9 @@ describe("[PBHO] hostings hierarchy", () => {
       s.coreHostings = { "core-c": "eu-3" };
     });
     const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, path: PAGE, state });
-    fireEvent.click(await screen.findByRole("button", { name: "Back to the files: hostings" }));
-    const dialog = await screen.findByRole("dialog", { name: "Give hostings back to the configuration files?" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Remove the store value" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove the stored value of hostings" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove the stored value of hostings?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove the stored value" }));
     const notice = await screen.findByTestId("in-use");
     expect(within(notice).getByText("core-c (hosting eu-3)")).toBeTruthy();
     expect(within(notice).queryByText(/administrator grant/)).toBeNull();

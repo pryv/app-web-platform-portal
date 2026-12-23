@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router-dom";
-import { ApiError, Button, Notice, Table, useConfirm, usePortal, type Column, type CoreRef } from "../../contract";
+import { ApiError, Button, Notice, Table, formatTime, useConfirm, usePortal, type Column, type CoreRef } from "../../contract";
 import { Fingerprint } from "./SecretField";
 import {
   LIFTABLE,
@@ -86,6 +86,9 @@ export default function SigningKeys(props: {
   // Waits the core answered (`secondsLeft`), by act and kid: the countdown follows the core's clock.
   const [answeredWaits, setAnsweredWaits] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
+  // The acts (by act and kid) whose forced act the administrator asked to see ("Cannot wait?").
+  const [cannotWait, setCannotWait] = useState<string[]>([]);
+  const focusForced = useRef<string | null>(null);
   const [dialog, confirm] = useConfirm();
   // The time the countdowns count from. It moves at each tick while a wait runs, and is set again whenever a view
   // arrives or an act is clicked: a view read after a while with no wait running (no tick) must not count from then.
@@ -292,8 +295,13 @@ export default function SigningKeys(props: {
     const first = act === "generate" && view?.stored?.length === 0;
     const kid = k?.kid ?? "";
     const unread = act === "promote" && !force ? publicationOf(kid).unread : [];
+    // The last key: its retirement turns OpenID Connect off where a core has no key of its own.
+    const last = act === "retire" && view?.stored?.length === 1;
+    const forceName = last ? "last" : act;
+    // What undoes it, said last: a retired key never comes back (it is never typed nor uploaded).
+    const undo = act === "retire" ? t("signingKeys.confirm.retireUndo") : force ? t(`signingKeys.confirm.${act}Undo`) : null;
     return confirm({
-      title: force ? t(`signingKeys.force.title.${act}`, { kid }) : t(`signingKeys.confirm.${act}Title`, { kid }),
+      title: force ? t(`signingKeys.force.title.${forceName}`, { kid }) : t(`signingKeys.confirm.${act}Title`, { kid }),
       message: (
         <div className="text-sm" data-testid={force ? "force-dialog" : "act-dialog"}>
           {force ? (
@@ -318,11 +326,13 @@ export default function SigningKeys(props: {
               {t("signingKeys.firstKey")}
             </p>
           )}
-          <p className="text-muted">{t("signingKeys.confirm.stepUp")}</p>
+          <p className={undo != null ? "mb-2 text-muted" : "text-muted"}>{t("signingKeys.confirm.stepUp")}</p>
+          {undo != null && <p data-testid="act-undo">{undo}</p>}
         </div>
       ),
-      confirmLabel: force ? t("signingKeys.force.confirm") : t(`signingKeys.action.${act}`),
-      ...(force || (act === "retire" && view?.stored?.length === 1) ? { tone: "danger" as const } : {}),
+      confirmLabel: force ? t(`signingKeys.force.confirm.${forceName}`) : t(`signingKeys.action.${act}`),
+      // A retirement cannot be undone: always the danger tone.
+      ...(force || act === "retire" ? { tone: "danger" as const } : {}),
       // A forced act is confirmed by typing what it acts on: the key's id (a forced generate: the word).
       ...(force ? { typeToConfirm: act === "generate" ? FORCE_GENERATE_WORD : kid } : {}),
     });
@@ -429,7 +439,7 @@ export default function SigningKeys(props: {
   function whyText(s: ActState): string | null {
     switch (s.state) {
       case "wait":
-        return t("signingKeys.why.wait", { left: countdownText(s.secondsLeft) });
+        return t("signingKeys.why.wait", { left: countdownText(s.secondsLeft), at: whenText(now + s.secondsLeft * 1000) });
       case "behind":
         return t("signingKeys.why.behind", { cores: s.cores.join(", ") });
       case "earlier":
@@ -456,42 +466,81 @@ export default function SigningKeys(props: {
     }
     // The core refused this very act with a guard `force` lifts.
     const refused = liftable != null && liftable.act === act && liftable.kid === kid ? liftable.refusal : null;
-    const why = s.state === "forceOnly" ? t("signingKeys.why.last") : whyText(s);
+    // While a change of the key root is declared, the core refuses the normal act every time: only the forced one is offered.
+    const rootChange = view?.keyRootChangeDeclared === true;
+    const why = s.state === "forceOnly" ? t("signingKeys.why.last") : rootChange ? t("signingKeys.why.keyRootChange") : whyText(s);
+    // The forced act is shown at once only where the normal one cannot be had (the last key, a declared change of the
+    // key root) or the core just refused it; during an ordinary wait it waits behind "Cannot wait?".
+    const forceable = (s.state !== "ready" && s.state !== "checking") || refused != null || rootChange;
+    const forceShown = s.state === "forceOnly" || refused != null || rootChange;
+    const disclosureKey = waitKey(act, kid);
+    const disclosed = forceShown || cannotWait.includes(disclosureKey);
     const forceButton = (
-      <Button
-        variant="danger"
-        disabled={busy}
-        aria-label={t(`signingKeys.action.force${cap(act)}`, { kid: kid ?? "" })}
-        aria-describedby={why != null ? reasonId : undefined}
-        onClick={() => void runAct(act, k, true, refused)}
+      <span
+        // Opened from "Cannot wait?": the focus moves to the forced act that replaced it.
+        ref={(el) => {
+          if (el != null && focusForced.current === disclosureKey) {
+            focusForced.current = null;
+            el.querySelector("button")?.focus();
+          }
+        }}
       >
-        {t(`signingKeys.action.now.${act}`)}
-      </Button>
+        <Button
+          variant="danger-link"
+          disabled={busy}
+          aria-label={t(`signingKeys.action.force${cap(act)}`, { kid: kid ?? "" })}
+          aria-describedby={why != null ? reasonId : undefined}
+          onClick={() => void runAct(act, k, true, refused)}
+        >
+          {t(`signingKeys.action.now.${act}`)}
+        </Button>
+      </span>
     );
     return (
-      <span className="flex flex-wrap items-center gap-2">
-        {s.state !== "forceOnly" && (
-          <Button variant="secondary" disabled={busy || s.state !== "ready"} aria-label={aria} aria-describedby={why != null ? reasonId : undefined} onClick={() => void runAct(act, k, false)}>
-            {label}
-          </Button>
-        )}
-        {why != null && (
-          <span id={reasonId} className="text-sm text-muted" data-testid={`${s.state === "wait" ? "wait" : "why"}-${act}${kid != null ? `-${kid}` : ""}`}>
-            {why}
-          </span>
-        )}
-        {((s.state !== "ready" && s.state !== "checking") || refused != null || view?.keyRootChangeDeclared === true) && forceButton}
+      <span className="flex flex-col items-start gap-1">
+        <span className="flex flex-wrap items-center gap-2">
+          {s.state !== "forceOnly" && (
+            <Button
+              variant="secondary"
+              disabled={busy || s.state !== "ready" || rootChange}
+              aria-label={aria}
+              aria-describedby={why != null ? reasonId : undefined}
+              onClick={() => void runAct(act, k, false)}
+            >
+              {label}
+            </Button>
+          )}
+          {why != null && (
+            <span id={reasonId} className="text-sm text-muted" data-testid={`${s.state === "wait" ? "wait" : "why"}-${act}${kid != null ? `-${kid}` : ""}`}>
+              {why}
+            </span>
+          )}
+        </span>
+        {forceable &&
+          (disclosed ? (
+            forceButton
+          ) : (
+            <button
+              type="button"
+              className="rounded px-1 py-0.5 text-sm text-muted underline"
+              aria-label={t(`signingKeys.cannotWaitAct.${act}`, { kid: kid ?? "" })}
+              onClick={() => {
+                focusForced.current = disclosureKey;
+                setCannotWait((prev) => [...prev, disclosureKey]);
+              }}
+            >
+              {t("signingKeys.cannotWait")}
+            </button>
+          ))}
       </span>
     );
   }
 
-  /** A time of the rotation: the hour today, with the date another day. */
-  const whenText = (ms: number) => {
-    const d = new Date(ms);
-    return d.toDateString() === new Date(now).toDateString()
-      ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-      : d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  };
+  /** A time of the rotation, in UTC as every time of the portal: the hour on the same day, with the date another day. */
+  function whenText(ms: number): string {
+    const full = formatTime(ms);
+    return full.slice(0, 10) === formatTime(now).slice(0, 10) ? full.slice(11) : full;
+  }
   const columns: Column<StoredKey>[] = [
     { key: "kid", header: t("signingKeys.col.kid"), render: (k) => <code className="whitespace-nowrap">{k.kid}</code> },
     { key: "thumbprint", header: t("signingKeys.col.thumbprint"), render: (k) => (k.thumbprint == null ? "-" : <code className="break-all text-sm">{k.thumbprint}</code>) },
@@ -503,7 +552,7 @@ export default function SigningKeys(props: {
         return (
           <span data-testid={`key-state-${k.kid}`}>
             {s.state === "retiring" ? t(s.until > now ? "signingKeys.state.retiring" : "signingKeys.state.retirable", { time: whenText(s.until) }) : t(`signingKeys.state.${s.state}`)}
-            {k.createdAt != null && <span className="block text-sm text-muted">{t("signingKeys.state.created", { at: new Date(k.createdAt).toLocaleString() })}</span>}
+            {k.createdAt != null && <span className="block text-sm text-muted">{t("signingKeys.state.created", { at: formatTime(k.createdAt) })}</span>}
           </span>
         );
       },
@@ -556,7 +605,13 @@ export default function SigningKeys(props: {
       render: (r) => {
         if (r.status === "loading") return <span className="text-sm text-muted">{t("loading")}</span>;
         if (r.status === "unavailable") return <span className="text-sm text-muted">{t("cores.notJoined", { core: r.core.id })}</span>;
-        if (r.status === "not-here") return <span className="text-sm text-muted">{t("signingKeys.cores.notHere")}</span>;
+        if (r.status === "not-here") {
+          // This core's view lists each core's release: one that does not read the row is an earlier release, one that
+          // reads it refused the roles; a core it does not list leaves both causes open.
+          const listed = view?.cores.find((x) => x.coreId === r.core.id);
+          const text = listed == null ? t("signingKeys.cores.notHere") : listed.readsRow ? t("signingKeys.cores.notHereRoles") : t("signingKeys.cores.notHereRelease");
+          return <span className="text-sm text-muted">{text}</span>;
+        }
         if (r.status === "error" || r.view == null) return <span className="text-sm text-danger">{t("signingKeys.cores.error", { message: r.error ?? "" })}</span>;
         const v = r.view;
         return (
@@ -616,7 +671,10 @@ export default function SigningKeys(props: {
             {view.fingerprint != null && (
               <>
                 {" "}
-                {t("secret.fingerprintWord")} <Fingerprint fp={view.fingerprint} />.
+                {t("secret.fingerprintWord")}{" "}
+                <span className="whitespace-nowrap">
+                  <Fingerprint fp={view.fingerprint} />.
+                </span>
               </>
             )}
           </p>

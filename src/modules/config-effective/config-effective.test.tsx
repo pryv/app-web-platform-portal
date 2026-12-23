@@ -136,6 +136,20 @@ describe("[CEFF] effective configuration module", () => {
     expect(await screen.findByText(/does not report its configuration files/)).toBeTruthy();
   });
 
+  it("[CEFF8] named after what it shows; the time read in the portal's format; the keys shown and hidden again; a 24 px 'i'", async () => {
+    renderModulePage(<ConfigEffectivePage />, { mock: effectiveMock });
+    expect(await screen.findByRole("heading", { name: "What each core runs" })).toBeTruthy();
+    expect((await screen.findByTestId("snapshot-at")).textContent).toBe("2026-11-28 10:00 UTC");
+    const toggle = screen.getByRole("button", { name: "Show the keys" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "Hide the keys" }).getAttribute("aria-expanded")).toBe("true");
+    const about = await screen.findByRole("button", { name: "What http does" });
+    expect(about.className).toContain("h-6 w-6");
+    fireEvent.click(screen.getByRole("button", { name: "Hide the keys" }));
+    expect(screen.queryByRole("button", { name: "What http does" })).toBeNull();
+  });
+
   it("[CEFF4] a core the roles do not reach says so", async () => {
     renderShell({ permissions: { owner: { "core-a": ["cores:read", "configEffective:read"], "core-b": [] } } });
     await signIn();

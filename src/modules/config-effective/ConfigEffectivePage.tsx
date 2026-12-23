@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, FanOut, FormField, Notice, Table, TextInput, useFanOut, usePortal, type CoreRef } from "../../contract";
+import { Button, Checkbox, FanOut, FormField, Notice, Table, TextInput, Time, useFanOut, usePortal, type CoreRef } from "../../contract";
 import { groupsOf, short, treeRows, valueText, type ConfigMeta, type EffectiveConfig, type TreeRow } from "./api";
 import { AboutButton } from "./AboutButton";
 import { CoreFiles } from "./CoreFiles";
@@ -47,7 +47,10 @@ function CoreConfig(props: { core: CoreRef; meta: ConfigMeta; reference: ConfigM
         <dt className="font-medium">{t("meta.version")}</dt>
         <dd>{meta.apiVersion}</dd>
         <dt className="font-medium">{t("meta.snapshotAt")}</dt>
-        <dd>{meta.snapshotAt}</dd>
+        <dd data-testid="snapshot-at">
+          {/* The core's ISO time, in the portal's one format (a value that is not a time is shown as given). */}
+          <Time ms={Date.parse(meta.snapshotAt)} fallback={meta.snapshotAt} />
+        </dd>
         <dt className="font-medium">{t("meta.platformDigest")}</dt>
         <dd>
           <code title={meta.digests.platform}>{short(meta.digests.platform)}</code>
@@ -64,11 +67,9 @@ function CoreConfig(props: { core: CoreRef; meta: ConfigMeta; reference: ConfigM
       </dl>
       {meta.unknownTopLevelKeys.length > 0 && <Notice tone="warning">{t("meta.unknownKeys", { keys: meta.unknownTopLevelKeys.join(", ") })}</Notice>}
       <div className="mb-2 flex flex-wrap gap-2">
-        {!open && (
-          <Button variant="secondary" onClick={() => setOpen(true)}>
-            {t("showKeys")}
-          </Button>
-        )}
+        <Button variant="secondary" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          {t(open ? "hideKeys" : "showKeys")}
+        </Button>
         <Button variant="secondary" aria-expanded={filesOpen} onClick={() => setFilesOpen((v) => !v)}>
           {t(filesOpen ? "files.hide" : "files.show")}
         </Button>
@@ -146,10 +147,7 @@ function CoreKeys(props: { core: CoreRef }) {
             <TextInput value={filter} onChange={(e) => setFilter(e.target.value)} autoComplete="off" />
           </FormField>
         </div>
-        <label className="mb-3 flex items-center gap-1 self-center text-sm">
-          <input type="checkbox" checked={onlyKeys} onChange={(e) => setOnlyKeys(e.target.checked)} />
-          {t("filter.onlyKeys")}
-        </label>
+        <Checkbox className="mb-3 py-1.5 text-sm" label={t("filter.onlyKeys")} checked={onlyKeys} onChange={(e) => setOnlyKeys(e.target.checked)} />
         <Button variant="secondary" className="mb-3" onClick={download}>
           {t("download")}
         </Button>

@@ -65,7 +65,7 @@ describe("[PBSV] services keys: sections and values", () => {
     expect(services).toHaveLength(86);
     expect([...services, ...APPS.filter((k) => all.includes(k))]).toHaveLength(90);
     expect(MAIL_TEMPLATE_KEYS).toHaveLength(16);
-    renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER });
+    renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OWNER });
     await screen.findByText("Platform name");
     for (const [section, count] of Object.entries(SECTIONS)) expect([section, codesIn(section).length]).toEqual([section, count]);
     expect(codesIn("apps")).toEqual(expect.arrayContaining(APPS));
@@ -75,7 +75,7 @@ describe("[PBSV] services keys: sections and values", () => {
   });
 
   it("[PBSV2] values are shown with their unit; null and empty values in words", async () => {
-    renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER });
+    renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OWNER });
     await screen.findByText("Platform name");
     expect(within(rowOf("oauth.accessTokenTTL")).getByText("1 hour (3600 s)")).toBeTruthy();
     expect(within(rowOf("oauth.refreshTokenTTL")).getByText("30 days (2592000 s)")).toBeTruthy();
@@ -91,7 +91,7 @@ describe("[PBSV] services keys: sections and values", () => {
   });
 
   it("[PBSV3] owner-only keys are read-only without config:security; the OAuth keys need oauthClients:write; step-up and restart said per key", async () => {
-    renderModulePage(<ConfigPage />, { mock: configMock, permissions: ["config:read", "config:write", "configEffective:read"] });
+    renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: ["config:read", "config:write", "configEffective:read"] });
     await screen.findByText("Platform name");
     for (const key of [
       "services.email.resetPasswordTemplate",
@@ -126,8 +126,8 @@ describe("[PBSV] services keys: sections and values", () => {
     }
     expect(within(rowOf("letsEncrypt.email")).getByText("A change needs a recent second factor")).toBeTruthy();
     expect(within(rowOf("sharedSecrets.maxSizeBytes")).queryByText("A change needs a recent second factor")).toBeNull();
-    expect(within(rowOf("services.email.from.address")).getByText("Applies after a restart")).toBeTruthy();
-    expect(within(rowOf("cmc.memberAccess.allowNameOnly")).getByText("Applies after a restart")).toBeTruthy();
+    expect(within(rowOf("services.email.from.address")).getByText("Applies after a worker restart")).toBeTruthy();
+    expect(within(rowOf("cmc.memberAccess.allowNameOnly")).getByText("Applies after a worker restart")).toBeTruthy();
     expect(within(rowOf("letsEncrypt.enabled")).getByText("Applies at once")).toBeTruthy();
   });
 });
@@ -193,13 +193,14 @@ describe("[PBSM] mail", () => {
     expect(await within(form).findByText("Enter an email address (name@domain).")).toBeTruthy();
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
-    expect(await within(form).findByText(/None is not a value of the store: cancel, then give the key back to the files/)).toBeTruthy();
+    expect(await within(form).findByText(/None is not a value of the store: cancel, then remove the stored value/)).toBeTruthy();
     expect(h.calls.filter((c) => c.startsWith("admin PUT"))).toEqual([]);
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "noreply@platform.example" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await confirmation()).getByRole("button", { name: "Change it" }));
-    expect(await screen.findByText("services.email.from.address changed. It applies on each core after its next restart.")).toBeTruthy();
-    expect(within(await screen.findByTestId("restart-banner")).getByText(/services\.email\.from\.address/)).toBeTruthy();
+    expect(await screen.findByText("services.email.from.address changed. It applies on each core after a worker restart: the banner at the top of this page offers it.")).toBeTruthy();
+    // The core does not say which value changed: the banner names the cores, not the keys.
+    expect(within(await screen.findByTestId("restart-banner")).queryByText(/services\.email\.from\.address/)).toBeNull();
   });
 
   it("[PBSM5] the breaker cannot be turned off through the store", async () => {
@@ -371,7 +372,7 @@ describe("[PBSX] messaging, delegation, shared secrets, setup", () => {
     fireEvent.change(within(form).getByRole("combobox", { name: "Unit" }), { target: { value: "d" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await confirmation()).getByRole("button", { name: "Change it" }));
-    expect(await screen.findByText("cmc.memberAccess.maxTtl changed. It applies on each core after its next restart.")).toBeTruthy();
+    expect(await screen.findByText("cmc.memberAccess.maxTtl changed. It applies on each core after a worker restart: the banner at the top of this page offers it.")).toBeTruthy();
     expect(stateOf(h).rows["cmc.memberAccess.maxTtl"].value).toBe(259200);
   });
 

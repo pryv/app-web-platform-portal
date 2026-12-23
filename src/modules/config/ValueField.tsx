@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, FormField, Select, TableScroll, TextArea, TextInput } from "../../contract";
+import { Button, Checkbox, FormField, Select, TableScroll, TextArea, TextInput } from "../../contract";
 import { DURATION_UNITS, PORTAL_APP_ID, entryTrusts, hintKey, hintParams, rowParts, trustedRow, type Editor, type Translate } from "./keys";
 import HostingsField, { type HostingCore } from "./HostingsField";
 import { AdapterRoutesField, HostedSitesField } from "./SitesField";
@@ -63,10 +63,7 @@ export function ValueField(props: {
   if (editor.kind === "boolean") {
     return (
       <div className="mb-3">
-        <label className="inline-flex items-center gap-2">
-          <input type="checkbox" checked={draft === "true"} onChange={(ev) => onChange(ev.target.checked ? "true" : "false")} />
-          <span className="font-medium">{props.label}</span>
-        </label>
+        <Checkbox label={<span className="font-medium">{props.label}</span>} checked={draft === "true"} onChange={(ev) => onChange(ev.target.checked ? "true" : "false")} />
         <span className="mt-1 block text-sm text-muted">{hint}</span>
         {props.error != null && (
           <span role="alert" className="mt-1 block text-sm text-danger">
@@ -125,16 +122,11 @@ export function ValueField(props: {
     return (
       <fieldset className="mb-3">
         <legend className="font-medium">{props.label}</legend>
-        {editor.options.map((o) => (
-          <label key={o} className="mr-4 inline-flex items-center gap-1">
-            <input
-              type="checkbox"
-              checked={selected.includes(o)}
-              onChange={(ev) => onChange(ev.target.checked ? [...selected, o] : selected.filter((x) => x !== o))}
-            />
-            {o}
-          </label>
-        ))}
+        <div className="flex flex-wrap gap-x-4">
+          {editor.options.map((o) => (
+            <Checkbox key={o} label={o} checked={selected.includes(o)} onChange={(ev) => onChange(ev.target.checked ? [...selected, o] : selected.filter((x) => x !== o))} />
+          ))}
+        </div>
         {props.error != null && (
           <span role="alert" className="mt-1 block text-sm text-danger">
             {props.error}

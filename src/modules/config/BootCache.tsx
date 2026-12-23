@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { formatTime } from "../../contract";
 import type { BootCache } from "./coreConfig";
 
 /**
@@ -25,7 +26,7 @@ export function EarlyBadge() {
 export function BootCacheState(props: { cache: BootCache }) {
   const { t } = useTranslation("config");
   const c = props.cache;
-  const at = (ms: number | null) => (ms == null ? "" : new Date(ms).toLocaleString());
+  const at = (ms: number | null) => formatTime(ms, { fallback: "" });
   const lines: Array<{ key: string; text: string; tone?: "danger" }> = [];
   if (!c.enabled) lines.push({ key: "file", text: t("bootCache.off") });
   else if (c.present) lines.push({ key: "file", text: c.rev != null ? t("bootCache.present", { rev: c.rev, at: at(c.writtenAt) }) : t("bootCache.presentNoRev") });

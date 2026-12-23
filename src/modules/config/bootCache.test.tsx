@@ -25,7 +25,7 @@ function seeded(edit?: (s: ConfigMockState) => void): Record<string, unknown> {
 }
 
 function open(opts: Partial<HarnessOptions> = {}) {
-  return renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, cores: CORES, context: CONTEXT, ...opts });
+  return renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OWNER, cores: CORES, context: CONTEXT, ...opts });
 }
 
 const stateOf = (h: { state: Record<string, unknown> }) => h.state as unknown as ConfigMockState;
@@ -52,7 +52,7 @@ async function header(core: string): Promise<HTMLElement> {
 
 describe("[PBBC] boot cache, keys read at boot, boot-required removals", () => {
   it("[PBBC1] platform tab: a key read at boot carries the badge and its tooltip; another key does not", async () => {
-    open({ path: "/page" });
+    open({ path: "/page?section=all" });
     const early = await platformRow("integrity.isActive.events");
     const badge = within(early).getByTestId("early-badge");
     expect(badge.textContent).toMatch(/^Read at boot/);
@@ -69,7 +69,7 @@ describe("[PBBC] boot cache, keys read at boot, boot-required removals", () => {
     expect(within(table.querySelector('[data-key="cluster.apiWorkers"]') as HTMLElement).queryByTestId("early-badge")).toBeNull();
     for (const core of ["core-a", "core-b"]) {
       const cache = within(await header(core)).getByTestId("boot-cache");
-      expect(within(cache).getByText(`Boot cache: revision 3, written ${new Date(1_700_000_000_000).toLocaleString()}`)).toBeTruthy();
+      expect(within(cache).getByText(`Boot cache: revision 3, written 2023-11-14 22:13 UTC`)).toBeTruthy();
       expect(within(cache).getByText("Started on its boot cache (revision 3)")).toBeTruthy();
     }
   });
@@ -111,25 +111,25 @@ describe("[PBBC] boot cache, keys read at boot, boot-required removals", () => {
   it("[PBBC4] platform tab: a boot-required removal cancelled at the core's refusal removes nothing and is not forced", async () => {
     const forced: Array<string | null> = [];
     const h = open({
-      path: "/page",
+      path: "/page?section=all",
       mock: overridden("DELETE", "admin/platform-config/:key", (call, next) => {
         forced.push(call.query.get("force"));
         return next();
       }),
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Back to the files: service.name" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Give service.name back to the configuration files?" })).getByRole("button", { name: "Remove the store value" }));
-    const anyway = await screen.findByRole("dialog", { name: "Remove the row of service.name anyway?" });
+    fireEvent.click(await screen.findByRole("button", { name: "Remove the stored value of service.name" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the stored value of service.name?" })).getByRole("button", { name: "Remove the stored value" }));
+    const anyway = await screen.findByRole("dialog", { name: "Remove the stored value of service.name anyway?" });
     // The core's own words, in the portal's dialog.
     expect(within(anyway).getByTestId("boot-required").textContent).toMatch(/Repeat with `force=true` to remove it anyway\./);
     fireEvent.click(within(anyway).getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Remove the row of service.name anyway?" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Remove the stored value of service.name anyway?" })).toBeNull());
     expect(stateOf(h).rows["service.name"]).toBeDefined();
     expect(forced).toEqual([null]);
     // Confirmed this time: sent again with force=true.
-    fireEvent.click(await screen.findByRole("button", { name: "Back to the files: service.name" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Give service.name back to the configuration files?" })).getByRole("button", { name: "Remove the store value" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the row of service.name anyway?" })).getByRole("button", { name: "Remove anyway" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove the stored value of service.name" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the stored value of service.name?" })).getByRole("button", { name: "Remove the stored value" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the stored value of service.name anyway?" })).getByRole("button", { name: "Remove anyway" }));
     await waitFor(() => expect(stateOf(h).rows["service.name"]).toBeUndefined());
     expect(forced).toEqual([null, null, "true"]);
   });
@@ -147,9 +147,9 @@ describe("[PBBC] boot cache, keys read at boot, boot-required removals", () => {
         return next();
       }),
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Remove the row of limits.batch.maxTotalItems on core-b" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the row of limits.batch.maxTotalItems on core-b?" })).getByRole("button", { name: "Remove the row" }));
-    const anyway = await screen.findByRole("dialog", { name: "Remove the row of limits.batch.maxTotalItems on core-b anyway?" });
+    fireEvent.click(await screen.findByRole("button", { name: "Remove the stored value of limits.batch.maxTotalItems on core-b" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the stored value of limits.batch.maxTotalItems on core-b?" })).getByRole("button", { name: "Remove this core's stored value" }));
+    const anyway = await screen.findByRole("dialog", { name: "Remove the stored value of limits.batch.maxTotalItems on core-b anyway?" });
     expect(within(anyway).getByText('"limits.batch.maxTotalItems" is required at boot: the words of the core.')).toBeTruthy();
     expect(stateOf(h).coreRows["core-b"]["limits.batch.maxTotalItems"]).toBeDefined();
     fireEvent.click(within(anyway).getByRole("button", { name: "Remove anyway" }));
@@ -161,7 +161,7 @@ describe("[PBBC] boot cache, keys read at boot, boot-required removals", () => {
 
   it("[PBBC6] mock as the core: 409 core-config-boot-required unless force=true, 400 on a malformed force, on both routes; the helpers", async () => {
     const h = open({
-      path: "/page",
+      path: "/page?section=all",
       state: seeded((s) => {
         s.rows["service.assets.definitions"] = { value: "https://mock.test/a.json", updatedAt: 1, updatedBy: by };
         // A boot-required platform key that also takes a row of a core (none does in this release: the guard is the same).
@@ -211,16 +211,16 @@ describe("[PBBC] boot cache, keys read at boot, boot-required removals", () => {
     ] as const) {
       const forced: Array<string | null> = [];
       const h = open({
-        path: "/page",
+        path: "/page?section=all",
         mock: overridden("DELETE", "admin/platform-config/:key", (call, next) => {
           forced.push(call.query.get("force"));
           if (call.query.get("force") === "true") throw refusal;
           return next();
         }),
       });
-      fireEvent.click(await screen.findByRole("button", { name: "Back to the files: service.name" }));
-      fireEvent.click(within(await screen.findByRole("dialog", { name: "Give service.name back to the configuration files?" })).getByRole("button", { name: "Remove the store value" }));
-      fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the row of service.name anyway?" })).getByRole("button", { name: "Remove anyway" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Remove the stored value of service.name" }));
+      fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the stored value of service.name?" })).getByRole("button", { name: "Remove the stored value" }));
+      fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the stored value of service.name anyway?" })).getByRole("button", { name: "Remove anyway" }));
       expect(await screen.findByText(notice)).toBeTruthy();
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(forced).toEqual([null, "true"]);
@@ -248,9 +248,9 @@ describe("[PBBC] boot cache, keys read at boot, boot-required removals", () => {
           throw c.forcedAnswer;
         }),
       });
-      fireEvent.click(await screen.findByRole("button", { name: "Remove the row of limits.batch.maxTotalItems on core-b" }));
-      fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the row of limits.batch.maxTotalItems on core-b?" })).getByRole("button", { name: "Remove the row" }));
-      const anyway = await screen.findByRole("dialog", { name: "Remove the row of limits.batch.maxTotalItems on core-b anyway?" });
+      fireEvent.click(await screen.findByRole("button", { name: "Remove the stored value of limits.batch.maxTotalItems on core-b" }));
+      fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the stored value of limits.batch.maxTotalItems on core-b?" })).getByRole("button", { name: "Remove this core's stored value" }));
+      const anyway = await screen.findByRole("dialog", { name: "Remove the stored value of limits.batch.maxTotalItems on core-b anyway?" });
       if (c.forcedAnswer == null) {
         fireEvent.click(within(anyway).getByRole("button", { name: "Cancel" }));
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -268,17 +268,17 @@ describe("[PBBC] boot cache, keys read at boot, boot-required removals", () => {
 
   it("[PBBC10] platform tab: the boot-required dialog repeats what each core reads once the row is removed", async () => {
     open({
-      path: "/page",
+      path: "/page?section=all",
       state: seeded((s) => {
         s.requestOrigin = null;
         s.rows["auth.trustedApps"] = { value: "pryv-platform-portal@http://localhost:*", updatedAt: 1, updatedBy: by };
       }),
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Back to the files: auth.trustedApps" }));
-    const first = await screen.findByRole("dialog", { name: "Give auth.trustedApps back to the configuration files?" });
+    fireEvent.click(await screen.findByRole("button", { name: "Remove the stored value of auth.trustedApps" }));
+    const first = await screen.findByRole("dialog", { name: "Remove the stored value of auth.trustedApps?" });
     expect(within(first).getByTestId("removal-by-core")).toBeTruthy();
-    fireEvent.click(within(first).getByRole("button", { name: "Remove the store value" }));
-    const anyway = await screen.findByRole("dialog", { name: "Remove the row of auth.trustedApps anyway?" });
+    fireEvent.click(within(first).getByRole("button", { name: "Remove the stored value" }));
+    const anyway = await screen.findByRole("dialog", { name: "Remove the stored value of auth.trustedApps anyway?" });
     const preview = within(anyway).getByTestId("removal-by-core");
     expect(within(preview).getByText(/^core-a reads /)).toBeTruthy();
     expect(within(preview).getByText(/^core-b reads /)).toBeTruthy();
@@ -296,7 +296,7 @@ describe("[PBBC] boot cache, keys read at boot, boot-required removals", () => {
   });
 
   it("[PBBC7] an early row's dry run on a core without a boot cache says it would not apply there", async () => {
-    const h = open({ path: "/page", state: seeded((s) => (s.bootCacheByCore["core-a"] = { enabled: false })) });
+    const h = open({ path: "/page?section=all", state: seeded((s) => (s.bootCacheByCore["core-a"] = { enabled: false })) });
     await screen.findByText("Platform name");
     const dry = (await h.call("admin", "admin/platform-config/integrity.isActive.events", {
       method: "PUT",

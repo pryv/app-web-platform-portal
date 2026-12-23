@@ -68,7 +68,7 @@ describe("[PBDP] data policy keys", () => {
     expect(keys).toHaveLength(46);
     expect(keys).not.toContain("webhooks.allowedPrivateHosts");
     expect(STORE_SECTIONS.map((s) => s.id)).toEqual(expect.arrayContaining(["deletions", "uploads", "webhooks", "accounts", "email-verification", "auto-deletion", "erasure"]));
-    renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, context: MANAGED });
+    renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OWNER, context: MANAGED });
     await screen.findByText("Platform name");
     for (const [section, list] of Object.entries(SECTIONS)) expect([section, codesIn(section)]).toEqual([section, list]);
     expect(codesIn("email-verification")).toHaveLength(13);
@@ -84,7 +84,7 @@ describe("[PBDP] data policy keys", () => {
   });
 
   it("[PBDP3] values are shown with their unit; null where it means none", async () => {
-    renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, context: MANAGED });
+    renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OWNER, context: MANAGED });
     await screen.findByText("Platform name");
     expect(within(rowOf("uploads.maxSizeMb")).getByText("100 MB")).toBeTruthy();
     expect(within(rowOf("webhooks.requestTimeoutMs")).getByText("10 seconds (10000 ms)")).toBeTruthy();
@@ -104,7 +104,7 @@ describe("[PBDD] deletions and history", () => {
     for (const key of ["versioning.deletionMode", "versioning.forceKeepHistory"]) {
       const row = await waitFor(() => rowOf(key));
       expect(within(row).getByText("Applies at once")).toBeTruthy();
-      expect(within(row).queryByText("Applies after a restart")).toBeNull();
+      expect(within(row).queryByText("Applies after a worker restart")).toBeNull();
     }
     const form = await openEditor("versioning.deletionMode");
     fireEvent.change(within(form).getByRole("combobox"), { target: { value: "keep-authors" } });
@@ -132,7 +132,7 @@ describe("[PBDD] deletions and history", () => {
   });
 
   it("[PBDD3] an operator without config:security reads the owner-only keys; the core refuses a write it sends anyway", async () => {
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OPERATOR, context: MANAGED });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OPERATOR, context: MANAGED });
     await screen.findByText("Platform name");
     for (const key of [
       "versioning.deletionMode",
@@ -171,9 +171,10 @@ describe("[PBDU] uploads", () => {
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "200" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     fireEvent.click(within(await confirmation()).getByRole("button", { name: "Change it" }));
-    expect(await screen.findByText("uploads.maxSizeMb changed. It applies on each core after its next restart.")).toBeTruthy();
+    expect(await screen.findByText("uploads.maxSizeMb changed. It applies on each core after a worker restart: the banner at the top of this page offers it.")).toBeTruthy();
     expect(stateOf(h).rows["uploads.maxSizeMb"].value).toBe(200);
-    expect(within(await screen.findByTestId("restart-banner")).getByText(/uploads\.maxSizeMb/)).toBeTruthy();
+    // The core does not say which value changed: the banner names the cores, not the keys.
+    expect(within(await screen.findByTestId("restart-banner")).queryByText(/uploads\.maxSizeMb/)).toBeNull();
   });
 
   it("[PBDU2] a value the core's schema refuses (sent around the form) is refused by the mock as the core does", async () => {
@@ -247,7 +248,7 @@ describe("[PBDA] accounts", () => {
     expect(await screen.findByText(/updates\.ignoreProtectedFields changed\./)).toBeTruthy();
     expect(stateOf(h).rows["updates.ignoreProtectedFields"].value).toBe(true);
     const tracking = await waitFor(() => rowOf("accessTracking.isActive"));
-    expect(within(tracking).getByText("Applies after a restart")).toBeTruthy();
+    expect(within(tracking).getByText("Applies after a worker restart")).toBeTruthy();
     expect(within(tracking).getByText("A change needs a recent second factor")).toBeTruthy();
     expect(within(tracking).getByText("A change needs the owner's permission config:security")).toBeTruthy();
     expect(within(tracking).getByText("Needs config:security")).toBeTruthy();
@@ -352,13 +353,13 @@ describe("[PBDX] account auto-deletion", () => {
     ).toBeTruthy();
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
-    expect(await within(form).findByText(/None is not a value of the store: cancel, then give the key back to the files/)).toBeTruthy();
+    expect(await within(form).findByText(/None is not a value of the store: cancel, then remove the stored value/)).toBeTruthy();
     expect(stateOf(h).rows["account.autoDeletion.inactivity.defaultDays"]).toBeUndefined();
   });
 
   it("[PBDX3] the deletion pass interval applies after a restart; a second factor not recent is asked again", async () => {
     renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, stepUpFresh: () => false, path: "/page?section=auto-deletion" });
-    expect(within(await waitFor(() => rowOf("account.autoDeletion.sweepIntervalMs"))).getByText("Applies after a restart")).toBeTruthy();
+    expect(within(await waitFor(() => rowOf("account.autoDeletion.sweepIntervalMs"))).getByText("Applies after a worker restart")).toBeTruthy();
     const form = await openEditor("account.autoDeletion.maxDeletionsPerPass");
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "50" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -408,7 +409,7 @@ describe("[PBDR] after an erasure", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     expect(
       await within(form).findByText(
-        "Refused: this value may only be lengthened from the portal (the platform store keeps it 2555 days now). To shorten it or give it back to the files, run on a core's shell: node bin/platform-config.js set accountErasure.ledger.retentionDays <days> --shorten-ledger-retention (or unset accountErasure.ledger.retentionDays --shorten-ledger-retention); the act is recorded in that core's platform trail.",
+        "Refused: this value may only be lengthened from the portal (the platform store keeps it 2555 days now). To shorten it or remove the stored value, run on a core's shell: node bin/platform-config.js set accountErasure.ledger.retentionDays <days> --shorten-ledger-retention (or unset accountErasure.ledger.retentionDays --shorten-ledger-retention); the act is recorded in that core's platform trail.",
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Change it" })).toBeNull();
@@ -420,8 +421,8 @@ describe("[PBDR] after an erasure", () => {
     fireEvent.click(within(await confirmation()).getByRole("button", { name: "Change it" }));
     await waitFor(() => expect(stateOf(h).rows[key].value).toBe(3650));
     // The removal is refused too, said in the page.
-    fireEvent.click(await screen.findByRole("button", { name: `Back to the files: ${key}` }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: `Give ${key} back to the configuration files?` })).getByRole("button", { name: "Remove the store value" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Remove the stored value of ${key}` }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: `Remove the stored value of ${key}?`})).getByRole("button", { name: "Remove the stored value" }));
     expect(await screen.findByText(/Refused: this value may only be lengthened from the portal \(the platform store keeps it 3650 days now\)/)).toBeTruthy();
     expect(stateOf(h).rows[key].value).toBe(3650);
   });
@@ -457,7 +458,7 @@ describe("[PBDR] after an erasure", () => {
     expect(await screen.findByText(/managedStorage\.onUserDelete changed\./)).toBeTruthy();
     expect(stateOf(h).rows["managedStorage.onUserDelete"].value).toBe("erase");
     const days = await openEditor("managedStorage.retentionDays");
-    expect(within(days).getByText(/None is not a value of the store: give the key back to the files for it/)).toBeTruthy();
+    expect(within(days).getByText(/None is not a value of the store: remove the stored value for it/)).toBeTruthy();
     expect((within(days).getByRole("textbox") as HTMLInputElement).value).toBe("");
   });
 

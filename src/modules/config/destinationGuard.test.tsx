@@ -30,7 +30,7 @@ const stateOf = (h: { state: Record<string, unknown> }) => h.state as unknown as
 
 describe("[PBDG] the destination guard of a platform key", () => {
   it("[PBDG1] a change or a removal of a destination: the bound secrets removed with it once confirmed, the rows of other cores left and said, the answer's lines shown", async () => {
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, state: seeded() });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OWNER, state: seeded() });
     // A change: the core's refusal, then its dry run with the removal, in the confirmation.
     fireEvent.click(await screen.findByRole("button", { name: "Change x.host" }));
     const form = await screen.findByRole("form", { name: "Change x.host" });
@@ -55,10 +55,10 @@ describe("[PBDG] the destination guard of a platform key", () => {
 
     // A removal: refused, confirmed, then sent again with the removal of the secrets.
     s.rows["x.secret"] = sealed("77778888", "platform");
-    fireEvent.click(await screen.findByRole("button", { name: "Back to the files: x.host" }));
-    fireEvent.click(within((await screen.findByRole("button", { name: "Remove the store value" })).closest('[role="dialog"]') as HTMLElement).getByRole("button", { name: "Remove the store value" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove the stored value of x.host" }));
+    fireEvent.click(within((await screen.findByRole("button", { name: "Remove the stored value" })).closest('[role="dialog"]') as HTMLElement).getByRole("button", { name: "Remove the stored value" }));
     const bound = await screen.findByTestId("secret-bound");
-    expect(bound.textContent).toMatch(/Removing its store value moves the destination to each core's files, so the stored secret is removed in the same call/);
+    expect(bound.textContent).toMatch(/Removing its stored value moves the destination to each core's files, so the stored secret is removed in the same call/);
     expect(bound.textContent).toMatch(/x\.secret \(core-b\)/);
     fireEvent.click(within(bound.closest('[role="dialog"]') as HTMLElement).getByRole("button", { name: "Remove both" }));
     await waitFor(() => expect(stateOf(h).rows["x.host"]).toBeUndefined());

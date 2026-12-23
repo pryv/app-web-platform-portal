@@ -72,12 +72,12 @@ describe("[PBPC] per-core configuration", () => {
     const a = await cell("core-a", "limits.batch.maxTotalItems");
     expect(within(a).getByText("10000")).toBeTruthy();
     expect(within(a).getByText("Its files")).toBeTruthy();
-    expect(within(a).queryByRole("button", { name: /Remove the row/ })).toBeNull();
+    expect(within(a).queryByRole("button", { name: /Remove the stored value/ })).toBeNull();
     const b = await cell("core-b", "limits.batch.maxTotalItems");
     expect(within(b).getByText("500")).toBeTruthy();
     expect(within(b).getByText("This core's row")).toBeTruthy();
     expect(within(b).getByText("Its files say 10000 (replaced by its row)")).toBeTruthy();
-    expect(within(b).getByRole("button", { name: "Remove the row of limits.batch.maxTotalItems on core-b" })).toBeTruthy();
+    expect(within(b).getByRole("button", { name: "Remove the stored value of limits.batch.maxTotalItems on core-b" })).toBeTruthy();
     // The hosting of each core, from its files.
     expect(within(await cell("core-a", "core.hosting")).getByText("eu-1")).toBeTruthy();
     expect(within(await cell("core-b", "core.hosting")).getByText("eu-2")).toBeTruthy();
@@ -216,12 +216,12 @@ describe("[PBPC] per-core configuration", () => {
     const b = await cell("core-b", "services.email.from.name");
     expect(within(b).getByText("Region B")).toBeTruthy();
     expect(within(b).getByText("This core's row")).toBeTruthy();
-    fireEvent.click(within(b).getByRole("button", { name: "Remove the row of services.email.from.name on core-b" }));
-    const dialog = await screen.findByRole("dialog", { name: "Remove the row of services.email.from.name on core-b?" });
+    fireEvent.click(within(b).getByRole("button", { name: "Remove the stored value of services.email.from.name on core-b" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove the stored value of services.email.from.name on core-b?" });
     expect(within(dialog).getByText("core-b reads the platform value again.")).toBeTruthy();
     expect(within(dialog).getByText("Platform")).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Remove the row" }));
-    expect(await screen.findByText(/The row of services.email.from.name on core-b is removed\./)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove this core's stored value" }));
+    expect(await screen.findByText(/The stored value of services.email.from.name on core-b is removed\./)).toBeTruthy();
     expect(stateOf(h).coreRows["core-b"]["services.email.from.name"]).toBeUndefined();
     expect(stateOf(h).rows["services.email.from.name"].value).toBe("Platform");
   });
@@ -255,7 +255,7 @@ describe("[PBPC] per-core configuration", () => {
       }),
     });
     expect(within(await cell("core-a", "limits.batch.maxTotalItems")).getByText("Locked on core-a by its operator")).toBeTruthy();
-    expect(within(await cell("core-b", "limits.batch.maxTotalItems")).getByText("Not read: an earlier release (no per-core rows), or your roles do not reach this core")).toBeTruthy();
+    expect(within(await cell("core-b", "limits.batch.maxTotalItems")).getByText("Not read: this core runs an earlier release, without per-core rows. Upgrade it.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Set limits.batch.maxTotalItems on every core" })).toBeNull();
   });
 
@@ -270,7 +270,9 @@ describe("[PBPC] per-core configuration", () => {
     await waitFor(() => expect(within(name).getByText(/Overridden on core-b \(Region B\)\./)).toBeTruthy());
     expect(within(name).getByRole("link", { name: "Open the per-core values" }).getAttribute("href")).toBe("/page?tab=per-core");
     const address = (await screen.findByText("services.email.from.address", { selector: "code" })).closest("tr") as HTMLElement;
-    expect(within(address).getByText(/Also set per core: a core's own row replaces this value there\./)).toBeTruthy();
+    expect(within(address).getByRole("link", { name: "Also set per core" }).getAttribute("href")).toBe("/page?tab=per-core");
+    // The state column says it with a short badge, its sentence as the tooltip.
+    expect(within(address).getByText("A core may hold its own row of this key, which replaces this value there")).toBeTruthy();
   });
 
   it("[PBPC8] a row read at start: the restart banner names the core, its column says so", async () => {
@@ -280,14 +282,14 @@ describe("[PBPC] per-core configuration", () => {
     fireEvent.click(within(form).getByLabelText("Access cache"));
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     const dialog = await screen.findByRole("dialog", { name: "Change caching.isActive on core-b?" });
-    expect(within(dialog).getByText("It applies on core-b after a restart of its workers.")).toBeTruthy();
+    expect(within(dialog).getByText("It applies on core-b after a worker restart: the banner at the top of this tab offers it.")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
     const banner = await screen.findByTestId("restart-banner");
     expect(within(banner).getByText("The workers of these cores started before a change of a value they read at start: core-b.")).toBeTruthy();
-    expect(within(banner).getByText("Values read at start, held in the platform store: caching.isActive.")).toBeTruthy();
-    expect(within(banner).getByRole("button", { name: "Apply on all cores" })).toBeTruthy();
+    expect(within(banner).queryByText(/Values read at start/)).toBeNull();
+    expect(within(banner).getByRole("button", { name: /^Restart the workers of \d+ cores?\.\.\.$/ })).toBeTruthy();
     const header = document.querySelector('[data-core="core-b"]') as HTMLElement;
-    expect(within(header).getByText("Restart of its workers needed")).toBeTruthy();
+    expect(within(header).getByText("Worker restart needed")).toBeTruthy();
     expect(stateOf(h).coreRows["core-b"]["caching.isActive"].value).toBe(false);
   });
 
@@ -301,7 +303,7 @@ describe("[PBPC] per-core configuration", () => {
     });
     const host = await screen.findByTestId("host-restart");
     expect(within(host).getByText("core-a: restart the service on its host (systemd, Docker, Dokku): its main process reads a value that changed.")).toBeTruthy();
-    expect(within(document.querySelector('[data-core="core-a"]') as HTMLElement).getByText("Restart of its service on its host needed")).toBeTruthy();
+    expect(within(document.querySelector('[data-core="core-a"]') as HTMLElement).getByText("Service restart on the host needed")).toBeTruthy();
   });
 
   it("[PBPC9] take over from a core's files copies its own values to its rows (a recent second factor asked)", async () => {

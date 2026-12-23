@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Notice, usePortal } from "../../contract";
+import { Button, Notice, formatTime, usePortal } from "../../contract";
 import { fingerprintText, parseHistory, type ConfigEntry, type HistoryChange, type HistoryEntry, type HistoryValue } from "./api";
 import { keyValueText } from "./keys";
 
@@ -59,7 +59,7 @@ export default function HistoryPanel(props: {
       {history.map((h) => (
         <li key={h.rev} className="mb-3 border-b border-divider pb-2">
           <p className="font-medium">
-            {t("history.revision", { rev: h.rev, at: h.at > 0 ? new Date(h.at).toLocaleString() : "" })}
+            {t("history.revision", { rev: h.rev, at: formatTime(h.at, { fallback: "" }) })}
             {h.updatedBy != null && (
               <span className="ml-2 text-sm font-normal text-muted">
                 {t(`history.by.${h.updatedBy.kind}`, { defaultValue: h.updatedBy.kind, userId: h.updatedBy.userId ?? "", coreId: h.updatedBy.coreId })}

@@ -7,13 +7,14 @@ import { applyOnAllCores, RESTART_TIMING, type RestartStep, type RunOutcome } fr
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * "Restart needed": the cores whose workers run an older value of a key read
- * at boot (`restartPending` of the list), with "Apply on all cores" (a rolling
- * restart of the workers, core after core, with its progress), and the cores
- * whose service must restart on its host (`hostRestartPending`), which no
- * route does.
+ * "Worker restart needed": the cores whose workers run an older value of a key
+ * read at boot (`restartPending` of the list), with "Restart the workers of N
+ * cores..." (a rolling worker restart, core after core, with its progress), and
+ * the cores whose service must restart on its host (`hostRestartPending`), which
+ * no route does. The core does not say which value changed, so no key is listed:
+ * the cores are what matters.
  */
-export default function RestartBanner(props: { pending: string[]; hostPending: string[]; keys: string[]; onDone: () => void }) {
+export default function RestartBanner(props: { pending: string[]; hostPending: string[]; onDone: () => void }) {
   const { t } = useTranslation("config");
   const { api, cores, context, readOnly } = usePortal();
   const [dialog, confirm] = useConfirm();
@@ -72,10 +73,9 @@ export default function RestartBanner(props: { pending: string[]; hostPending: s
           <>
             <p className="font-medium">{t("restartBanner.title")}</p>
             <p className="mb-1">{t("restartBanner.cores", { cores: props.pending.join(", ") })}</p>
-            {props.keys.length > 0 && <p className="mb-1 text-sm">{t("restartBanner.keys", { keys: props.keys.join(", ") })}</p>}
             {why == null ? (
               <Button disabled={running} onClick={() => void apply()}>
-                {t("restartBanner.apply")}
+                {t("restartBanner.apply", { count: props.pending.length })}
               </Button>
             ) : (
               <p className="text-sm">{why}</p>

@@ -11,6 +11,7 @@ import { renderModulePage } from "./testHarness";
 const CORE_A: CoreRef = { id: "core-a", url: "https://core-a.mock.test/", hosting: "eu-1", available: true };
 const OWNER = ["config:read", "config:write", "config:security", "oauthClients:write", "cores:read"];
 const KEY = "oauth.extensionOptions";
+const KEY_NAME = "Options of the OAuth extension";
 const PUT = `admin PUT admin/platform-config/${KEY}`;
 /** Typed in the tests: never kept by the page nor by the mock store. */
 const CANARY = "PBXO-canary-3c9e";
@@ -33,9 +34,12 @@ function open(mock: ModuleMock = configMock, state?: Record<string, unknown>) {
   return renderModulePage(<ConfigPage />, { mock, permissions: OWNER, cores: [CORE_A], path: "/page?section=oauth-secrets", ...(state != null ? { state } : {}) });
 }
 
-async function openDialog(title = `Set ${KEY}`): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByRole("button", { name: title }));
-  return screen.findByRole("dialog", { name: title });
+/** The row's button names the key; the dialog it opens names it in words, the key under its title. */
+async function openDialog(): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole("button", { name: `Set ${KEY}` }));
+  const dialog = await screen.findByRole("dialog", { name: `Set ${KEY_NAME}` });
+  expect(within(dialog).getByTestId("secret-key").textContent).toBe(KEY);
+  return dialog;
 }
 
 afterEach(() => {
@@ -87,13 +91,13 @@ describe("[PBXO] options of the OAuth extension", () => {
     expect([...document.querySelectorAll('[role="status"], [role="alert"]')].map((n) => n.textContent).join(" ")).not.toContain(CANARY);
     // Cancelled: what was typed goes with the dialog.
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: `Set ${KEY}` })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: `Set ${KEY_NAME}` })).toBeNull());
     dialog = await openDialog();
     expect(field(dialog).value).toBe("");
     // Accepted: a second factor first, one write sent once, a fingerprint back, applied after a restart.
     const before = h.calls.filter((c) => c === PUT).length;
     typeAndSave(dialog, `{"vendor":{"region":"eu","token":"${CANARY}"},"limits":[1,2]}`);
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: `Set ${KEY}` })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: `Set ${KEY_NAME}` })).toBeNull());
     expect(h.calls.filter((c) => c === PUT)).toHaveLength(before + 1);
     expect(h.onceCalls.filter((c) => c === PUT)).toHaveLength(before + 1);
     expect(h.calls.lastIndexOf("stepUp")).toBeLessThan(h.calls.lastIndexOf(PUT));
@@ -151,7 +155,17 @@ describe("[PBKR] a platform secret during a declared change of the key root", ()
     // Forced, confirmed: sent again with force, once each.
     fireEvent.click(within(dialog).getByRole("button", { name: "Set it" }));
     confirmBox = await screen.findByRole("dialog", { name: `Write ${KEY} during the change of the key root?` });
-    fireEvent.click(within(confirmBox).getByRole("button", { name: "Write it anyway" }));
+    // The same gate as a forced act on the signing keys: the key typed; the confirmation says where to see the cores
+    // still under the other root, what to do after, and that it cannot be undone.
+    const text = within(confirmBox).getByTestId("key-root-change").textContent ?? "";
+    expect(text).toContain("node bin/keys.js change-root status lists them");
+    expect(text).toContain("Next step: once the change of the key root is finished, check this secret's fingerprint on every core");
+    expect(text).toMatch(/This cannot be undone\.$/);
+    const anyway = within(confirmBox).getByRole("button", { name: "Write it anyway" }) as HTMLButtonElement;
+    expect(anyway.disabled).toBe(true);
+    fireEvent.change(within(confirmBox).getByLabelText(`Type ${KEY} to confirm`), { target: { value: KEY } });
+    expect(anyway.disabled).toBe(false);
+    fireEvent.click(anyway);
     const done = await screen.findByTestId("secret-done");
     expect(done.textContent).toContain("written during a declared change of the key root (forced)");
     expect(h.onceCalls.filter((c) => c === PUT)).toHaveLength(3);

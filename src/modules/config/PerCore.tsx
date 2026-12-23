@@ -31,7 +31,8 @@ import { BootCacheState, EarlyBadge } from "./BootCache";
 type Admin = (path: string, init?: RequestInit) => Promise<unknown>;
 
 /** A cell being edited (`coreId`), or a value to set on every core (`coreId` null). */
-type Editing = { key: string; coreId: string | null; draft: string | string[]; error: string | null };
+/** `initial`: the draft of a core's own row (Save waits for a change of it); absent for a value it has no row of, and for "Set on every core", where the value of one core may be what is copied. */
+type Editing = { key: string; coreId: string | null; draft: string | string[]; initial?: string | string[]; error: string | null };
 
 /**
  * "Per core": the keys each core decides for itself (its rows in the
@@ -101,6 +102,17 @@ export default function PerCoreTab() {
   // current core, which makes the page `readOnly`, does not refuse the rows of a core: their capability is `coreConfig`).
   const lockedThere = (coreId: string) =>
     coreId === core?.id && (context?.lockdown.coreConfig === "readonly" || (context?.refusedPermissions ?? []).includes("coreConfig:write"));
+  /**
+   * Why a core's rows were not read (404): the session read on that core tells the two causes apart. A core that
+   * answers the session with config:read has no per-core rows (an earlier release); a core whose gate refuses the
+   * session is out of the roles' reach; otherwise both are said.
+   */
+  const notHereText = (coreId: string): string => {
+    const s = sessions.find((r) => r.core.id === coreId);
+    if (s?.status === "ok" && s.data != null && s.data.includes("config:read")) return t("perCore.notHereRelease");
+    if (s?.status === "not-here") return t("perCore.notHereRoles");
+    return t("perCore.notHere");
+  };
   const blockedOn = (coreId: string, e: CoreConfigEntry) => coreBlocked(e, { permissions: permissionsOn(coreId), lockedThere: lockedThere(coreId) });
   const editorOf = (key: string, current: unknown): Editor =>
     key === "core.hosting" && hostings?.keys != null ? hostingEditor(hostings.keys, current) : editorFor(key, current);
@@ -161,7 +173,12 @@ export default function PerCoreTab() {
     const entry = coreId != null ? lists.get(coreId)?.entries.find((e) => e.key === key) : keys.find((e) => e.key === key);
     if (entry == null) return;
     setMessage(null);
-    setEditing({ key, coreId, draft: entry.sensitive === true ? "" : toDraft(editorOf(key, entry.effective), entry.effective), error: null });
+    const editor = editorOf(key, entry.effective);
+    const draft = entry.sensitive === true ? "" : toDraft(editor, entry.effective);
+    // One core's cell: Save waits for a change of its own row (a sensitive value must be typed); a value read from its
+    // files or the platform row has no row of its own yet, so saving the value shown writes one.
+    const initial = coreId == null ? undefined : entry.sensitive === true ? "" : entry.source === "core-db" && entry.value !== undefined ? toDraft(editor, entry.value) : undefined;
+    setEditing({ key, coreId, draft, ...(initial !== undefined ? { initial } : {}), error: null });
   }
 
   /** The value of the form, or null (the form says why). */
@@ -552,7 +569,7 @@ export default function PerCoreTab() {
     );
     if (r.status === "loading") return td(<span className="text-muted">{t("loading")}</span>);
     if (r.status === "unavailable") return td(<span className="text-muted">{t("perCore.notJoined")}</span>);
-    if (r.status === "not-here") return td(<span className="text-muted">{t("perCore.notHere")}</span>);
+    if (r.status === "not-here") return td(<span className="text-muted">{notHereText(r.core.id)}</span>);
     if (r.status === "error") {
       const answered = wrongCoreOf(r.error);
       return td(<span className="text-danger">{answered != null ? t("perCore.error.wrongCore", { core: r.core.id, answered }) : t("perCore.loadError", { message: r.error.message })}</span>);
@@ -631,7 +648,6 @@ export default function PerCoreTab() {
 
   const pending = results.flatMap((r) => (r.status === "ok" && r.data.restartPending ? [r.core.id] : []));
   const hostPending = results.flatMap((r) => (r.status === "ok" && r.data.hostRestartPending ? [r.core.id] : []));
-  const restartKeys = [...new Set([...lists.values()].flatMap((l) => l.entries.filter((e) => e.appliesAt === "restart" && e.source === "core-db").map((e) => e.key)))];
   // The sign-in rows are shown in their own section, below the table.
   const groups = CORE_GROUPS.filter((g) => g.id !== "sso")
     .map((g) => ({ id: g.id, rows: keys.filter((e) => coreGroupOf(e.key) === g.id) }))
@@ -664,7 +680,7 @@ export default function PerCoreTab() {
         </Notice>
       )}
       {message != null && <Notice tone={message.tone}>{message.text}</Notice>}
-      <RestartBanner pending={pending} hostPending={hostPending} keys={restartKeys} onDone={() => setRound((r) => r + 1)} />
+      <RestartBanner pending={pending} hostPending={hostPending} onDone={() => setRound((r) => r + 1)} />
       {lists.size === 0 && results.every((r) => r.status !== "loading") && <Notice>{t("perCore.noCore")}</Notice>}
       <TableScroll>
         <table className="w-full border-collapse text-left">
@@ -756,18 +772,25 @@ export default function PerCoreTab() {
       <Modal
         wide
         open={editing != null && edited != null}
-        title={editing == null ? "" : editing.coreId != null ? t("perCore.editTitle", { key: editing.key, core: editing.coreId }) : t("perCore.everyTitle", { key: editing.key })}
+        title={
+          editing == null
+            ? ""
+            : editing.coreId != null
+              ? t("perCore.editTitle", { name: t(`label.${editing.key}`, { defaultValue: editing.key }), core: editing.coreId })
+              : t("perCore.everyTitle", { name: t(`label.${editing.key}`, { defaultValue: editing.key }) })
+        }
         onClose={() => setEditing(null)}
       >
         {editing != null && edited != null && (
           <form
-            aria-label={editing.coreId != null ? t("perCore.editTitle", { key: editing.key, core: editing.coreId }) : t("perCore.everyTitle", { key: editing.key })}
+            aria-label={editing.coreId != null ? t("perCore.action.editOn", { key: editing.key, core: editing.coreId }) : t("perCore.action.everyKey", { key: editing.key })}
             onSubmit={(ev) => {
               ev.preventDefault();
               if (editedCore != null && editedList != null) void saveOne(editedCore, editedList, edited);
               else void saveEvery(edited);
             }}
           >
+            <p className="-mt-2 mb-3 font-mono text-sm text-muted">{editing.key}</p>
             <ValueField
               editor={editorOf(edited.key, edited.effective)}
               stored={edited.value === undefined ? undefined : keyValueText(edited.key, edited.value, tr)}
@@ -778,12 +801,12 @@ export default function PerCoreTab() {
             />
             <p className="mb-2 text-sm text-muted">{editing.coreId != null ? t("perCore.dryRunOne", { core: editing.coreId }) : t("perCore.dryRunEvery")}</p>
             {(edited.stepUp === true || edited.platformScope === true) && <p className="mb-2 text-sm text-muted">{t("state.stepUp")}</p>}
-            <div className="flex gap-2">
-              <Button type="submit" disabled={busy || stale}>
-                {t("action.save")}
-              </Button>
+            <div className="flex justify-end gap-2">
               <Button variant="secondary" onClick={() => setEditing(null)}>
                 {t("action.cancel")}
+              </Button>
+              <Button type="submit" disabled={busy || stale || (editing.initial !== undefined && JSON.stringify(editing.draft) === JSON.stringify(editing.initial))}>
+                {t("action.save")}
               </Button>
             </div>
           </form>
@@ -791,7 +814,7 @@ export default function PerCoreTab() {
       </Modal>
       {secretCore != null && secretList != null && secretEntry != null && secretForm != null && (
         <SecretDialog
-          title={t(secretEntry.set === true ? "perCore.secret.replaceTitle" : "perCore.secret.setTitle", { key: secretEntry.key, core: secretCore.id })}
+          title={t(secretEntry.set === true ? "perCore.secret.replaceTitle" : "perCore.secret.setTitle", { name: t(`label.${secretEntry.key}`, { defaultValue: secretEntry.key }), core: secretCore.id })}
           keyName={secretEntry.key}
           form={secretForm}
           replacing={secretEntry.set === true}

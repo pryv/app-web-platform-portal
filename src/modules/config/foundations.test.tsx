@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 async function applyAll() {
-  fireEvent.click(await screen.findByRole("button", { name: "Apply on all cores" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Restart the workers of \d+ cores?\.\.\.$/ }));
   const dialog = await screen.findByRole("dialog", { name: "Restart the workers of 2 cores?" });
   expect(within(dialog).getByText("core-a")).toBeTruthy();
   expect(within(dialog).getByText("core-b")).toBeTruthy();
@@ -42,11 +42,11 @@ async function applyAll() {
 
 describe("[PBRS] restart needed: apply on all cores", () => {
   it("[PBRS1] the banner names the cores to restart; Apply restarts them one after the other, with progress", async () => {
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, cores: CORES, state: restartState() as unknown as Record<string, unknown> });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: ALL, cores: CORES, state: restartState() as unknown as Record<string, unknown> });
     const banner = await screen.findByTestId("restart-banner");
-    expect(within(banner).getByText("Restart needed")).toBeTruthy();
+    expect(within(banner).getByText("Worker restart needed")).toBeTruthy();
     expect(within(banner).getByText(/core-a, core-b/)).toBeTruthy();
-    expect(within(banner).getByText(/service\.eventTypes/)).toBeTruthy();
+    expect(within(banner).queryByText(/service\.eventTypes/)).toBeNull();
     await applyAll();
     const progress = await screen.findByRole("list", { name: "Restart progress" });
     expect(await within(progress).findByText("core-b: done")).toBeTruthy();
@@ -60,13 +60,13 @@ describe("[PBRS] restart needed: apply on all cores", () => {
     expect(h.calls.slice(startA, startB)).toContain("admin GET admin/platform-config");
     const s = h.state as unknown as ConfigMockState;
     expect(s.bootRevs).toEqual({ "core-a": 4, "core-b": 4 });
-    await waitFor(() => expect(within(screen.getByTestId("restart-banner")).queryByText("Restart needed")).toBeNull());
+    await waitFor(() => expect(within(screen.getByTestId("restart-banner")).queryByText("Worker restart needed")).toBeNull());
   });
 
   it("[PBRS2] a core whose restart fails stops the run: the cores after it are not touched", async () => {
     const state = restartState();
     state.restartPlan = { "core-a": "fail" };
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, cores: CORES, state: state as unknown as Record<string, unknown> });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: ALL, cores: CORES, state: state as unknown as Record<string, unknown> });
     await applyAll();
     expect(await screen.findByText("core-a: the restart failed, its previous workers keep serving: a new worker exited before it listened")).toBeTruthy();
     expect(screen.getByText("core-b: not restarted")).toBeTruthy();
@@ -79,7 +79,7 @@ describe("[PBRS] restart needed: apply on all cores", () => {
   it("[PBRS3] a core that cannot restart its workers itself (503) says to restart the service on its host", async () => {
     const state = restartState();
     state.restartPlan = { "core-b": "no-master" };
-    renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, cores: CORES, state: state as unknown as Record<string, unknown> });
+    renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: ALL, cores: CORES, state: state as unknown as Record<string, unknown> });
     await applyAll();
     expect(await screen.findByText("core-b: it cannot restart its workers itself: restart the service on its host")).toBeTruthy();
     expect(screen.getByText("core-a: done")).toBeTruthy();
@@ -88,10 +88,10 @@ describe("[PBRS] restart needed: apply on all cores", () => {
   it("[PBRS4] read-only: without cores:write, or with the cores locked, no Apply button; host restarts are only said", async () => {
     const state = restartState();
     state.hostRestartRev = 4;
-    renderModulePage(<ConfigPage />, { mock: configMock, permissions: ["config:read", "config:write", "cores:read"], cores: CORES, state: state as unknown as Record<string, unknown> });
+    renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: ["config:read", "config:write", "cores:read"], cores: CORES, state: state as unknown as Record<string, unknown> });
     const banner = await screen.findByTestId("restart-banner");
     expect(within(banner).getByText("Restarting the workers of a core needs cores:write on it.")).toBeTruthy();
-    expect(within(banner).queryByRole("button", { name: "Apply on all cores" })).toBeNull();
+    expect(within(banner).queryByRole("button", { name: /^Restart the workers of \d+ cores?\.\.\.$/ })).toBeNull();
     const host = within(banner).getByTestId("host-restart");
     expect(within(host).getByText(/core-a: restart the service on its host/)).toBeTruthy();
     expect(within(host).getByText(/core-b: restart the service on its host/)).toBeTruthy();
@@ -107,7 +107,7 @@ describe("[PBRS] restart needed: apply on all cores", () => {
     });
     const banner = await screen.findByTestId("restart-banner");
     expect(within(banner).getByText(/The operator locked the cores on this core/)).toBeTruthy();
-    expect(within(banner).queryByRole("button", { name: "Apply on all cores" })).toBeNull();
+    expect(within(banner).queryByRole("button", { name: /^Restart the workers of \d+ cores?\.\.\.$/ })).toBeNull();
   });
 
   it("[PBRS6] a core that does not tell which cores need a restart: the former notice of values read at start", async () => {
@@ -126,8 +126,11 @@ describe("[PBRS] restart needed: apply on all cores", () => {
             },
       ),
     });
-    renderModulePage(<ConfigPage />, { mock: older, permissions: ALL, state: restartState() as unknown as Record<string, unknown> });
-    expect(await screen.findByTestId("restart-keys")).toBeTruthy();
+    renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: older, permissions: ALL, state: restartState() as unknown as Record<string, unknown> });
+    const keys = await screen.findByTestId("restart-keys");
+    // It cannot tell whether a restart is owed: information, never a warning that stays after the restart.
+    expect(keys.closest("[data-tone]")?.getAttribute("data-tone")).toBe("info");
+    expect(keys.textContent).toMatch(/^This core's release does not say whether a worker restart is pending\. These stored values are read at worker start: .+\. If you changed one, restart its workers\.$/);
     expect(screen.queryByTestId("restart-banner")).toBeNull();
   });
 
@@ -249,11 +252,11 @@ describe("[PBRS] restart needed: apply on all cores", () => {
   it("[PBRS12] on the page: a core that does not answer is left out, the other one is restarted, the banner says what is left", async () => {
     const state = restartState();
     state.restartPlan = { "core-a": "unreachable" };
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, cores: CORES, state: state as unknown as Record<string, unknown> });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: ALL, cores: CORES, state: state as unknown as Record<string, unknown> });
     await applyAll();
     expect(await screen.findByText("core-a: it does not answer, left out")).toBeTruthy();
     expect(await screen.findByText("core-b: done")).toBeTruthy();
-    expect(await screen.findByText("The cores that could not be reached were left out: they still need a restart, unless they left the platform.")).toBeTruthy();
+    expect(await screen.findByText("The cores that could not be reached were left out: they still need a worker restart, unless they left the platform.")).toBeTruthy();
     expect(h.calls).not.toContain("admin POST admin/core/restart-workers");
     expect((h.state as unknown as ConfigMockState).bootRevs).toEqual({ "core-a": 3, "core-b": 4 });
     await waitFor(() => expect(within(screen.getByTestId("restart-banner")).getByText(/a value they read at start: core-a\./)).toBeTruthy());
@@ -262,7 +265,7 @@ describe("[PBRS] restart needed: apply on all cores", () => {
   it("[PBRS13] on the page: a 503 noAnswer that did start, then a service restarted on its host, both end done", async () => {
     const state = restartState();
     state.restartPlan = { "core-a": "no-answer", "core-b": "service-restart" };
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, cores: CORES, state: state as unknown as Record<string, unknown> });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: ALL, cores: CORES, state: state as unknown as Record<string, unknown> });
     await applyAll();
     expect(await screen.findByText("Every core listed runs the current platform configuration.")).toBeTruthy();
     expect(screen.getByText("core-a: done")).toBeTruthy();
@@ -278,9 +281,9 @@ describe("[PBHI] history of changes, revert", () => {
   }
 
   it("[PBHI1] lists the changes newest first; Revert of a first value removes the store value, confirmed first", async () => {
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: ALL });
     const history = await openHistory();
-    expect(await within(history).findByText("Revision 3, " + new Date(1_700_000_000_000).toLocaleString())).toBeTruthy();
+    expect(await within(history).findByText("Revision 3, 2023-11-14 22:13 UTC")).toBeTruthy();
     expect(within(history).getByText("(the configuration files) → Mock Platform")).toBeTruthy();
     expect(within(history).getByText("by id-owner through core-a")).toBeTruthy();
     fireEvent.click(within(history).getByRole("button", { name: "Revert service.name to before revision 3" }));
@@ -289,7 +292,7 @@ describe("[PBHI] history of changes, revert", () => {
     expect(within(dialog).getByText("Pryv Lab")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Revert" }));
     // service.name is required at boot: the removal is confirmed once more after the core's refusal.
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the row of service.name anyway?" })).getByRole("button", { name: "Remove anyway" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the stored value of service.name anyway?" })).getByRole("button", { name: "Remove anyway" }));
     await waitFor(() => expect((h.state as unknown as ConfigMockState).rows["service.name"]).toBeUndefined());
     expect(h.calls).toContain("admin DELETE admin/platform-config/service.name");
     // The history is read again: the revert is the newest change, the first one cannot be undone any more.
@@ -298,7 +301,7 @@ describe("[PBHI] history of changes, revert", () => {
   });
 
   it("[PBHI2] Revert of a changed value writes the value before, checked by the core first", async () => {
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: ALL });
     await screen.findByText("Platform name");
     for (const value of ["https://one.test/", "https://two.test/"]) {
       await h.call("admin", "admin/platform-config/service.home", { method: "PUT", body: JSON.stringify({ value }) });
@@ -326,7 +329,7 @@ describe("[PBHI] history of changes, revert", () => {
       updatedBy: { kind: "cli", coreId: "core-b" },
       changes: [{ key: "service.support", before: null, after: { set: true, fingerprint: "ab12cd34" } }],
     });
-    renderModulePage(<ConfigPage />, { mock: configMock, permissions: ["config:read"], state: state as unknown as Record<string, unknown> });
+    renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: ["config:read"], state: state as unknown as Record<string, unknown> });
     const history = await openHistory();
     expect(await within(history).findByText("(the configuration files) → (hidden: sensitive, fingerprint ab12 cd34)")).toBeTruthy();
     expect(within(history).getByText("Cannot be reverted: a sensitive value: its history keeps a fingerprint only")).toBeTruthy();
@@ -341,7 +344,7 @@ describe("[PBHI] history of changes, revert", () => {
     expect(parseHistory(entry({ key: "service.name", before: null, after: { value: "a" }, revertible: true }))[0].changes[0].revertible).toBe(true);
     const state = configMock.seed?.() as unknown as ConfigMockState;
     state.history.push({ rev: 4, at: 1_700_000_100_000, updatedBy: { kind: "session", userId: "id-owner", coreId: "core-a" }, changes: [{ key: "x.later", before: { set: true }, after: null }] });
-    renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, state: state as unknown as Record<string, unknown> });
+    renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: ALL, state: state as unknown as Record<string, unknown> });
     const history = await openHistory();
     expect(await within(history).findByText("(hidden) → (the configuration files)")).toBeTruthy();
     expect(within(history).getByText("Cannot be reverted: not a key of this release")).toBeTruthy();
@@ -354,17 +357,17 @@ describe("[PBHI] history of changes, revert", () => {
       s.rows["x.later"] = { value: 1, updatedAt: 1, updatedBy: { kind: "cli", coreId: "core-a" } };
       return s as unknown as Record<string, unknown>;
     };
-    const operator = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, state: seeded() });
+    const operator = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: ALL, state: seeded() });
     const err: unknown = await operator.call("admin", "admin/platform-config/x.later", { method: "DELETE" }).catch((e: unknown) => e);
     expect(writeFailure(err)).toEqual({ kind: "owner-only" });
     expect((operator.state as unknown as ConfigMockState).rows["x.later"]).toBeTruthy();
-    const owner = renderModulePage(<ConfigPage />, { mock: configMock, permissions: [...ALL, "config:security"], state: seeded() });
+    const owner = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: [...ALL, "config:security"], state: seeded() });
     expect(await owner.call("admin", "admin/platform-config/x.later", { method: "DELETE" })).toMatchObject({ key: "x.later", deleted: true });
   });
 
   it("[PBHI4] a core without the history route says so", async () => {
     const mock = defineMock({ ...configMock, admin: configMock.admin!.filter((r) => r.path !== "admin/platform-config/history") });
-    renderModulePage(<ConfigPage />, { mock, permissions: ALL });
+    renderModulePage(<ConfigPage />, { path: "/page?section=all", mock, permissions: ALL });
     const history = await openHistory();
     expect(await within(history).findByText(/This core keeps no change history/)).toBeTruthy();
   });
@@ -382,7 +385,7 @@ describe("[PBVO] the core checks a value before the confirmation", () => {
   it("[PBVO1] a value the core's configuration would not accept (cross-check) is refused in the form", async () => {
     const state = configMock.seed?.() as unknown as ConfigMockState;
     state.keys["service.home"].crossCheck = (v) => (v === "https://bad.test/" ? ["portal.url would point outside the platform"] : []);
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, state: state as unknown as Record<string, unknown> });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: ALL, state: state as unknown as Record<string, unknown> });
     const form = await change("service.home", "https://bad.test/");
     expect(await within(form).findByText("The core refused this value, its configuration would not be valid with it: portal.url would point outside the platform")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Change it" })).toBeNull();
@@ -395,7 +398,7 @@ describe("[PBVO] the core checks a value before the confirmation", () => {
       s.keys["service.terms"].ownerOnly = true;
       return s as unknown as Record<string, unknown>;
     };
-    const first = renderModulePage(<ConfigPage />, { mock: configMock, permissions: ALL, state: state() });
+    const first = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: ALL, state: state() });
     const row = (await screen.findByText("service.terms", { selector: "code" })).closest("tr") as HTMLElement;
     expect(within(row).getByText("Needs config:security")).toBeTruthy();
     expect(within(row).getByText("A change needs the owner's permission config:security")).toBeTruthy();
@@ -409,7 +412,7 @@ describe("[PBVO] the core checks a value before the confirmation", () => {
   it("[PBVO3] with config:security an owner-only key is changed", async () => {
     const s = configMock.seed?.() as unknown as ConfigMockState;
     s.keys["service.terms"].ownerOnly = true;
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: [...ALL, "config:security"], state: s as unknown as Record<string, unknown> });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: [...ALL, "config:security"], state: s as unknown as Record<string, unknown> });
     await change("service.terms", "https://example.com/terms");
     fireEvent.click(await screen.findByRole("button", { name: "Change it" }));
     await waitFor(() => expect((h.state as unknown as ConfigMockState).rows["service.terms"].value).toBe("https://example.com/terms"));
@@ -433,7 +436,7 @@ describe("[PBVO] the core checks a value before the confirmation", () => {
             },
       ),
     });
-    const h = renderModulePage(<ConfigPage />, { mock: older, permissions: ALL });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: older, permissions: ALL });
     await change("service.home", "https://example.com/");
     fireEvent.click(await screen.findByRole("button", { name: "Change it" }));
     await waitFor(() => expect((h.state as unknown as ConfigMockState).rows["service.home"].value).toBe("https://example.com/"));

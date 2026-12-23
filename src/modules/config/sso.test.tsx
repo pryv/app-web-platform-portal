@@ -203,8 +203,8 @@ describe("[PBSN] third-party sign-in of a core", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(await within(await section()).findByTestId("sso-restart")).toBeTruthy();
     // A row of a setting is removed from its line.
-    fireEvent.click(within(await section()).getByRole("button", { name: "Remove the row of sso.enabled on core-a" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the row of sso.enabled on core-a?" })).getByRole("button", { name: "Remove the row" }));
+    fireEvent.click(within(await section()).getByRole("button", { name: "Remove the stored value of sso.enabled on core-a" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the stored value of sso.enabled on core-a?" })).getByRole("button", { name: "Remove this core's stored value" }));
     await waitFor(() => expect(stateOf(h).coreRows["core-a"]["sso.enabled"]).toBeUndefined());
   });
 

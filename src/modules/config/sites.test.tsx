@@ -150,7 +150,7 @@ describe("[PBHS] hosted sites and adapter routes as platform rows", () => {
     expect(within(value).getByText("This core's files also serve: admin")).toBeTruthy();
     expect(within(row).getByText("A change needs the owner's permission config:security")).toBeTruthy();
     expect(within(row).getByText("A change needs a recent second factor")).toBeTruthy();
-    expect(within(row).getByText("Applies after a restart")).toBeTruthy();
+    expect(within(row).getByText("Applies after a worker restart")).toBeTruthy();
     // Merged, not replaced: no "replaced by the platform store" line.
     expect(within(row).queryByText(/replaced by the platform store/)).toBeNull();
     const form = await openEditor("hostedSites");
@@ -190,7 +190,7 @@ describe("[PBHS] hosted sites and adapter routes as platform rows", () => {
     expect(within(dialog).getByText("docs: https://docs.example.org/ (HSTS always, x-robots-tag: noindex)")).toBeTruthy();
     expect(within(dialog).getByText(/The row's sites are added to each core's own/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
-    expect(await screen.findByText(/hostedSites changed\. It applies on each core after its next restart\./)).toBeTruthy();
+    expect(await screen.findByText(/hostedSites changed\. It applies on each core after a worker restart: the banner at the top of this page offers it\./)).toBeTruthy();
     expect(stateOf(h).rows.hostedSites.value).toEqual({ docs: { proxy: "https://docs.example.org/", headers: { "x-robots-tag": "noindex" }, hsts: "always" } });
     expect(h.calls.filter((c) => c === "admin PUT admin/platform-config/hostedSites")).toHaveLength(2);
     // What this core reads now: its files' site and the row's.

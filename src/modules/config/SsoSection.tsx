@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, Button, FormField, Modal, Notice, TableScroll, TextInput, useConfirm, type CoreRef } from "../../contract";
+import { ApiError, Button, Checkbox, FormField, Modal, Notice, TableScroll, TextInput, useConfirm, type CoreRef } from "../../contract";
 import { writeFailure, type WriteFailure } from "./api";
 import { removeCoreRow, validateCoreWrite, writeCoreRowAnswer, type CoreConfigEntry, type CoreConfigList } from "./coreConfig";
 import { Fingerprint } from "./SecretField";
@@ -547,10 +547,7 @@ function SettingsDialog(props: { core: CoreRef; list: CoreConfigList; admin: Adm
         }}
       >
         <p className="mb-2 text-sm text-muted">{t("sso.settings.intro", { core: core.id })}</p>
-        <label className="mb-3 inline-flex items-center gap-2">
-          <input type="checkbox" checked={enabled} onChange={(ev) => setEnabled(ev.target.checked)} />
-          <span className="font-medium">{t("label.sso.enabled")}</span>
-        </label>
+        <Checkbox className="mb-3" label={<span className="font-medium">{t("label.sso.enabled")}</span>} checked={enabled} onChange={(ev) => setEnabled(ev.target.checked)} />
         <FormField label={t("label.sso.landingPageURL")} hint={t("sso.settings.landingHint")}>
           <TextInput inputMode="url" autoComplete="off" spellCheck={false} value={landing} onChange={(ev) => setLanding(ev.target.value)} />
         </FormField>
@@ -678,10 +675,7 @@ function ProviderDialog(props: {
             {...NOT_A_LOGIN}
           />
         </FormField>
-        <label className="mb-3 inline-flex items-center gap-2 text-sm">
-          <input type="checkbox" aria-controls={`${ids}-secret`} checked={show} onChange={(ev) => setShow(ev.target.checked)} />
-          {t("secret.dialog.show")}
-        </label>
+        <Checkbox className="mb-3 text-sm" label={t("secret.dialog.show")} aria-controls={`${ids}-secret`} checked={show} onChange={(ev) => setShow(ev.target.checked)} />
         <ul className="mb-2 text-sm text-muted">
           <li>{t("sso.provider.sealed", { core: props.core.id })}</li>
           <li>{t("perCore.appliesAt.restart", { core: props.core.id })}</li>

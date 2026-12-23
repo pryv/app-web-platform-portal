@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, Button, FormField, Modal, Notice, TextInput, useConfirm, type CoreRef } from "../../contract";
+import { ApiError, Button, Checkbox, FormField, Modal, Notice, TextInput, useConfirm, type CoreRef } from "../../contract";
 import { fingerprintText, secretView, writeFailure, type WriteFailure } from "./api";
 import { writeCoreRowAnswer, type CoreConfigList } from "./coreConfig";
 import { SecretState } from "./SecretField";
@@ -210,10 +210,7 @@ export default function MailDelivery(props: {
         <FormField label={t("label.services.email.smtp.port")}>
           <TextInput name="smtp-relay-port" inputMode="numeric" autoComplete="off" value={port} onChange={(ev) => setPort(ev.target.value)} {...NOT_A_LOGIN} />
         </FormField>
-        <label className="mb-3 inline-flex items-center gap-2">
-          <input type="checkbox" checked={secure} onChange={(ev) => setSecure(ev.target.checked)} />
-          <span className="font-medium">{t("label.services.email.smtp.secure")}</span>
-        </label>
+        <Checkbox className="mb-3" label={<span className="font-medium">{t("label.services.email.smtp.secure")}</span>} checked={secure} onChange={(ev) => setSecure(ev.target.checked)} />
         <fieldset className="mb-3 rounded border border-divider p-2">
           <legend className="px-1 font-medium">{t("mailDelivery.newCredential")}</legend>
           <p className="mb-2 text-sm text-muted">{t(auth?.set === true ? "mailDelivery.credentialReplace" : "mailDelivery.credentialSet")}</p>
@@ -234,10 +231,7 @@ export default function MailDelivery(props: {
               {...NOT_A_LOGIN}
             />
           </FormField>
-          <label className="inline-flex items-center gap-2 text-sm">
-            <input type="checkbox" aria-controls={`${ids}-pass`} checked={show} onChange={(ev) => setShow(ev.target.checked)} />
-            {t("secret.dialog.show")}
-          </label>
+          <Checkbox className="text-sm" label={t("secret.dialog.show")} aria-controls={`${ids}-pass`} checked={show} onChange={(ev) => setShow(ev.target.checked)} />
         </fieldset>
         {error != null && (
           <p role="alert" className="mb-2 text-sm text-danger" data-testid="mail-error">

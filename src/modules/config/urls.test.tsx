@@ -58,7 +58,7 @@ describe("[PBUR] sign-in pages and portal keys", () => {
   });
 
   it("[PBUR2] without config:security the owner-only keys are read-only; the others stay editable", async () => {
-    renderModulePage(<ConfigPage />, { mock: configMock, permissions: OPERATOR });
+    renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OPERATOR });
     await screen.findByText("Platform name");
     for (const key of ["service.account", "auth.passwordResetPageURL", "access.trustedAuthUrls", "oauth.consentUrl", "portal.site", "portal.url", "portal.cors.allowedOrigins"]) {
       expect(within(rowOf(key)).getByText("Needs config:security")).toBeTruthy();
@@ -69,7 +69,7 @@ describe("[PBUR] sign-in pages and portal keys", () => {
   });
 
   it("[PBUR3] a list of hosts is one host per line, sent as a list; a list of origins says how to write one", async () => {
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OWNER });
     const form = await openEditor("access.logoHosts");
     expect(within(form).getByText(/One host per line/)).toBeTruthy();
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "assets.mock.test\ncdn.example.com:8443\n" } });
@@ -85,7 +85,7 @@ describe("[PBUR] sign-in pages and portal keys", () => {
     // A portal the cores serve themselves: its origin is theirs, always accepted.
     const s = portalState();
     s.portalOrigin = null;
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, state: asState(s) });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OWNER, state: asState(s) });
     await change("portal.url", "");
     const dialog = (await screen.findByRole("button", { name: "Change it" })).closest('[role="dialog"]') as HTMLElement;
     expect(within(dialog).getByText("(none)")).toBeTruthy();
@@ -95,7 +95,7 @@ describe("[PBUR] sign-in pages and portal keys", () => {
   });
 
   it("[PBUR5] a portal change is checked on every core first: the cores that would lock this portal out refuse it, with the offer to add the origin", async () => {
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, cores: CORES, state: asState(portalState()) });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OWNER, cores: CORES, state: asState(portalState()) });
     await change("portal.url", "https://new.example.com/");
     const notice = await screen.findByTestId("lockout");
     expect(within(notice).getByText(/these cores would no longer accept calls from https:\/\/portal\.example\.com/)).toBeTruthy();
@@ -123,7 +123,7 @@ describe("[PBUR] sign-in pages and portal keys", () => {
     s.rows["portal.cors.allowedOrigins"] = { value: [ORIGIN], updatedAt: 1, updatedBy: BY };
     // core-b does not apply the store's other addresses: it would accept the portal through portal.url only.
     s.notAppliedByCore = { "core-b": { "portal.cors.allowedOrigins": "pinned to this core's files" } };
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, cores: CORES, state: asState(s) });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OWNER, cores: CORES, state: asState(s) });
     await change("portal.url", "https://new.example.com/");
     const notice = await screen.findByTestId("lockout");
     expect(within(notice).queryByText("core-a")).toBeNull();
@@ -134,7 +134,7 @@ describe("[PBUR] sign-in pages and portal keys", () => {
   it("[PBUR10] a core that has not joined the platform is not asked: the confirmation says it was not checked", async () => {
     const s = portalState();
     s.rows["portal.cors.allowedOrigins"] = { value: [ORIGIN], updatedAt: 1, updatedBy: BY };
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, cores: [CORES[0], { ...CORES[1], available: false, joined: false }], state: asState(s) });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OWNER, cores: [CORES[0], { ...CORES[1], available: false, joined: false }], state: asState(s) });
     await change("portal.url", "https://new.example.com/");
     const notes = await screen.findByTestId("other-cores");
     expect(within(notes).getByText("core-b: not checked, it has not joined the platform yet")).toBeTruthy();
@@ -144,7 +144,7 @@ describe("[PBUR] sign-in pages and portal keys", () => {
   it("[PBUR10b] a core closed to new accounts still runs: it is checked like any other (a lock-out there is refused)", async () => {
     const s = portalState();
     s.rows["portal.cors.allowedOrigins"] = { value: [ORIGIN], updatedAt: 1, updatedBy: BY };
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, cores: [CORES[0], { ...CORES[1], available: false, joined: true }], state: asState(s) });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OWNER, cores: [CORES[0], { ...CORES[1], available: false, joined: true }], state: asState(s) });
     await change("portal.url", "https://new.example.com/");
     await screen.findByRole("button", { name: "Change it" });
     expect(screen.queryByText(/core-b: not checked/)).toBeNull();
@@ -154,13 +154,13 @@ describe("[PBUR] sign-in pages and portal keys", () => {
   it("[PBUR7] a removal is refused by the core when it would lock this portal out; the confirmation shows what each core reads after it", async () => {
     const s = portalState();
     s.localByCore = { "core-b": { "portal.url": "https://files-b.example.com/" } };
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, cores: CORES, state: asState(s) });
-    fireEvent.click(await screen.findByRole("button", { name: "Back to the files: portal.url" }));
-    const dialog = await screen.findByRole("dialog", { name: "Give portal.url back to the configuration files?" });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OWNER, cores: CORES, state: asState(s) });
+    fireEvent.click(await screen.findByRole("button", { name: "Remove the stored value of portal.url" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove the stored value of portal.url?" });
     const byCore = within(dialog).getByTestId("removal-by-core");
     expect(within(byCore).getByText("core-a: the same value (its files hold it, or none and the release's default applies)")).toBeTruthy();
     expect(within(byCore).getByText("core-b reads https://files-b.example.com/, another value than now")).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Remove the store value" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove the stored value" }));
     const notice = await screen.findByTestId("lockout");
     expect(within(notice).getByText("core-a")).toBeTruthy();
     expect(within(notice).getByRole("button", { name: `Add ${ORIGIN} to the other addresses first` })).toBeTruthy();
@@ -169,7 +169,7 @@ describe("[PBUR] sign-in pages and portal keys", () => {
 
   it("[PBUR8] a value the core's configuration refuses (site and address both set) is shown in the form", async () => {
     const s = seedConfig();
-    renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, state: asState(s) });
+    renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OWNER, state: asState(s) });
     await change("portal.url", "https://portal.example.com/");
     const form = await screen.findByRole("form", { name: "Change portal.url" });
     expect(await within(form).findByText(/portal\.site and portal\.url are both set/)).toBeTruthy();
@@ -180,7 +180,7 @@ describe("[PBUR] sign-in pages and portal keys", () => {
     const s = seedConfig();
     s.rows["portal.site"] = { value: "portal", updatedAt: 1, updatedBy: BY };
     s.notAppliedByCore = { "core-b": { "portal.site": "this core does not serve the site portal (hostedSites)" } };
-    renderModulePage(<ConfigPage />, { mock: configMock, permissions: OWNER, cores: CORES, state: asState(s) });
+    renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OWNER, cores: CORES, state: asState(s) });
     await screen.findByText("Platform name");
     expect(await within(rowOf("portal.site")).findByText("Not applied on core-b: this core does not serve the site portal (hostedSites)")).toBeTruthy();
     expect(within(rowOf("portal.site")).queryByText(/Not applied on this core/)).toBeNull();
@@ -244,7 +244,7 @@ describe("[PBTO] take over from the files", () => {
   });
 
   it("[PBTO5] the seed route refuses an owner-only key for an operator, and a key with a store value is skipped", async () => {
-    const h = renderModulePage(<ConfigPage />, { mock: configMock, permissions: OPERATOR });
+    const h = renderModulePage(<ConfigPage />, { path: "/page?section=all", mock: configMock, permissions: OPERATOR });
     await screen.findByText("Platform name");
     await expect(h.call("admin", "admin/platform-config/seed", { method: "POST", body: JSON.stringify({ keys: ["service.home", "portal.url"] }) })).rejects.toMatchObject({
       status: 403,

@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, FormField, Modal, Select, TextArea, TextInput } from "../../contract";
+import { Button, Checkbox, FormField, Modal, Select, TextArea, TextInput, formatTime } from "../../contract";
 import { fingerprintText, type SecretView } from "./api";
 import {
   NOT_A_LOGIN,
@@ -23,7 +23,11 @@ export function NewFingerprint(props: { fp: string | null }) {
   return (
     <>
       {" "}
-      {t("secret.fingerprintWord")} <Fingerprint fp={props.fp} />.
+      {t("secret.fingerprintWord")}{" "}
+      {/* The full stop stays on the fingerprint's line. */}
+      <span className="whitespace-nowrap">
+        <Fingerprint fp={props.fp} />.
+      </span>
     </>
   );
 }
@@ -71,7 +75,7 @@ export function SecretState(props: { view: SecretView; family: "platform" | "cor
         defaultValue: v.updatedBy.kind,
         userId: v.updatedBy.userId ?? "",
         coreId: v.updatedBy.coreId,
-        at: v.updatedAt != null ? new Date(v.updatedAt).toLocaleString() : "",
+        at: formatTime(v.updatedAt, { fallback: "" }),
       }),
     });
   }
@@ -140,6 +144,8 @@ export function SecretDialog(props: {
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const busy = sending || props.busy === true;
+  // Nothing typed yet: there is nothing to send (a secret is never prefilled).
+  const untouched = JSON.stringify(draft) === JSON.stringify(emptyDraft(props.form));
 
   async function submit() {
     const v = secretValue(draft);
@@ -186,6 +192,9 @@ export function SecretDialog(props: {
           void submit();
         }}
       >
+        <p className="-mt-2 mb-3 font-mono text-sm text-muted" data-testid="secret-key">
+          {props.keyName}
+        </p>
         <p className="mb-2 text-sm text-muted">{t(props.replacing ? "secret.dialog.replaceIntro" : "secret.dialog.setIntro")}</p>
         <div id={fields}>
           {draft.form === "password" && (
@@ -220,22 +229,19 @@ export function SecretDialog(props: {
             </FormField>
           )}
         </div>
-        <label className="mb-3 inline-flex items-center gap-2 text-sm">
-          <input type="checkbox" aria-controls={fields} checked={show} onChange={(ev) => setShow(ev.target.checked)} />
-          {t("secret.dialog.show")}
-        </label>
+        <Checkbox className="mb-3 text-sm" label={t("secret.dialog.show")} aria-controls={fields} checked={show} onChange={(ev) => setShow(ev.target.checked)} />
         {props.notes}
         {error != null && (
           <p role="alert" className="mb-2 text-sm text-danger" data-testid="secret-error">
             {error}
           </p>
         )}
-        <div className="flex gap-2">
-          <Button type="submit" disabled={busy}>
-            {t(props.replacing ? "secret.action.replaceSave" : "secret.action.setSave")}
-          </Button>
+        <div className="flex justify-end gap-2">
           <Button variant="secondary" disabled={sending} onClick={props.onClose}>
             {t("action.cancel")}
+          </Button>
+          <Button type="submit" disabled={busy || untouched}>
+            {t(props.replacing ? "secret.action.replaceSave" : "secret.action.setSave")}
           </Button>
         </div>
       </form>
@@ -257,10 +263,7 @@ function SmsEndpointsForm(props: { draft: Extract<SecretDraft, { form: "smsEndpo
         return (
           <fieldset key={id} className="mb-3 rounded border border-divider p-2" data-endpoint={id}>
             <legend className="px-1 font-medium">
-              <label className="inline-flex items-center gap-2">
-                <input type="checkbox" checked={e.use} onChange={(ev) => set(id, { use: ev.target.checked })} />
-                {t("secret.sms.use", { endpoint: name })}
-              </label>
+              <Checkbox label={t("secret.sms.use", { endpoint: name })} checked={e.use} onChange={(ev) => set(id, { use: ev.target.checked })} />
             </legend>
             {e.use && (
               <>
