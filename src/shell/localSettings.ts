@@ -9,6 +9,7 @@
  *     "platform": { "apiRoot": "https://core-a.example.com/" },
  *     "session": { "idleMinutes": 15 },
  *     "theme": { "default": "system" },
+ *     "help": { "recoveryUrl": "https://pryv.github.io/customer-resources/admin-recovery/" },
  *     "debug": { "showGatedModules": false }
  *   }
  *
@@ -21,16 +22,21 @@ export interface LocalSettings {
   apiRoot: string | null;
   idleMinutes: number;
   theme: ThemeChoice;
+  /** The guide of the shell commands that recover administration, linked from the locked-out states; null: no link. */
+  recoveryUrl: string | null;
   showGatedModules: boolean;
 }
 
 export const DEFAULT_IDLE_MINUTES = 15;
 export const BOOT_FETCH_TIMEOUT_MS = 4000;
+/** Pryv's public guide of the shell commands that recover administration (readable by anyone, outside the portal). */
+export const DEFAULT_RECOVERY_URL = "https://pryv.github.io/customer-resources/admin-recovery/";
 
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = {
   apiRoot: null,
   idleMinutes: DEFAULT_IDLE_MINUTES,
   theme: "system",
+  recoveryUrl: DEFAULT_RECOVERY_URL,
   showGatedModules: false,
 };
 
@@ -59,6 +65,19 @@ export function parseLocalSettings(raw: unknown): LocalSettings {
   if (typeof idle === "number" && Number.isFinite(idle) && idle >= 1 && idle <= 60) out.idleMinutes = idle;
   const theme = objectOf(json.theme)?.default;
   if (theme === "light" || theme === "dark" || theme === "system") out.theme = theme;
+  const help = objectOf(json.help);
+  if (help != null && "recoveryUrl" in help) {
+    const recovery = help.recoveryUrl;
+    if (recovery === null) out.recoveryUrl = null;
+    else if (typeof recovery === "string") {
+      try {
+        // An https page only (a link opened outside the portal): anything else keeps the default.
+        if (new URL(recovery).protocol === "https:") out.recoveryUrl = new URL(recovery).href;
+      } catch {
+        // ignored: not a URL
+      }
+    }
+  }
   if (objectOf(json.debug)?.showGatedModules === true) out.showGatedModules = true;
   return out;
 }

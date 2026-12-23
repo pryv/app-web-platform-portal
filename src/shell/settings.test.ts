@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isSupportedContract, parseCoreSettings } from "./coreSettings";
-import { DEFAULT_LOCAL_SETTINGS, loadLocalSettings, parseLocalSettings } from "./localSettings";
+import { DEFAULT_LOCAL_SETTINGS, DEFAULT_RECOVERY_URL, loadLocalSettings, parseLocalSettings } from "./localSettings";
 
 describe("[CSET] core portal settings", () => {
   it("[CSET1] narrowed: unknown spaces dropped, missing spaces = both, missing lists = empty", () => {
@@ -42,7 +42,7 @@ describe("[LSET] local settings.json", () => {
         theme: { default: "dark" },
         debug: { showGatedModules: true },
       }),
-    ).toEqual({ apiRoot: "https://reg.example.com/", idleMinutes: 5, theme: "dark", showGatedModules: true });
+    ).toEqual({ apiRoot: "https://reg.example.com/", idleMinutes: 5, theme: "dark", recoveryUrl: DEFAULT_RECOVERY_URL, showGatedModules: true });
     expect(parseLocalSettings({ platform: { apiRoot: "http://reg.example.com/" }, session: { idleMinutes: 600 } })).toEqual(
       DEFAULT_LOCAL_SETTINGS,
     );

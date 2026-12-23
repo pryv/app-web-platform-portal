@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import i18n from "../../i18n";
+import { useShell } from "../shellContext";
 
 /** A boxed message (sign-in, a gate, an error). `page`: it is the whole page, so its title is the page's h1. */
 export function Card(props: { title?: string; children: ReactNode; tone?: "default" | "warning" | "danger"; page?: boolean }) {
@@ -71,16 +72,16 @@ export function NotAvailable(props: { reason: string; missing?: readonly string[
   );
 }
 
-/** The public guide of the shell commands that recover administration (readable by anyone, outside the portal). */
-export const ADMIN_RECOVERY_URL = "https://pryv.github.io/customer-resources/admin-recovery/";
-
 /**
  * Under a state only the shell of a core settles (a refused setup code or
  * administrator code, an account without a role): the one command that
- * settles it, and the recovery guide, opened outside the portal.
+ * settles it, and the recovery guide (`help.recoveryUrl` of the settings),
+ * opened outside the portal.
  */
 export function RecoveryHelp(props: { command?: string; intro?: string }) {
   const { t } = useTranslation();
+  const guide = useShell().local.recoveryUrl;
+  if (props.command == null && guide == null) return null;
   return (
     // Ink, not the tone of a danger notice around it: only the refusal itself is in red.
     <div className="mt-3 text-sm text-ink" data-testid="recovery-help">
@@ -92,13 +93,15 @@ export function RecoveryHelp(props: { command?: string; intro?: string }) {
           </pre>
         </>
       )}
-      <p className="mt-2">
-        {t("recovery.guide")}{" "}
-        <a href={ADMIN_RECOVERY_URL} target="_blank" rel="noopener noreferrer" className="text-primary underline">
-          {t("recovery.link")}
-        </a>{" "}
-        <span className="text-muted">{t("recovery.newTab")}</span>
-      </p>
+      {guide != null && (
+        <p className="mt-2">
+          {t("recovery.guide")}{" "}
+          <a href={guide} target="_blank" rel="noopener noreferrer" className="text-primary underline">
+            {t("recovery.link")}
+          </a>{" "}
+          <span className="text-muted">{t("recovery.newTab")}</span>
+        </p>
+      )}
     </div>
   );
 }

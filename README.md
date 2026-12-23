@@ -101,6 +101,7 @@ from the published build, not from your platform):
   "platform": { "apiRoot": "https://core-1.example.com/" },
   "session": { "idleMinutes": 15 },
   "theme": { "default": "system" },
+  "help": { "recoveryUrl": "https://pryv.github.io/customer-resources/admin-recovery/" },
   "debug": { "showGatedModules": false }
 }
 ```
@@ -110,6 +111,7 @@ from the published build, not from your platform):
 | `platform.apiRoot` | Where the platform's API is. Unset: derived from the portal's own address, and on a DNS-topology platform the portal finds a core for `/system/*` itself (see [Serving](#serving)). Set it for a portal hosted outside the platform, or to pin one core. On a DNS-topology platform it is a core's URL (`https://<core id>.<domain>/`, the core's `publicUrl`), never `https://reg.<domain>/`: a core answers `/system/*` on its own host only (on `reg.` the path is read as `/reg/system/...` and answers 404, so the portal says "The platform cannot be reached"). Never read from a link. |
 | `session.idleMinutes` | Sign-out after this many minutes without a click or key press (1 to 60, default 15). |
 | `theme.default` | `light`, `dark` or `system` (follows the device). |
+| `help.recoveryUrl` | The guide of the shell commands that recover administration, linked (in a new tab) from the states only a core's shell settles: a refused setup or administrator code, an account without a role, a refused admin sign-in. Default: Pryv's guide, `https://pryv.github.io/customer-resources/admin-recovery/`. An `https` address of your own runbook replaces it; `null` hides the link (the command stays shown); any other value keeps the default. |
 | `debug.showGatedModules` | For module developers: show modules whose capability, permission or lockdown gate fails. The server still refuses the calls. |
 
 ## Serving

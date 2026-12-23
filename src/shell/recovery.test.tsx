@@ -4,15 +4,14 @@ import { describe, expect, it } from "vitest";
 import { MODULES } from "../modules";
 import App from "./App";
 import { MockPortalApi, type MockScenario } from "./api/mock";
-import { DEFAULT_LOCAL_SETTINGS } from "./localSettings";
+import { DEFAULT_LOCAL_SETTINGS, DEFAULT_RECOVERY_URL, parseLocalSettings, type LocalSettings } from "./localSettings";
 import { ShellProvider } from "./ShellProvider";
-import { ADMIN_RECOVERY_URL } from "./ui/parts";
 
-function renderShell(path: string, scenario: Partial<MockScenario> = {}) {
+function renderShell(path: string, scenario: Partial<MockScenario> = {}, local: LocalSettings = DEFAULT_LOCAL_SETTINGS) {
   const api = new MockPortalApi(scenario);
   render(
     <MemoryRouter initialEntries={[path]}>
-      <ShellProvider api={api} apiRoot="https://reg.mock.test/" local={DEFAULT_LOCAL_SETTINGS} modules={MODULES}>
+      <ShellProvider api={api} apiRoot="https://reg.mock.test/" local={local} modules={MODULES}>
         <App modules={MODULES} />
       </ShellProvider>
     </MemoryRouter>,
@@ -27,9 +26,9 @@ async function signIn(username: string) {
 }
 
 /** The recovery guide's link: the public page, outside the portal, in a new tab. */
-function expectGuide(scope: HTMLElement) {
+function expectGuide(scope: HTMLElement, url = DEFAULT_RECOVERY_URL) {
   const link = within(scope).getByRole("link", { name: "Administrator recovery" });
-  expect(link.getAttribute("href")).toBe(ADMIN_RECOVERY_URL);
+  expect(link.getAttribute("href")).toBe(url);
   expect(link.getAttribute("target")).toBe("_blank");
   expect(link.getAttribute("rel")).toBe("noopener noreferrer");
 }
@@ -80,6 +79,29 @@ describe("[SHRC] states only a core's shell settles: the command and the recover
     await signIn("A!");
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.queryByTestId("recovery-help")).toBeNull();
+  });
+
+  it("[SHRC6] the guide's address comes from the settings: the deployment's own runbook, or no link (the command stays)", async () => {
+    const own = parseLocalSettings({ help: { recoveryUrl: "https://ops.example.com/runbook/admin" } });
+    expect(own.recoveryUrl).toBe("https://ops.example.com/runbook/admin");
+    expect(parseLocalSettings({ help: { recoveryUrl: "http://ops.example.com/" } }).recoveryUrl).toBe(DEFAULT_RECOVERY_URL);
+    expect(parseLocalSettings({ help: { recoveryUrl: "javascript:alert(1)" } }).recoveryUrl).toBe(DEFAULT_RECOVERY_URL);
+    expect(parseLocalSettings({}).recoveryUrl).toBe(DEFAULT_RECOVERY_URL);
+    renderShell("/", { mfa: [] }, own);
+    await signIn("developer");
+    expect(await screen.findByText(/holds no administrator role/)).toBeTruthy();
+    expectGuide(screen.getByTestId("recovery-help"), "https://ops.example.com/runbook/admin");
+  });
+
+  it("[SHRC7] no guide set (null): the command is shown without a link", async () => {
+    const none = parseLocalSettings({ help: { recoveryUrl: null } });
+    expect(none.recoveryUrl).toBeNull();
+    renderShell("/", { mfa: [] }, none);
+    await signIn("developer");
+    expect(await screen.findByText(/holds no administrator role/)).toBeTruthy();
+    const help = screen.getByTestId("recovery-help");
+    expect(within(help).getByText("node bin/admin.js claim-code --role owner --scope platform")).toBeTruthy();
+    expect(within(help).queryByRole("link")).toBeNull();
   });
 });
 
