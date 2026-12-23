@@ -61,7 +61,7 @@
     "setupIntro": "Sign in with the account that becomes the first owner of this platform, or create it below.",
     "otherAccount": "Use another account",
     "adminOpenFailed": "The administration could not be opened: {{message}}",
-    "noRoleShell": "When no administrator can give you a code, on a core's shell: list the roles, or print an owner code for the account to enter above.",
+    "noRoleShell": "When no administrator can give you a code, on a core's shell, print an owner code for this account to enter above:",
     "lookingForApps": "Looking for your apps?",
     "openDevelopers": "Open Developers"
   },
@@ -97,7 +97,8 @@
     "code": "Setup code",
     "codeHint": "Printed in the boot log of the core, and written in its setup code file.",
     "codeSubmit": "Start the setup",
-    "codeUnknown": "This setup code is unknown or expired. On the core's shell, node bin/admin.js setup-code --new prints a new one.",
+    "codeUnknown": "This setup code is unknown or expired.",
+    "codeNew": "On the core's shell, this prints a new one:",
     "codeTooMany": "Too many attempts on this core: wait, then try again (the code stays valid).",
     "steps": "Setup steps"
   },
@@ -111,6 +112,7 @@
     "grant": "{{role}} at scope {{scope}}",
     "continue": "Continue to the administration",
     "unknown": "This code is unknown, expired or already used.",
+    "unknownNew": "Ask an owner for a new code; when no owner can, on a core's shell (the role and scope you were to receive):",
     "tooMany": "Too many attempts for this account: try again later.",
     "hasDelegate": "This account has a delegate (or a pending delegation request): an account with a delegate holds no administrator role. The code was not used: detach the account's delegates (or cancel the request) from a sign-in of the account, then enter the code again."
   },
@@ -227,6 +229,12 @@
     "failed": "{{account}} could not be opened: it is not an account you act for.",
     "failedWhy": "{{account}} could not be opened: {{message}}",
     "dismiss": "Dismiss"
+  },
+  "recovery": {
+    "onShell": "On a core's shell:",
+    "guide": "Every case of a locked-out administration, with its commands:",
+    "link": "Administrator recovery",
+    "newTab": "(Pryv documentation, opens in a new tab)"
   },
   "notFound": {
     "title": "Page not found"

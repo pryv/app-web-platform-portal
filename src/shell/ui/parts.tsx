@@ -71,6 +71,37 @@ export function NotAvailable(props: { reason: string; missing?: readonly string[
   );
 }
 
+/** The public guide of the shell commands that recover administration (readable by anyone, outside the portal). */
+export const ADMIN_RECOVERY_URL = "https://pryv.github.io/customer-resources/admin-recovery/";
+
+/**
+ * Under a state only the shell of a core settles (a refused setup code or
+ * administrator code, an account without a role): the one command that
+ * settles it, and the recovery guide, opened outside the portal.
+ */
+export function RecoveryHelp(props: { command?: string; intro?: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="mt-3 text-sm" data-testid="recovery-help">
+      {props.command != null && (
+        <>
+          <p className="text-muted">{props.intro ?? t("recovery.onShell")}</p>
+          <pre className="mt-1 overflow-x-auto rounded border border-divider bg-body px-2 py-1 whitespace-pre-wrap break-all">
+            <code>{props.command}</code>
+          </pre>
+        </>
+      )}
+      <p className="mt-2">
+        {t("recovery.guide")}{" "}
+        <a href={ADMIN_RECOVERY_URL} target="_blank" rel="noopener noreferrer" className="text-primary underline">
+          {t("recovery.link")}
+        </a>{" "}
+        <span className="text-muted">{t("recovery.newTab")}</span>
+      </p>
+    </div>
+  );
+}
+
 export function NotFound() {
   const { t } = useTranslation();
   return <Card title={t("notFound.title")}>{null}</Card>;

@@ -155,7 +155,9 @@ export default function Layout() {
         </div>
       )}
       <div className="mx-auto flex max-w-(--layout-max) flex-col gap-6 px-4 py-6 md:flex-row">
-        {nav.length > 0 && <SpaceNav label={t(`spaces.${space}`)} items={nav} />}
+        {/* Signed out, every developer page shows the sign-in: no navigation to pages it would only repeat. (The admin
+            space lists nothing without an admin session, except the setup steps, which run before any account.) */}
+        {nav.length > 0 && (account != null || space === "admin") && <SpaceNav label={t(`spaces.${space}`)} items={nav} />}
         <main className="min-w-0 flex-1">
           <Outlet />
         </main>

@@ -6,7 +6,7 @@ import { ApiError, type SpaceId } from "../../contract";
 import { ADMIN_HAS_DELEGATE, ADMIN_MFA_REQUIRED } from "../session";
 import { SIGN_IN_REFUSALS } from "../signInIdentifier";
 import { useShell } from "../shellContext";
-import { Card } from "./parts";
+import { Card, RecoveryHelp } from "./parts";
 import SecondFactorSetup from "./SecondFactorSetup";
 
 const input = "mt-1 block w-full rounded border border-divider bg-body px-2 py-1";
@@ -88,6 +88,8 @@ export default function SignIn(props: { space: SpaceId; setup?: boolean }) {
           <input className={input} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
         </label>
         {error && <p role="alert" className="text-danger">{error}</p>}
+        {/* No shell command fixes a refused password: the guide covers the administration's locked-out cases. */}
+        {error && admin && props.setup !== true && <RecoveryHelp />}
         <button type="submit" className={button} disabled={busy}>
           {t("signIn.submit")}
         </button>
@@ -231,11 +233,8 @@ export function AdminEntry() {
         <Link to="/claim" className="mt-2 inline-block text-primary underline">
           {t("signIn.enterCode")}
         </Link>
-        {/* The case the command-line page cannot be reached for (it is behind an administrator role). */}
-        <p className="mt-3 text-sm text-muted">{t("signIn.noRoleShell")}</p>
-        <pre className="mt-1 overflow-x-auto rounded bg-body px-2 py-1 text-sm">
-          {"node bin/admin.js roles list\nnode bin/admin.js claim-code --role owner --scope platform"}
-        </pre>
+        {/* The case the command-line page cannot be reached for (it is behind an administrator role): the public guide. */}
+        <RecoveryHelp command="node bin/admin.js claim-code --role owner --scope platform" intro={t("signIn.noRoleShell")} />
         {shell.boot.status === "ready" && shell.boot.settings.spaces.includes("developer") && (
           <p className="mt-3">
             {t("signIn.lookingForApps")}{" "}

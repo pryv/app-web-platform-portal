@@ -16,7 +16,7 @@ import {
 import { evaluateGate } from "../gates";
 import { useShell } from "../shellContext";
 import { useNav, useSpaceEnabled } from "./hooks";
-import { Card, ErrorBoundary, Loading, NotAvailable, PageFrame } from "./parts";
+import { Card, ErrorBoundary, Loading, NotAvailable, PageFrame, RecoveryHelp } from "./parts";
 import SignIn, { AdminEntry } from "./SignIn";
 
 /** Setup is pending: the only way forward is the setup. */
@@ -260,7 +260,7 @@ function SetupCodeForm(props: { firstStep: string | null }) {
   const navigate = useNavigate();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; unknown: boolean } | null>(null);
   return (
     <form
       className="mb-3"
@@ -273,13 +273,20 @@ function SetupCodeForm(props: { firstStep: string | null }) {
           if (props.firstStep != null) navigate(`/${props.firstStep}`);
         } catch (err) {
           const status = err instanceof ApiError ? err.status : 0;
-          setError(status === 404 ? t("setup.codeUnknown") : status === 429 ? t("setup.codeTooMany") : err instanceof Error ? err.message : String(err));
+          const text = status === 404 ? t("setup.codeUnknown") : status === 429 ? t("setup.codeTooMany") : err instanceof Error ? err.message : String(err);
+          setError({ text, unknown: status === 404 });
         } finally {
           setBusy(false);
         }
       }}
     >
-      {error != null && <Notice tone="danger">{error}</Notice>}
+      {error != null && (
+        <Notice tone="danger">
+          <p>{error.text}</p>
+          {/* Only the core's shell prints a new code: the command, and the recovery guide outside the portal. */}
+          {error.unknown && <RecoveryHelp command="node bin/admin.js setup-code --new" intro={t("setup.codeNew")} />}
+        </Notice>
+      )}
       <FormField label={t("setup.code")} hint={t("setup.codeHint")}>
         <TextInput value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" required />
       </FormField>

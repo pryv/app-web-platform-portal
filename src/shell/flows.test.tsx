@@ -338,7 +338,8 @@ describe("[FLOW] shell flows against the mock API", () => {
     fireEvent.change(await screen.findByLabelText(/Setup code/), { target: { value: "nope" } });
     fireEvent.click(screen.getByRole("button", { name: "Start the setup" }));
     // The refusal carries the shell command that prints a new code (the command-line page is behind sign-in).
-    expect(await screen.findByText(/^This setup code is unknown or expired\. .*node bin\/admin\.js setup-code --new/)).toBeTruthy();
+    expect(await screen.findByText("This setup code is unknown or expired.")).toBeTruthy();
+    expect(screen.getByText("node bin/admin.js setup-code --new")).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/Setup code/), { target: { value: MOCK_SETUP_CODE } });
     fireEvent.click(screen.getByRole("button", { name: "Start the setup" }));
     // The accepted code opens the first step at once; its sign-in keeps the steps in view.

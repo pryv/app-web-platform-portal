@@ -122,7 +122,7 @@ describe("[SHUX] shell: session, gates, navigation", () => {
     expect(await screen.findByRole("heading", { name: "Administration", level: 1 })).toBeTruthy();
   });
 
-  it("[SHUX5] no role: the card gives the two shell commands that settle it and points a developer to the Developers space", async () => {
+  it("[SHUX5] no role: the card gives the shell command that settles it and points a developer to the Developers space", async () => {
     renderShell({ path: "/", scenario: { mfa: [] } });
     await signIn("developer");
     expect(await screen.findByText(/holds no administrator role/)).toBeTruthy();

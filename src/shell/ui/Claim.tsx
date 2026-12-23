@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { ApiError, Button, FormField, Notice, TextInput } from "../../contract";
 import type { RoleGrantView } from "../api/types";
 import { useShell } from "../shellContext";
-import { Loading, NotAvailable, PageFrame } from "./parts";
+import { Loading, NotAvailable, PageFrame, RecoveryHelp } from "./parts";
 import SecondFactorSetup from "./SecondFactorSetup";
 import SignIn from "./SignIn";
 
@@ -20,7 +20,8 @@ export default function ClaimPage() {
   const [busy, setBusy] = useState(false);
   // A refusal belongs to the sign-in it was answered for: signing in again (with the second factor) clears it.
   // `mfa`: refused for want of a second factor (the code was not used): the page offers to set one up.
-  const [refusal, setRefusal] = useState<{ token: string; text: string; mfa: boolean } | null>(null);
+  // `unknown`: unknown, expired or used: a new code is needed (an owner's, or the shell's when no owner can).
+  const [refusal, setRefusal] = useState<{ token: string; text: string; mfa: boolean; unknown: boolean } | null>(null);
   const [granted, setGranted] = useState<RoleGrantView[] | null>(null);
 
   if (shell.boot.status !== "ready") return <Loading />;
@@ -39,7 +40,12 @@ export default function ClaimPage() {
       setGranted(await shell.claim(code));
       setCode("");
     } catch (err) {
-      setRefusal({ token, text: claimError(err, t), mfa: err instanceof ApiError && err.mfaRequired });
+      setRefusal({
+        token,
+        text: claimError(err, t),
+        mfa: err instanceof ApiError && err.mfaRequired,
+        unknown: err instanceof ApiError && err.status === 404 && !err.accountHasDelegate,
+      });
     } finally {
       setBusy(false);
     }
@@ -67,7 +73,12 @@ export default function ClaimPage() {
               <SecondFactorSetup username={account.username} codeKept />
             </div>
           ) : (
-            current != null && <Notice tone="danger">{current.text}</Notice>
+            current != null && (
+              <Notice tone="danger">
+                <p>{current.text}</p>
+                {current.unknown && <RecoveryHelp command="node bin/admin.js claim-code --role <role> --scope <scope>" intro={t("claim.unknownNew")} />}
+              </Notice>
+            )
           )}
           <FormField label={t("claim.code")} hint={t("claim.codeHint")}>
             <TextInput value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" required />
