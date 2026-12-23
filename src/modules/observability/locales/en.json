@@ -136,7 +136,8 @@
     "title": "Set the OTLP headers during the change of the key root?",
     "body": "Writing them now seals them under the key root of this core: the cores still running under the other root send no header until they are switched (their backend may refuse their telemetry). The write is recorded as forced.",
     "confirm": "Set them anyway",
-    "core": "The core said: {{message}}"
+    "core": "The core said: {{message}}",
+    "undo": "Undo: set the headers again once every core runs under the new key root, or remove them (their values are not kept)."
   },
   "headersDialog": {
     "setTitle": "Set the OTLP headers",

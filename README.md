@@ -384,9 +384,12 @@ Everything a module imports comes from `src/contract/` (`import { ... } from "..
 **Confirmations: three weights.** A destructive act asks in proportion to what it costs:
 
 - **typed** (`typeToConfirm`, `tone: "danger"`): it destroys something that cannot be made again, or locks
-  people out (erase an account, remove the last signing key, revoke an owner's or one's own grant, any forced
-  act);
-- **danger** (`tone: "danger"`): it removes something that can be made again (a secret, a template, a token);
+  people out (erase an account, remove the last signing key, revoke an owner's or one's own grant, a forced
+  act on the signing keys or during a key root change, an NS set that delegates the zone away: the domain is
+  typed);
+- **danger** (`tone: "danger"`): it removes something that can be made again (a secret, a template, a token),
+  or passes a guard knowingly where the harm is bounded (a CAA set without the certificates' issuer, OTLP
+  headers written during a key root change);
 - **primary**: the platform configuration's "History of changes" can revert it, or (a row of one core, which
   that history does not list) the dialog shows the value before, to set back by hand.
 

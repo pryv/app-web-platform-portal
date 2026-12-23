@@ -124,8 +124,10 @@
     "caaTitle": "This CAA set stops the certificate renewal",
     "caaBody": "It does not allow letsencrypt.org, with which the platform renews its certificates: they would stop renewing, and the platform's names would stop being reachable over HTTPS when they expire. Save it only if certificates come from another authority.",
     "caaRefused": "Not saved: the CAA set would stop the certificate renewal. Add the issuer letsencrypt.org to it.",
+    "caaUndo": "Undo: edit the bare domain's CAA again and add letsencrypt.org (before the certificates expire).",
     "nsTitle": "This NS set delegates the zone away",
     "nsBody": "None of these names resolves, through the platform's own records, to a core that runs the DNS server: once the registrar follows them, the platform no longer answers its own domain. Save it only if another DNS service takes over the zone.",
+    "nsUndo": "Undo: set the NS back here and at the registrar; resolvers keep the delegation they cached until its time to live runs out, so the platform may stay unreachable by name for that long.",
     "nsRefused": "Not saved: the NS set would delegate the zone away from the platform. Name a core that runs the DNS server (its name <core>.<domain> does)."
   },
   "action": {

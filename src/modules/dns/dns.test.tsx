@@ -455,6 +455,40 @@ describe("[PCDN] DNS records", () => {
     expect((h.bodies.at(-1) as { acknowledge: string[] }).acknowledge).toEqual(["caa-blocks-certificates"]);
   });
 
+  it("[PCDN31] an NS set that delegates the zone away is saved only once the domain is typed; a CAA set keeps the plain confirmation", async () => {
+    const h = renderTwoCores();
+    const card = within(await bareDomain());
+    // CAA: the plain danger confirmation (no field), with how to undo it.
+    fireEvent.click(await card.findByRole("button", { name: "Edit the bare domain's CAA (certificate authorities)" }));
+    const caa = await screen.findByRole("form", { name: "Bare domain: CAA (certificate authorities)" });
+    fireEvent.change(within(caa).getByLabelText("Value 1"), { target: { value: "pki.example.net" } });
+    fireEvent.click(within(caa).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Change the bare domain's records?" })).getByRole("button", { name: "Save" }));
+    const caaAck = await screen.findByRole("dialog", { name: "This CAA set stops the certificate renewal" });
+    expect(within(caaAck).queryByRole("textbox")).toBeNull();
+    expect(within(caaAck).getByText(/^Undo: edit the bare domain's CAA again/)).toBeTruthy();
+    fireEvent.click(within(caaAck).getByRole("button", { name: "Save anyway" }));
+    expect(await screen.findByText("The bare domain's CAA (certificate authorities) saved.")).toBeTruthy();
+    // NS: the domain is typed before "Save anyway" is enabled.
+    fireEvent.click(await card.findByRole("button", { name: "Edit the bare domain's NS (name servers)" }));
+    const ns = await screen.findByRole("form", { name: "Bare domain: NS (name servers)" });
+    fireEvent.change(within(ns).getByLabelText(/^NS/), { target: { value: "ns1.example.org" } });
+    fireEvent.click(within(ns).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Change the bare domain's records?" })).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "This CAA set stops the certificate renewal" })).getByRole("button", { name: "Save anyway" }));
+    const nsAck = await screen.findByRole("dialog", { name: "This NS set delegates the zone away" });
+    expect(within(nsAck).getByText(/^Undo: set the NS back here and at the registrar/)).toBeTruthy();
+    const save = within(nsAck).getByRole("button", { name: "Save anyway" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(within(nsAck).getByLabelText("Type mock.test to confirm"), { target: { value: "mock.tes" } });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(within(nsAck).getByLabelText("Type mock.test to confirm"), { target: { value: "mock.test" } });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() => expect(h.state.records["@"].ns).toEqual(["ns1.example.org"]));
+    expect((h.bodies.at(-1) as { acknowledge: string[] }).acknowledge).toEqual(["caa-blocks-certificates", "ns-delegates-away"]);
+  });
+
   it("[PCDN18] applied on: every core reloads after a write; a core still serving the previous records is told, with a retry", async () => {
     const state = { ...seedDns(), lagging: ["core-b"] };
     const h = renderTwoCores({ state });
