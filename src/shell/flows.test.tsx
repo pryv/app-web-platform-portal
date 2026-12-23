@@ -897,14 +897,16 @@ describe("[ACTF] acting for a publisher account in the developer space", () => {
     renderShell({ path: "/setup", modules: [step, devProbe()], api });
     fireEvent.change(await screen.findByLabelText(/Setup code/), { target: { value: MOCK_SETUP_CODE } });
     fireEvent.click(screen.getByRole("button", { name: "Start the setup" }));
-    fireEvent.click(within(await screen.findByRole("main")).getByRole("link", { name: "Step" }));
+    // The step's link: in the page's list, or "1. Step" in the steps' navigation when the shell already opened the
+    // step (both lead to the same page).
+    fireEvent.click((await within(await screen.findByRole("main")).findAllByRole("link", { name: /^(1\. )?Step$/ }))[0]);
     await signIn("owner");
     await screen.findByRole("button", { name: "First admin" });
     // In the developer space (its pages wait for the setup), act for acme.
     fireEvent.click(screen.getByRole("link", { name: "Developers" }));
     await actFor("acme");
     fireEvent.click(await screen.findByRole("link", { name: "Open the setup" }));
-    fireEvent.click(within(await screen.findByRole("main")).getByRole("link", { name: "Step" }));
+    fireEvent.click((await within(await screen.findByRole("main")).findAllByRole("link", { name: /^(1\. )?Step$/ }))[0]);
     fireEvent.click(await screen.findByRole("button", { name: "First admin" }));
     await waitFor(() => expect(screen.getByTestId("step-out").textContent).toBe("done"));
     expect(api.firstAdminTokens).toEqual([api.personal[0]]);
