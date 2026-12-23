@@ -43,9 +43,10 @@ export {
   TableScroll,
   TextArea,
   TextInput,
+  Time,
 } from "./ui";
 export type { ButtonVariant, Column, ConfirmOptions } from "./ui";
-export { formatTime, formatTimeS, Time } from "./time";
+export { formatTime, formatTimeS } from "./time";
 export { useConfirm } from "./useConfirm";
 export { selectionPath, useSelection } from "./selection";
 export { FanOut } from "./fanOut";

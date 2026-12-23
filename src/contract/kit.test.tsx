@@ -2,8 +2,8 @@ import { render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { formatTime, formatTimeS, Time } from "./time";
-import { Badge, Button, Checkbox, Notice, Table, TextInput } from "./ui";
+import { formatTime, formatTimeS } from "./time";
+import { Badge, Button, Checkbox, Notice, Table, TextInput, Time } from "./ui";
 
 const classes = (el: Element) => el.className.split(/\s+/);
 

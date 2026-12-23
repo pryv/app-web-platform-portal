@@ -10,6 +10,7 @@ import {
   type TextareaHTMLAttributes,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { asTimeMs, formatTime } from "./time";
 import type { CoreRef } from "./types";
 
 /**
@@ -389,6 +390,18 @@ function ConfirmBody(props: ConfirmProps) {
         </FormField>
       )}
     </Modal>
+  );
+}
+
+/** A `<time>` element: UTC text (`formatTime`), the machine value in `dateTime`, the viewer's local time in `title`. */
+export function Time(props: { ms: unknown; seconds?: boolean; fallback?: string }) {
+  const at = asTimeMs(props.ms);
+  if (at == null) return <>{props.fallback ?? "-"}</>;
+  const d = new Date(at);
+  return (
+    <time dateTime={d.toISOString()} title={d.toLocaleString()}>
+      {formatTime(at, { seconds: props.seconds })}
+    </time>
   );
 }
 
