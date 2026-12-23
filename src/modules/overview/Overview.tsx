@@ -6,6 +6,11 @@ import { AVAILABILITY_PERMISSIONS, availabilityAct, availabilityAnswer, availabi
 import { anyPublished, secretDrift, type DriftRow } from "./drift";
 import { hostingKeys } from "../config/hostings";
 import HostingChange from "./HostingChange";
+import { compareRelease } from "./releases";
+
+/** A cell of the cores table: a table cell from md, a "column: value" line below (same as the kit's stacked tables). */
+const STACKED_CELL =
+  "py-1 pr-3 max-md:flex max-md:gap-2 max-md:py-0.5 max-md:pr-0 max-md:before:min-w-28 max-md:before:shrink-0 max-md:before:font-medium max-md:before:text-muted max-md:before:content-[attr(data-label)]";
 
 /** Changing a core's hosting (a row of that core): both held on the current core (each core's own refusal is said in words). */
 const HOSTING_PERMISSIONS = ["coreConfig:write", "config:security"] as const;
@@ -74,6 +79,10 @@ export default function Overview() {
   }, [api, coreId, round]);
   const current = result?.core === coreId ? result : null;
   const rows = current?.rows ?? null;
+  // Cores of an earlier release than the newest listed: said above the table (pages show less through them).
+  const releases = (rows ?? []).map((r) => r.release).filter((v): v is string => typeof v === "string" && v !== "");
+  const newest = releases.length > 0 ? releases.reduce((a, b) => (compareRelease(a, b) >= 0 ? a : b)) : null;
+  const behind = newest == null ? [] : (rows ?? []).filter((r) => typeof r.release === "string" && r.release !== "" && compareRelease(r.release, newest) < 0);
   const error = current?.error ?? null;
   const permissions = context?.permissions ?? [];
   const owner = permissions.includes("config:security");
@@ -234,10 +243,16 @@ export default function Overview() {
         </Notice>
       )}
       {rows == null && error == null && <p role="status">{t("loading")}</p>}
+      {rows && behind.length > 0 && newest != null && (
+        <Notice tone="warning">
+          <span data-testid="releases-differ">{t("releases.differ", { count: behind.length, newest, cores: behind.map((r) => `${r.id} (${r.release})`).join(", ") })}</span>
+        </Notice>
+      )}
+      {/* Below md each core is a block of "column: value" lines (the column name from data-label). */}
       {rows && (
         <TableScroll>
-          <table className="w-full border-collapse text-left">
-            <thead>
+          <table className="w-full border-collapse text-left max-md:block">
+            <thead className="max-md:sr-only">
               <tr className="border-b border-divider">
                 <th className="py-1 pr-3">{t("col.id")}</th>
                 <th className="py-1 pr-3">{t("col.hosting")}</th>
@@ -246,14 +261,14 @@ export default function Overview() {
                 <th className="py-1 pr-3">{t("col.users")}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-md:block">
               {rows.map((r) => (
-                <tr key={r.id} className="border-b border-divider align-top">
-                  <td className="py-1 pr-3">{r.id}</td>
-                  <td className="py-1 pr-3">{hostingCell(r)}</td>
-                  <td className="py-1 pr-3">{statusCell(r)}</td>
-                  <td className="py-1 pr-3">{typeof r.release === "string" ? r.release : "-"}</td>
-                  <td className="py-1 pr-3">{r.userCount ?? "-"}</td>
+                <tr key={r.id} className="border-b border-divider align-top max-md:block max-md:py-2">
+                  <td data-label={t("col.id")} className={`font-medium md:font-normal ${STACKED_CELL}`}>{r.id}</td>
+                  <td data-label={t("col.hosting")} className={STACKED_CELL}><div>{hostingCell(r)}</div></td>
+                  <td data-label={t("col.status")} className={STACKED_CELL}><div>{statusCell(r)}</div></td>
+                  <td data-label={t("col.release")} className={`whitespace-nowrap ${STACKED_CELL}`}>{typeof r.release === "string" ? r.release : "-"}</td>
+                  <td data-label={t("col.users")} className={STACKED_CELL}>{r.userCount ?? "-"}</td>
                 </tr>
               ))}
             </tbody>

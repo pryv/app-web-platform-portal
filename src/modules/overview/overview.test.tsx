@@ -15,6 +15,7 @@ import { secretDrift } from "./drift";
 import overviewMock, { type OverviewMockState } from "./mock";
 import configMock, { type ConfigMockState } from "../config/mock";
 import Overview from "./Overview";
+import { compareRelease } from "./releases";
 
 const FP = { "auth.adminAccessKey": "1a2b3c4d", "cluster.peerKey": "5e6f7a8b" };
 
@@ -32,7 +33,7 @@ describe("[OVSD] cores: release and shared secrets", () => {
       core("core-c", { release: null }),
     ]);
     renderModulePage(<Overview />, { mock, permissions: ["cores:read", "config:security"] });
-    const secrets = await screen.findByRole("region", { name: "Shared secrets" });
+    const secrets = await screen.findByRole("region", { name: "Secrets every core must hold alike" });
     expect(within(secrets).getByText("The cores do not hold the same secret for: cluster.peerKey. Copy the right value into the files of the cores that differ, then restart them.")).toBeTruthy();
     const peer = within(secrets).getByText("cluster.peerKey").closest("tr") as HTMLElement;
     expect(within(peer).getByText("differs")).toBeTruthy();
@@ -47,9 +48,26 @@ describe("[OVSD] cores: release and shared secrets", () => {
     expect(screen.getAllByText("2.0.0-rc.99")).toHaveLength(2);
   });
 
+  it("[OVSD3] cores of different releases: a notice names the cores behind the newest; the same release everywhere says nothing", async () => {
+    expect(compareRelease("2.0.0-rc.98", "2.0.0-rc.111")).toBeLessThan(0);
+    expect(compareRelease("2.0.0", "2.0.0-rc.111")).toBeGreaterThan(0);
+    expect(compareRelease("2.1.0", "2.0.9")).toBeGreaterThan(0);
+    renderModulePage(<Overview />, {
+      mock: coresMock([core("core-a", { release: "2.0.0-rc.111" }), core("core-b", { release: "2.0.0-rc.98" }), core("core-c", { release: null })]),
+      permissions: ["cores:read"],
+    });
+    expect((await screen.findByTestId("releases-differ")).textContent).toBe(
+      "The cores do not all run the same release. Behind 2.0.0-rc.111: core-b (2.0.0-rc.98). Some pages show less through a core of an earlier release.",
+    );
+    cleanup();
+    renderModulePage(<Overview />, { mock: coresMock([core("core-a", { release: "2.0.0-rc.111" }), core("core-b", { release: "2.0.0-rc.111" })]), permissions: ["cores:read"] });
+    await screen.findAllByText("2.0.0-rc.111");
+    expect(screen.queryByTestId("releases-differ")).toBeNull();
+  });
+
   it("[OVSD2] without config:security, no fingerprint: the drift is said to be the owner's", async () => {
     renderModulePage(<Overview />, { mock: coresMock([core("core-a"), core("core-b")]), permissions: ["cores:read"] });
-    const secrets = await screen.findByRole("region", { name: "Shared secrets" });
+    const secrets = await screen.findByRole("region", { name: "Secrets every core must hold alike" });
     expect(within(secrets).getByText("Whether the cores hold the same secrets is visible to the owner (config:security).")).toBeTruthy();
     expect(within(secrets).queryByRole("table")).toBeNull();
   });
@@ -62,7 +80,7 @@ describe("[OVSD] cores: release and shared secrets", () => {
   it("[OVSD5] a core may publish none (`{}`) or only some: what is missing is not published, never a difference", async () => {
     const mock = coresMock([core("core-a", { secretFingerprints: FP }), core("core-b", { secretFingerprints: {} }), core("core-c", { secretFingerprints: { "auth.adminAccessKey": "1a2b3c4d" } })]);
     renderModulePage(<Overview />, { mock, permissions: ["cores:read", "config:security"] });
-    const secrets = await screen.findByRole("region", { name: "Shared secrets" });
+    const secrets = await screen.findByRole("region", { name: "Secrets every core must hold alike" });
     expect(within(secrets).getByText("Every core that publishes a secret's fingerprint holds the same secret.")).toBeTruthy();
     const peer = within(secrets).getByText("cluster.peerKey").closest("tr") as HTMLElement;
     expect(within(peer).getByText("not published by core-b, core-c")).toBeTruthy();
@@ -148,10 +166,10 @@ describe("[OVAV] cores: place in the hierarchy, open or closed to new accounts",
     renderModulePage(<Overview />, { mock, permissions: ["cores:read", "cores:write", "cores:availability", "config:read"] });
     await screen.findByTestId("availability-c-open");
     expect(screen.getByTestId("availability-c-open").textContent).toBe("open");
-    expect(within(statusOf("c-open")).getByRole("button", { name: "Close c-open to new accounts" })).toBeTruthy();
+    expect(within(statusOf("c-open")).getByRole("button", { name: "Close to new accounts: c-open" })).toBeTruthy();
     expect(screen.getByTestId("availability-c-closed").textContent).toBe("closed by an administrator");
     expect(within(statusOf("c-closed")).getByText(/^by id-owner, /)).toBeTruthy();
-    expect(within(statusOf("c-closed")).getByRole("button", { name: "Reopen c-closed to new accounts" })).toBeTruthy();
+    expect(within(statusOf("c-closed")).getByRole("button", { name: "Reopen to new accounts: c-closed" })).toBeTruthy();
     expect(screen.getByTestId("availability-c-files").textContent).toBe("closed in this core's files");
     expect(within(statusOf("c-files")).queryByRole("button")).toBeNull();
     expect(screen.getByTestId("availability-c-join").textContent).toBe("joining the platform");
@@ -207,7 +225,7 @@ describe("[OVAV] cores: place in the hierarchy, open or closed to new accounts",
 
   it("[OVAV3] a core is closed, then reopened, each confirmed; who closed it and when is shown", async () => {
     const h = renderModulePage(<Overview />, { mock: overviewMock, permissions: ["cores:read", "cores:write", "cores:availability"], cores: CORES, state: overviewState() });
-    fireEvent.click(await screen.findByRole("button", { name: "Close core-b to new accounts" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Close to new accounts: core-b" }));
     const dialog = await screen.findByRole("dialog", { name: "Close core-b to new accounts?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Close to new accounts" }));
     expect(await screen.findByText("core-b is closed to new accounts.")).toBeTruthy();
@@ -215,7 +233,7 @@ describe("[OVAV] cores: place in the hierarchy, open or closed to new accounts",
     expect(within(statusOf("core-b")).getByText(/^by id-owner, /)).toBeTruthy();
     expect((h.state as unknown as OverviewMockState).closed["core-b"].by).toBe("id-owner");
     expect(h.calls).toContain("admin PUT admin/cores/core-b/availability");
-    fireEvent.click(within(statusOf("core-b")).getByRole("button", { name: "Reopen core-b to new accounts" }));
+    fireEvent.click(within(statusOf("core-b")).getByRole("button", { name: "Reopen to new accounts: core-b" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Reopen core-b to new accounts?" })).getByRole("button", { name: "Reopen" }));
     expect(await screen.findByText("core-b takes new accounts again.")).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId("availability-core-b").textContent).toBe("open"));
@@ -241,7 +259,7 @@ describe("[OVAV] cores: place in the hierarchy, open or closed to new accounts",
     });
     renderModulePage(<Overview />, { mock, permissions: ["cores:read", "cores:write", "cores:availability"] });
     const reopen = async () => {
-      fireEvent.click(await screen.findByRole("button", { name: "Reopen c-x to new accounts" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Reopen to new accounts: c-x" }));
       fireEvent.click(within(await screen.findByRole("dialog", { name: "Reopen c-x to new accounts?" })).getByRole("button", { name: "Reopen" }));
     };
     await reopen();
@@ -285,7 +303,7 @@ describe("[OVAV] cores: place in the hierarchy, open or closed to new accounts",
     expect((await screen.findByTestId("availability-core-b")).textContent).toBe("open");
     expect(within(screen.getByText("core-b").closest("tr") as HTMLElement).getByText("europe / eu-west")).toBeTruthy();
     api.expireStepUp();
-    fireEvent.click(screen.getByRole("button", { name: "Close core-b to new accounts" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close to new accounts: core-b" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Close core-b to new accounts?" })).getByRole("button", { name: "Close to new accounts" }));
     const stepUp = await screen.findByRole("dialog", { name: "Confirm your sign-in" });
     fireEvent.change(within(stepUp).getByLabelText(/Password/), { target: { value: "any-password" } });
@@ -314,7 +332,7 @@ describe("[OVAV] cores: place in the hierarchy, open or closed to new accounts",
     });
     renderModulePage(<Overview />, { mock, permissions: ["cores:read", "cores:write", "cores:availability"] });
     const close = async () => {
-      fireEvent.click(await screen.findByRole("button", { name: "Close c-x to new accounts" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Close to new accounts: c-x" }));
       fireEvent.click(within(await screen.findByRole("dialog", { name: "Close c-x to new accounts?" })).getByRole("button", { name: "Close to new accounts" }));
     };
     await close();
@@ -365,7 +383,7 @@ describe("[OVHS] cores: the hosting of a core, a row of that core", () => {
   it("[OVHS1] the owner moves a core to another hosting of the hierarchy: the core's dry run, a confirmation, then the row written through that core", async () => {
     const h = renderModulePage(<Overview />, { mock: withRows, permissions: MOVER, cores: CORES, context: ROWS_CONTEXT, state: rowsState() });
     expect(await screen.findByText(/Change hosting writes a row of that core in the platform store/)).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: "Change the hosting of core-b" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change hosting of core-b" }));
     const form = await screen.findByRole("form", { name: "Hosting of core-b" });
     const select = (await within(form).findByRole("combobox", { name: "New hosting of core-b" })) as HTMLSelectElement;
     expect([...select.options].map((o) => o.value)).toEqual(["eu-1", "eu-2"]);
@@ -391,7 +409,7 @@ describe("[OVHS] cores: the hosting of a core, a row of that core", () => {
     ]) {
       renderModulePage(<Overview />, { mock: withRows, cores: CORES, state: rowsState(), ...opts });
       expect(await screen.findByText(/A core's hosting \(core.hosting\) is set in its own files, or by a row of that core/)).toBeTruthy();
-      expect(screen.queryByRole("button", { name: /Change the hosting of/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /Change hosting of/ })).toBeNull();
       cleanup();
     }
   });
@@ -408,7 +426,7 @@ describe("[OVHS] cores: the hosting of a core, a row of that core", () => {
         s.localByCore["core-b"] = { hostings: { regions: { europe: { zones: { "eu-west": { hostings: { "eu-1": {} } } } } } } };
       }),
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Change the hosting of core-b" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change hosting of core-b" }));
     const form = await screen.findByRole("form", { name: "Hosting of core-b" });
     fireEvent.change(await within(form).findByRole("combobox"), { target: { value: "eu-2" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -421,7 +439,7 @@ describe("[OVHS] cores: the hosting of a core, a row of that core", () => {
     const cores = [CORES[0], { ...CORES[1], hosting: "eu-9" }];
     renderModulePage(<Overview />, { mock: withRows, permissions: MOVER, cores, context: ROWS_CONTEXT, state: rowsState() });
     expect(within(await waitFor(() => hostingOf("core-b"))).getByText(/^not in the hierarchy/)).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: "Change the hosting of core-b" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change hosting of core-b" }));
     const form = await screen.findByRole("form", { name: "Hosting of core-b" });
     const select = (await within(form).findByRole("combobox")) as HTMLSelectElement;
     // Its current hosting is listed first, so that the form does not change it silently.
@@ -441,12 +459,12 @@ describe("[OVHS] cores: the hosting of a core, a row of that core", () => {
       context: { ...ROWS_CONTEXT, lockdown: { coreConfig: "readonly" } },
       state: rowsState(),
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Change the hosting of core-a" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change hosting of core-a" }));
     const a = await screen.findByRole("form", { name: "Hosting of core-a" });
     expect(await within(a).findByText("The operator of core-a refuses this change there (its lockdown).")).toBeTruthy();
     expect(within(a).queryByRole("button", { name: "Save" })).toBeNull();
     fireEvent.click(within(a).getByRole("button", { name: "Cancel" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Change the hosting of core-b" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change hosting of core-b" }));
     const b = await screen.findByRole("form", { name: "Hosting of core-b" });
     expect(await within(b).findByRole("combobox")).toBeTruthy();
     expect(within(b).getByRole("button", { name: "Save" })).toBeTruthy();
@@ -472,7 +490,7 @@ describe("[OVHS] cores: the hosting of a core, a row of that core", () => {
       seed: withRows.seed,
     });
     const h = renderModulePage(<Overview />, { mock, permissions: MOVER, cores: CORES, context: ROWS_CONTEXT, state: rowsState() });
-    fireEvent.click(await screen.findByRole("button", { name: "Change the hosting of core-b" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change hosting of core-b" }));
     const form = await screen.findByRole("form", { name: "Hosting of core-b" });
     fireEvent.change(await within(form).findByRole("combobox"), { target: { value: "eu-1" } });
     const save = async () => {
@@ -500,11 +518,11 @@ describe("[OVHS] cores: the hosting of a core, a row of that core", () => {
         s.coreRows["core-a"] = { "core.hosting": { value: "eu-2", updatedAt: 1, updatedBy: { kind: "session", userId: "id-owner", coreId: "core-a" } } };
       }),
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Change the hosting of core-a" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change hosting of core-a" }));
     const form = await screen.findByRole("form", { name: "Hosting of core-a" });
     expect(await within(form).findByText(/Set by a row of this core in the platform store\./)).toBeTruthy();
-    fireEvent.click(within(form).getByRole("button", { name: "Back to its files" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Give the hosting of core-a back to its files?" })).getByRole("button", { name: "Back to its files" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Remove the stored value" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove the stored hosting of core-a?" })).getByRole("button", { name: "Remove the stored value" }));
     expect(await screen.findByText("core-a reads its hosting from its files again.")).toBeTruthy();
     expect((h.state as unknown as ConfigMockState).coreRows["core-a"]["core.hosting"]).toBeUndefined();
     cleanup();
@@ -524,7 +542,7 @@ describe("[OVHS] cores: the hosting of a core, a row of that core", () => {
       seed: withRows.seed,
     });
     renderModulePage(<Overview />, { mock: scoped, permissions: MOVER, cores: CORES, context: ROWS_CONTEXT, state: rowsState() });
-    fireEvent.click(await screen.findByRole("button", { name: "Change the hosting of core-b" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change hosting of core-b" }));
     const form2 = await screen.findByRole("form", { name: "Hosting of core-b" });
     fireEvent.change(await within(form2).findByRole("combobox"), { target: { value: "eu-1" } });
     fireEvent.click(within(form2).getByRole("button", { name: "Save" }));
@@ -534,7 +552,7 @@ describe("[OVHS] cores: the hosting of a core, a row of that core", () => {
     cleanup();
     // Without a recent second factor (the shell's prompt was cancelled or not given).
     renderModulePage(<Overview />, { mock: withRows, permissions: MOVER, cores: CORES, context: ROWS_CONTEXT, state: rowsState(), stepUpFresh: () => false });
-    fireEvent.click(await screen.findByRole("button", { name: "Change the hosting of core-b" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change hosting of core-b" }));
     const form3 = await screen.findByRole("form", { name: "Hosting of core-b" });
     fireEvent.change(await within(form3).findByRole("combobox"), { target: { value: "eu-1" } });
     fireEvent.click(within(form3).getByRole("button", { name: "Save" }));
@@ -552,10 +570,10 @@ describe("[OVHS] cores: the hosting of a core, a row of that core", () => {
         s.earlierRelease = ["core-b"];
       }),
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Change the hosting of core-b" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change hosting of core-b" }));
     expect(await screen.findByText("core-b keeps its hosting in its files: it runs an earlier release (no per-core rows), or your roles do not let you there.")).toBeTruthy();
     expect(screen.queryByRole("form", { name: "Hosting of core-b" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(await screen.findByRole("button", { name: "Change the hosting of core-b" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Change hosting of core-b" })).toBeTruthy();
   });
 });

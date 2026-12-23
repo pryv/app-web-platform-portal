@@ -67,4 +67,14 @@ export class ApiError extends Error {
   get notHere(): boolean {
     return this.status === 404;
   }
+
+  /** No answer at all (a network failure, the core down): not a refusal, so a page says "could not reach" and offers to try again. */
+  get unreachable(): boolean {
+    return this.status === 0 && this.id === "unreachable";
+  }
+}
+
+/** `err` is an `ApiError` whose core could not be reached (see `ApiError.unreachable`). */
+export function isUnreachable(err: unknown): boolean {
+  return err instanceof ApiError && err.unreachable;
 }

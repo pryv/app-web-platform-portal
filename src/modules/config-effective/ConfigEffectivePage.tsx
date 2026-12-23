@@ -29,7 +29,7 @@ export default function ConfigEffectivePage() {
       <Button variant="secondary" className="mb-4" onClick={reload}>
         {t("reload")}
       </Button>
-      <FanOut results={results}>
+      <FanOut results={results} onRetry={reload}>
         {(data, c) => <CoreConfig core={c} meta={data.configMeta} reference={c.id === core?.id ? null : referenceMeta} referenceId={core?.id ?? ""} />}
       </FanOut>
     </section>

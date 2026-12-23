@@ -76,7 +76,7 @@ export default function ErasuresPage() {
   const { api, core } = usePortal();
   const [sinceDraft, setSinceDraft] = useState("");
   const [since, setSince] = useState<number | null>(null);
-  const { results } = useFanOut((c) => {
+  const { results, reload } = useFanOut((c) => {
     const query = new URLSearchParams({ limit: String(PAGE_SIZE) });
     if (since != null) query.set("since", String(since));
     return api.adminOn<ErasurePage>(c, `admin/erasures?${query.toString()}`);
@@ -112,7 +112,7 @@ export default function ErasuresPage() {
           {t("apply")}
         </Button>
       </form>
-      <FanOut results={results}>
+      <FanOut results={results} onRetry={reload}>
         {(data, c) =>
           c.id !== core?.id && referencePage != null && samePage(data, referencePage) ? (
             <p className="text-muted">{t("sameAs", { core: core?.id ?? "" })}</p>

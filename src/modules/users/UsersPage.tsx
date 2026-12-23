@@ -28,7 +28,7 @@ export default function UsersPage() {
   const selected = cores.filter((c) => !excluded.includes(c.id)).map((c) => c.id);
   const single = selected.length === 1;
   const all = listAll && single;
-  const { results } = useFanOut(
+  const { results, reload } = useFanOut(
     (core) => {
       if (all) return listAllOf(core, search);
       const query = new URLSearchParams({ limit: String(pageSize), skip: String(skipOf(core.id)) });
@@ -151,7 +151,7 @@ export default function UsersPage() {
         </fieldset>
       </details>
       {selected.length === 0 && <Notice tone="warning">{t("search.noCore")}</Notice>}
-      <FanOut results={results}>
+      <FanOut results={results} onRetry={reload}>
         {(data, core) => {
           const skip = skipOf(core.id);
           // An empty answer is said once, in one line.

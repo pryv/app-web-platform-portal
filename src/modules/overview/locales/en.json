@@ -22,7 +22,7 @@
   },
   "hostingChange": {
     "open": "Change hosting",
-    "openOn": "Change the hosting of {{core}}",
+    "openOn": "Change hosting of {{core}}",
     "form": "Hosting of {{core}}",
     "select": "New hosting of {{core}}",
     "reading": "Reading {{core}}...",
@@ -33,13 +33,13 @@
     "sameRow": "{{hosting}} is its hosting already.",
     "save": "Save",
     "cancel": "Cancel",
-    "unset": "Back to its files",
+    "unset": "Remove the stored value",
     "confirmTitle": "Move {{core}} to the hosting {{hosting}}?",
-    "confirmBody": "{{core}} is placed under {{hosting}}: the administrator grants scoped to a hosting, zone or region cover it from now on according to its new place, and stop covering it according to the old one. A recent second factor is asked.",
+    "confirmBody": "{{core}} is placed under {{hosting}}: the administrator grants scoped to a hosting, zone or region cover it from now on according to its new place, and stop covering it according to the old one. You will be asked to confirm your sign-in.",
     "confirm": "Move it",
     "done": "{{core}} is now under the hosting {{hosting}}. The core list shows it once {{core}} has published its new hosting (at its next load of the platform store).",
-    "unsetTitle": "Give the hosting of {{core}} back to its files?",
-    "unsetBody": "The row of {{core}} is removed: it reads the hosting of its own files again, and the grants follow. A recent second factor is asked.",
+    "unsetTitle": "Remove the stored hosting of {{core}}?",
+    "unsetBody": "The row of {{core}} is removed: it reads the hosting of its own files again, and the grants follow. You will be asked to confirm your sign-in.",
     "unsetDone": "{{core}} reads its hosting from its files again.",
     "notHere": "{{core}} keeps its hosting in its files: it runs an earlier release (no per-core rows), or your roles do not let you there.",
     "error": {
@@ -70,12 +70,12 @@
     "joiningHint": "It opens when its join is acknowledged.",
     "close": "Close to new accounts",
     "open": "Reopen",
-    "closeCore": "Close {{core}} to new accounts",
-    "openCore": "Reopen {{core}} to new accounts",
+    "closeCore": "Close to new accounts: {{core}}",
+    "openCore": "Reopen to new accounts: {{core}}",
     "closeTitle": "Close {{core}} to new accounts?",
-    "closeBody": "New accounts are no longer placed on {{core}}, and /reg/hostings counts it as unavailable. Its accounts keep working. The closure stays over its restarts until an administrator reopens it. A recent second factor is asked.",
+    "closeBody": "New accounts are no longer placed on {{core}}, and /reg/hostings counts it as unavailable. Its accounts keep working. The closure stays over its restarts until an administrator reopens it. You will be asked to confirm your sign-in.",
     "openTitle": "Reopen {{core}} to new accounts?",
-    "openBody": "New accounts may be created on {{core}} again. A recent second factor is asked.",
+    "openBody": "New accounts may be created on {{core}} again. You will be asked to confirm your sign-in.",
     "opened": "{{core}} takes new accounts again.",
     "closedDone": "{{core}} is closed to new accounts.",
     "warning": "Note: {{warning}}",
@@ -90,10 +90,10 @@
     }
   },
   "secrets": {
-    "title": "Shared secrets",
+    "title": "Secrets every core must hold alike",
     "intro": "Each core holds the platform-wide secrets in its own files. A fingerprint (a keyed hash, which tells nothing of the secret) shows whether two cores hold the same one.",
     "ownerOnly": "Whether the cores hold the same secrets is visible to the owner (config:security).",
-    "noneSent": "No core publishes the fingerprints of its secrets (a release before them, or secrets not set or too weak to publish).",
+    "noneSent": "No core publishes the fingerprints of its secrets (an earlier release, or secrets not set or too weak to publish).",
     "allSame": "Every core that publishes a secret's fingerprint holds the same secret.",
     "differs": "The cores do not hold the same secret for: {{keys}}. Copy the right value into the files of the cores that differ, then restart them.",
     "col": {
@@ -118,5 +118,9 @@
     "shared": "{{core}}: the same key as {{cores}} (copied files?), or a former core whose core-info row is still listed: each opens the other's secrets. Generate a new key for one of them, restart it, then set its secrets again.",
     "sharedTip": "A former core still listed: once its core-info row is removed, node bin/platform-config.js core prune <coreId> removes its rows (run on a core's shell).",
     "unknown": "{{core}}: not said (a core of an earlier release)"
+  },
+  "releases": {
+    "differ_one": "The cores do not all run the same release. Behind {{newest}}: {{cores}}. Some pages show less through a core of an earlier release.",
+    "differ_other": "The cores do not all run the same release. Behind {{newest}}: {{cores}}. Some pages show less through a core of an earlier release."
   }
 }

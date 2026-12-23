@@ -20,6 +20,9 @@ import { SCOPE_RE, grantNotHere, homeCoreUrlOf, isLastOwner, isUnreachable, type
 
 type Translate = ReturnType<typeof useTranslation>["t"];
 
+/** The clock, read in event handlers only. */
+const nowMs = () => Date.now();
+
 /** The text of a refusal, with the cases this page knows. */
 function refusal(err: unknown, t: Translate, core?: string): string {
   if (isLastOwner(err)) return t("lastOwner");
@@ -315,7 +318,7 @@ function GrantForm(props: { onGranted: () => void; confirm: (options: ConfirmOpt
   async function submit(e: FormEvent) {
     e.preventDefault();
     setNotice(null);
-    if (expiresAt != null && expiresAt <= Date.now()) {
+    if (expiresAt != null && expiresAt <= nowMs()) {
       setNotice({ tone: "danger", text: t("field.expiresInvalid") });
       return;
     }

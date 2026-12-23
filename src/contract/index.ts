@@ -25,7 +25,7 @@ export type {
 } from "./types";
 export { defineModule } from "./types";
 export { ModuleContext, usePortal } from "./context";
-export { ApiError } from "./errors";
+export { ApiError, isUnreachable } from "./errors";
 export { accountAppPage } from "./accountApp";
 export { serverNames } from "./names";
 export {

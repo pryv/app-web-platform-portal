@@ -1,6 +1,6 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { CoreSection, ModuleContext, type CoreRef, type PortalModuleContext } from ".";
+import { ApiError, CoreSection, FanOut, ModuleContext, type CoreRef, type PortalModuleContext } from ".";
 import { useFanOut } from "./useFanOut";
 
 const core = (id: string, extra: Partial<CoreRef> = {}): CoreRef => ({ id, url: `https://${id}.mock.test/`, hosting: "eu-1", available: true, ...extra });
@@ -40,5 +40,29 @@ describe("[CFAN] fan-out over the cores", () => {
     expect(screen.getByRole("region", { name: "closed" }).textContent).toContain("closed to new accounts");
     expect(screen.getByRole("region", { name: "pre" }).textContent).toContain("not joined yet");
     expect(screen.getByRole("region", { name: "open" }).textContent).not.toMatch(/closed|joined/);
+  });
+
+  it("[CFAN2] a core that could not be reached is said so, not refused, and offers Try again", async () => {
+    const cores = [core("down"), core("odd")];
+    const value = { space: "admin", username: "owner", core: cores[0], cores, context: null, readOnly: false, setup: null, developer: null, api: {} } as unknown as PortalModuleContext;
+    let calls = 0;
+    function Failing() {
+      const { results, reload } = useFanOut((c) => {
+        calls++;
+        return Promise.reject(c.id === "down" ? new ApiError(0, "unreachable", "network error") : new ApiError(500, null, "boom"));
+      });
+      return <FanOut results={results} onRetry={reload}>{() => null}</FanOut>;
+    }
+    render(
+      <ModuleContext.Provider value={value}>
+        <Failing />
+      </ModuleContext.Provider>,
+    );
+    const down = screen.getByRole("region", { name: "down" });
+    await waitFor(() => expect(down.textContent).toContain("Could not reach down: network error"));
+    expect(screen.getByRole("region", { name: "odd" }).textContent).toContain("This core could not be read: boom");
+    const before = calls;
+    fireEvent.click(within(down).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(calls).toBeGreaterThan(before));
   });
 });
