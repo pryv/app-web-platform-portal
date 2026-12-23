@@ -87,7 +87,8 @@ export default defineMock({
             place: placeOf(s, c.hosting ?? "default"),
             hierarchy: s.hostings != null,
             userCount: 10 * (i + 1),
-            release: "2.0.0-mock",
+            // The release the core list gives each core (the mock scenario's), else one for all.
+            release: c.release !== undefined ? c.release : "2.0.0-mock",
             secretFingerprints: fingerprints,
             // Every core of the mock seals its own secrets with its own key (the owner sees no shared key).
             secretsKey: true,

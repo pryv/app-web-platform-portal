@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Select, useConfirm, usePortal, type CoreRef } from "../../contract";
+import { Button, Select, releaseOf, useConfirm, usePortal, useWhyNotHere, type CoreRef } from "../../contract";
 import { writeFailure, type WriteFailure } from "../config/api";
 import { coreListPath, parseCoreList, removeCoreRow, validateCoreWrite, writeCoreRow, type CoreConfigEntry } from "../config/coreConfig";
 
@@ -25,6 +25,7 @@ export default function HostingChange(props: {
 }) {
   const { t } = useTranslation("overview");
   const { api } = usePortal();
+  const notHereWhy = useWhyNotHere();
   const admin = (path: string, init?: RequestInit) => api.adminOn(props.core, path, init);
   const [read, setRead] = useState<{ rev: number; entry: CoreConfigEntry } | { error: string } | null>(null);
   const [value, setValue] = useState("");
@@ -44,7 +45,9 @@ export default function HostingChange(props: {
         const list = parseCoreList(body);
         const entry = list.entries.find((e) => e.key === HOSTING_KEY);
         if (entry == null) {
-          setRead({ error: t("hostingChange.notHere", { core: props.core.id }) });
+          // The core answered its list without the key: its release has no such row (roles are not the cause here).
+          const release = releaseOf(props.core);
+          setRead({ error: t("hostingChange.notHere", { core: props.core.id, why: release != null ? t("hostingChange.noRow", { release }) : notHereWhy(props.core) }) });
           return;
         }
         setRead({ rev: list.rev, entry });
@@ -82,7 +85,7 @@ export default function HostingChange(props: {
       case "step-up":
         return t("hostingChange.error.stepUp");
       case "not-here":
-        return t("hostingChange.notHere", { core: coreId });
+        return t("hostingChange.notHere", { core: coreId, why: notHereWhy(props.core) });
       case "stale":
         return t("hostingChange.error.stale");
       case "invalid":

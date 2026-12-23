@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
-import { Badge, Button, Modal, Notice, Table, formatTime, useConfirm, usePortal, type Column } from "../../contract";
+import { Badge, Button, Modal, Notice, Table, formatTime, useConfirm, usePortal, useWhyNotHere, type Column } from "../../contract";
 import {
   fingerprintOf,
   fingerprintText,
@@ -85,6 +85,7 @@ import { useKeyDocs } from "../config-effective/keyDocs";
 export default function ConfigPage() {
   const { t } = useTranslation("config");
   const { api, core, cores, context, readOnly } = usePortal();
+  const notHereWhy = useWhyNotHere();
   const [params] = useSearchParams();
   const asked = params.get("section");
   // One section, or a group of them (`account-policy`); null: every section (`?section=all`). Without a section
@@ -454,7 +455,7 @@ export default function ConfigPage() {
         // A core of an earlier release does not know a sign-in policy key (404): it does not apply the value.
         checked.notes.push(
           a.failure.kind === "not-here"
-            ? t("cores.notChecked", { core: a.coreId })
+            ? t("cores.notChecked", { core: a.coreId, why: notHereWhy(a.coreId) })
             : t("cores.refused", { core: a.coreId, reason: failureText(a.failure as Exclude<WriteFailure, { kind: "stale" }>) }),
         );
         continue;
@@ -485,7 +486,11 @@ export default function ConfigPage() {
         <ul className="list-disc pl-6">
           {answers.map((a) => {
             if (!("ok" in a) || a.ok == null) {
-              return <li key={a.coreId}>{"skipped" in a ? t("cores.notJoined", { core: a.coreId }) : t("removal.unread", { core: a.coreId })}</li>;
+              if ("skipped" in a) return <li key={a.coreId}>{t("cores.notJoined", { core: a.coreId })}</li>;
+              // Not read: a core that did not answer (404) is told by the core list's releases; another failure as it is.
+              const why =
+                "failure" in a && a.failure.kind !== "not-here" && a.failure.kind !== "stale" ? failureText(a.failure) : notHereWhy(a.coreId);
+              return <li key={a.coreId}>{t("removal.unread", { core: a.coreId, why })}</li>;
             }
             const after = valueAfterRemoval(a.ok);
             if (after === "same") return <li key={a.coreId}>{t("removal.same", { core: a.coreId })}</li>;

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Modal, Notice, TableScroll, useConfirm, useFanOut, usePortal, type CoreRef, type FanOutResult } from "../../contract";
+import { Button, Modal, Notice, TableScroll, useConfirm, useFanOut, usePortal, useWhyNotHere, type CoreRef, type FanOutResult } from "../../contract";
 import { parseWriteAnswer, secretView, shownValue, writeFailure, type DryRun, type SeedResult, type WriteFailure } from "./api";
 import {
   coreBlocked,
@@ -47,6 +47,7 @@ export default function PerCoreTab() {
   const { t } = useTranslation("config");
   const tr: Translate = (k, o) => t(k, o ?? {});
   const { api, core, cores, context } = usePortal();
+  const notHereWhy = useWhyNotHere();
   const [round, setRound] = useState(0);
   const { results } = useFanOut((c) => api.adminOn(c, coreListPath(c.id)).then(parseCoreList), [round]);
   // The administrator's permissions on each core (its session there).
@@ -111,7 +112,7 @@ export default function PerCoreTab() {
     const s = sessions.find((r) => r.core.id === coreId);
     if (s?.status === "ok" && s.data != null && s.data.includes("config:read")) return t("perCore.notHereRelease");
     if (s?.status === "not-here") return t("perCore.notHereRoles");
-    return t("perCore.notHere");
+    return t("perCore.notHere", { why: notHereWhy(coreId) });
   };
   const blockedOn = (coreId: string, e: CoreConfigEntry) => coreBlocked(e, { permissions: permissionsOn(coreId), lockedThere: lockedThere(coreId) });
   const editorOf = (key: string, current: unknown): Editor =>
@@ -152,7 +153,7 @@ export default function PerCoreTab() {
       case "step-up":
         return t("error.step-up");
       case "not-here":
-        return t("perCore.error.notHere", { core: coreId });
+        return t("perCore.error.notHere", { core: coreId, why: notHereWhy(coreId) });
       case "in-use":
         return t("error.in-use", { message: f.message });
       case "secrets-key-missing":

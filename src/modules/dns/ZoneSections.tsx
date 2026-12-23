@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Notice, Table, type CoreRef, type FanOutResult } from "../../contract";
+import { Button, Notice, Table, useWhyNotHere, type CoreRef, type FanOutResult } from "../../contract";
 import { describeValues, RECORD_TYPES, servingOf, type Records, type ZoneView } from "./api";
 
 /**
@@ -30,6 +30,7 @@ export function RecordValues(props: { records: Records }) {
  */
 export function AppliedOn(props: { zones: FanOutResult<ZoneView>[]; writer: string | null; onRetry: (core: CoreRef) => Promise<void> }) {
   const { t } = useTranslation("dns");
+  const notHereWhy = useWhyNotHere();
   const [retrying, setRetrying] = useState<string | null>(null);
   const writer = props.zones.find((r) => r.core.id === props.writer);
   const reference = writer?.status === "ok" ? writer.data.digest : null;
@@ -63,7 +64,7 @@ export function AppliedOn(props: { zones: FanOutResult<ZoneView>[]; writer: stri
           let digest: string | null = null;
           if (r.status === "loading") text = t("applied.loading", { core: id });
           else if (r.status === "unavailable") text = t("applied.unavailable", { core: id });
-          else if (r.status === "not-here") text = t("applied.notHere", { core: id });
+          else if (r.status === "not-here") text = t("applied.notHere", { core: id, why: notHereWhy(r.core) });
           else if (r.status === "error") {
             text = t("applied.error", { core: id, message: r.error.message });
             tone = "text-danger";

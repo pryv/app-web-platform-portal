@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { brand, Logo } from "../../brand";
-import { accountAppPage, Button, Modal, type SpaceId } from "../../contract";
+import { accountAppPage, Button, compareRelease, coresBehind, Modal, releaseOf, type CoreRef, type SpaceId } from "../../contract";
 import type { NavItem } from "../registry";
 import { useShell } from "../shellContext";
 import { useNav, useSpace } from "./hooks";
@@ -32,6 +32,11 @@ export default function Layout() {
     navigate(SPACE_HOME[space]);
     shell.signOut();
   };
+  // Cores of an earlier release than the newest listed: said above every admin page until dismissed (for this list).
+  const { newest, behind } = coresBehind(shell.cores);
+  const behindKey = behind.map((c) => `${c.id}@${c.release ?? ""}`).join(",");
+  const [releasesDismissed, setReleasesDismissed] = useState<string | null>(null);
+  const showReleases = space === "admin" && shell.session.status === "admin" && behind.length > 0 && newest != null && releasesDismissed !== behindKey;
 
   return (
     <div className="min-h-screen bg-body text-ink">
@@ -68,7 +73,7 @@ export default function Layout() {
               >
                 {shell.cores.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.hosting ? `${c.id} (${c.hosting})` : c.id}
+                    {coreOption(c, newest, t("core.earlier"))}
                   </option>
                 ))}
               </select>
@@ -109,6 +114,14 @@ export default function Layout() {
         <p role="note" data-testid="storage-blocked" className="border-b border-divider bg-warning px-4 py-2 text-sm">
           {t("session.storageBlocked")}
         </p>
+      )}
+      {showReleases && (
+        <div role="note" data-testid="releases-differ" className="flex flex-wrap items-center justify-between gap-3 border-b border-divider bg-warning px-4 py-2 text-sm">
+          <p>{t("releases.differ", { count: behind.length, newest, cores: behind.map((c) => `${c.id} (${c.release})`).join(", ") })}</p>
+          <button type="button" onClick={() => setReleasesDismissed(behindKey)} className="rounded border border-divider bg-card px-2 py-1">
+            {t("releases.dismiss")}
+          </button>
+        </div>
       )}
       {account && shell.idleWarning && <IdleWarning />}
       {account && acting != null && shell.publisher != null && (
@@ -465,6 +478,15 @@ function PublisherSwitcher() {
       </button>
     </div>
   );
+}
+
+/** A core in the core select: its id, then its hosting and its release ("earlier release" when behind the newest listed). */
+function coreOption(c: CoreRef, newest: string | null, earlier: string): string {
+  const release = releaseOf(c);
+  const details = [c.hosting, release != null && newest != null && compareRelease(release, newest) < 0 ? `${release}, ${earlier}` : release].filter(
+    (d): d is string => d != null && d !== "",
+  );
+  return details.length > 0 ? `${c.id} (${details.join(", ")})` : c.id;
 }
 
 function spaceEnabled(space: SpaceId, shell: ReturnType<typeof useShell>): boolean {

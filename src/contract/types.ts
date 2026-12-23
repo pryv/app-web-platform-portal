@@ -110,6 +110,15 @@ export interface CoreRef {
    * Absent: joined (a core list of an earlier release that does not tell).
    */
   joined?: boolean;
+  /**
+   * The release the core runs, as the core list gives it (`2.0.0-rc.112`).
+   * Null: the list names none (a pre-registered core that never started).
+   * Absent: a core list of an earlier release that does not tell, or the
+   * administrator's own core when the roles cannot list the cores. Compare
+   * with `compareRelease`; `whyNotHere` tells an earlier release from roles
+   * that do not reach the core.
+   */
+  release?: string | null;
 }
 
 /** A permission of the caller's roles that this core does not give, and why. */

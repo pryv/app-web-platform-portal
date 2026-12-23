@@ -153,6 +153,6 @@ describe("[CEFF] effective configuration module", () => {
   it("[CEFF4] a core the roles do not reach says so", async () => {
     renderShell({ permissions: { owner: { "core-a": ["cores:read", "configEffective:read"], "core-b": [] } } });
     await signIn();
-    expect(await within(await region("core-b")).findByText(/Your roles do not reach this core/)).toBeTruthy();
+    expect(await within(await region("core-b")).findByText(/^No answer: your roles do not reach this core/)).toBeTruthy();
   });
 });

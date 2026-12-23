@@ -1,12 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { ApiError, Button, Notice, Table, TableScroll, useConfirm, usePortal } from "../../contract";
+import { ApiError, Button, Notice, Table, TableScroll, compareRelease, coresBehind, useConfirm, usePortal } from "../../contract";
 import { AVAILABILITY_PERMISSIONS, availabilityAct, availabilityAnswer, availabilityState, warningsOf, type CoreAvailability } from "./availability";
 import { anyPublished, secretDrift, type DriftRow } from "./drift";
 import { hostingKeys } from "../config/hostings";
 import HostingChange from "./HostingChange";
-import { compareRelease } from "./releases";
 
 /** A cell of the cores table: a table cell from md, a "column: value" line below (same as the kit's stacked tables). */
 const STACKED_CELL =
@@ -79,10 +78,8 @@ export default function Overview() {
   }, [api, coreId, round]);
   const current = result?.core === coreId ? result : null;
   const rows = current?.rows ?? null;
-  // Cores of an earlier release than the newest listed: said above the table (pages show less through them).
-  const releases = (rows ?? []).map((r) => r.release).filter((v): v is string => typeof v === "string" && v !== "");
-  const newest = releases.length > 0 ? releases.reduce((a, b) => (compareRelease(a, b) >= 0 ? a : b)) : null;
-  const behind = newest == null ? [] : (rows ?? []).filter((r) => typeof r.release === "string" && r.release !== "" && compareRelease(r.release, newest) < 0);
+  // Cores of an earlier release than the newest listed: the shell says it above every page; the column marks them here.
+  const { newest } = coresBehind(rows ?? []);
   const error = current?.error ?? null;
   const permissions = context?.permissions ?? [];
   const owner = permissions.includes("config:security");
@@ -243,11 +240,6 @@ export default function Overview() {
         </Notice>
       )}
       {rows == null && error == null && <p role="status">{t("loading")}</p>}
-      {rows && behind.length > 0 && newest != null && (
-        <Notice tone="warning">
-          <span data-testid="releases-differ">{t("releases.differ", { count: behind.length, newest, cores: behind.map((r) => `${r.id} (${r.release})`).join(", ") })}</span>
-        </Notice>
-      )}
       {/* Below md each core is a block of "column: value" lines (the column name from data-label). */}
       {rows && (
         <TableScroll>
@@ -267,7 +259,12 @@ export default function Overview() {
                   <td data-label={t("col.id")} className={`font-medium md:font-normal ${STACKED_CELL}`}>{r.id}</td>
                   <td data-label={t("col.hosting")} className={STACKED_CELL}><div>{hostingCell(r)}</div></td>
                   <td data-label={t("col.status")} className={STACKED_CELL}><div>{statusCell(r)}</div></td>
-                  <td data-label={t("col.release")} className={`whitespace-nowrap ${STACKED_CELL}`}>{typeof r.release === "string" ? r.release : "-"}</td>
+                  <td data-label={t("col.release")} className={`whitespace-nowrap ${STACKED_CELL}`}>
+                    {typeof r.release === "string" ? r.release : "-"}
+                    {typeof r.release === "string" && newest != null && compareRelease(r.release, newest) < 0 && (
+                      <span className="block text-sm text-danger md:whitespace-normal" data-testid={`release-behind-${r.id}`}>{t("releases.behind", { newest })}</span>
+                    )}
+                  </td>
                   <td data-label={t("col.users")} className={STACKED_CELL}>{r.userCount ?? "-"}</td>
                 </tr>
               ))}

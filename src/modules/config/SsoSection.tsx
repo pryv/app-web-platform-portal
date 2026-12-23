@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, Button, Checkbox, FormField, Modal, Notice, TableScroll, TextInput, useConfirm, type CoreRef } from "../../contract";
+import { ApiError, Button, Checkbox, FormField, Modal, Notice, TableScroll, TextInput, useConfirm, useWhyNotHere, type CoreRef } from "../../contract";
 import { writeFailure, type WriteFailure } from "./api";
 import { removeCoreRow, validateCoreWrite, writeCoreRowAnswer, type CoreConfigEntry, type CoreConfigList } from "./coreConfig";
 import { Fingerprint } from "./SecretField";
@@ -55,6 +55,7 @@ export default function SsoSection(props: {
   onMessage: (m: SsoMessage | null) => void;
 }) {
   const { t } = useTranslation("config");
+  const notHereWhy = useWhyNotHere();
   const { core, list } = props;
   const entry = (key: string) => list.entries.find((e) => e.key === key) ?? null;
   const providersEntry = entry(SSO_PROVIDERS_KEY);
@@ -80,7 +81,7 @@ export default function SsoSection(props: {
       .catch((err: unknown) => {
         if (!live) return;
         const f = writeFailure(err);
-        setLoaded({ key: loadKey, error: f.kind === "not-here" ? t("sso.notHere", { core: core.id }) : f.kind === "stale" ? t("perCore.stale") : props.failureText(f) });
+        setLoaded({ key: loadKey, error: f.kind === "not-here" ? t("sso.notHere", { core: core.id, why: notHereWhy(core) }) : f.kind === "stale" ? t("perCore.stale") : props.failureText(f) });
       });
     return () => {
       live = false;

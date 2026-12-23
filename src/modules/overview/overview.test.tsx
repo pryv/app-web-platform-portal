@@ -48,7 +48,7 @@ describe("[OVSD] cores: release and shared secrets", () => {
     expect(screen.getAllByText("2.0.0-rc.99")).toHaveLength(2);
   });
 
-  it("[OVSD3] cores of different releases: a notice names the cores behind the newest; the same release everywhere says nothing", async () => {
+  it("[OVSD3] cores of different releases: the release column marks the cores behind the newest; the same release everywhere marks none", async () => {
     expect(compareRelease("2.0.0-rc.98", "2.0.0-rc.111")).toBeLessThan(0);
     expect(compareRelease("2.0.0", "2.0.0-rc.111")).toBeGreaterThan(0);
     expect(compareRelease("2.1.0", "2.0.9")).toBeGreaterThan(0);
@@ -56,13 +56,13 @@ describe("[OVSD] cores: release and shared secrets", () => {
       mock: coresMock([core("core-a", { release: "2.0.0-rc.111" }), core("core-b", { release: "2.0.0-rc.98" }), core("core-c", { release: null })]),
       permissions: ["cores:read"],
     });
-    expect((await screen.findByTestId("releases-differ")).textContent).toBe(
-      "The cores do not all run the same release. Behind 2.0.0-rc.111: core-b (2.0.0-rc.98). Some pages show less through a core of an earlier release.",
-    );
+    expect((await screen.findByTestId("release-behind-core-b")).textContent).toBe("earlier than 2.0.0-rc.111");
+    expect(screen.queryByTestId("release-behind-core-a")).toBeNull();
+    expect(screen.queryByTestId("release-behind-core-c")).toBeNull();
     cleanup();
     renderModulePage(<Overview />, { mock: coresMock([core("core-a", { release: "2.0.0-rc.111" }), core("core-b", { release: "2.0.0-rc.111" })]), permissions: ["cores:read"] });
     await screen.findAllByText("2.0.0-rc.111");
-    expect(screen.queryByTestId("releases-differ")).toBeNull();
+    expect(screen.queryByTestId("release-behind-core-b")).toBeNull();
   });
 
   it("[OVSD2] without config:security, no fingerprint: the drift is said to be the owner's", async () => {
@@ -571,9 +571,27 @@ describe("[OVHS] cores: the hosting of a core, a row of that core", () => {
       }),
     });
     fireEvent.click(await screen.findByRole("button", { name: "Change hosting of core-b" }));
-    expect(await screen.findByText("core-b keeps its hosting in its files: it runs an earlier release (no per-core rows), or your roles do not let you there.")).toBeTruthy();
+    // The core list says no release: both causes are said.
+    expect(
+      await screen.findByText("core-b keeps its hosting in its files here: an earlier release, or your roles do not reach this core (the core list does not say its release)."),
+    ).toBeTruthy();
     expect(screen.queryByRole("form", { name: "Hosting of core-b" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(await screen.findByRole("button", { name: "Change hosting of core-b" })).toBeTruthy();
+  });
+
+  it("[OVHS6] the core list names the releases: an earlier release is named, not the roles", async () => {
+    renderModulePage(<Overview />, {
+      mock: withRows,
+      permissions: MOVER,
+      cores: [{ ...CORES[0], release: "2.0.0-rc.112" }, { ...CORES[1], release: "2.0.0-rc.98" }],
+      context: ROWS_CONTEXT,
+      state: rowsState((s) => {
+        s.earlierRelease = ["core-b"];
+      }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Change hosting of core-b" }));
+    expect(await screen.findByText(/^core-b keeps its hosting in its files here: it runs 2\.0\.0-rc\.98/)).toBeTruthy();
+    expect(screen.queryByText(/your roles/)).toBeNull();
   });
 });

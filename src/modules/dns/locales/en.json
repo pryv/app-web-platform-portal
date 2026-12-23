@@ -54,7 +54,7 @@
     "digest": "Digest of the records this core loaded",
     "loading": "{{core}}: checking...",
     "unavailable": "{{core}}: not joined to the platform yet",
-    "notHere": "{{core}}: your roles do not reach this core",
+    "notHere": "{{core}}: no answer ({{why}})",
     "error": "{{core}}: no answer ({{message}})",
     "noDnsServer": "{{core}}: no DNS server on this core",
     "noAnswer": "Core {{core}} did not confirm: its DNS server did not answer in time.",

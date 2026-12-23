@@ -905,7 +905,7 @@
       "notListed": "not listed by this core",
       "notReading": "does not read the stored keys",
       "behind": "behind (revision {{rev}})",
-      "notHere": "No answer: an earlier release, or your roles do not reach it.",
+      "notHere": "No answer: {{why}}.",
       "notHereRelease": "No answer: it runs an earlier release, which does not have this. Upgrade it.",
       "notHereRoles": "No answer: your roles do not reach this core (it runs a release that has this).",
       "error": "Not read: {{message}}",
@@ -1114,14 +1114,14 @@
     "notesTitle": "Checked on the other cores:",
     "notJoined": "{{core}}: not checked, it has not joined the platform yet",
     "refused": "{{core}}: {{reason}}",
-    "notChecked": "{{core}}: not checked (an earlier release that does not know this key, or your roles do not let you there)"
+    "notChecked": "{{core}}: not checked ({{why}})"
   },
   "removal": {
     "title": "Once the store value is removed, each core reads its own files:",
     "files": "{{core}} reads {{value}}",
     "differs": "{{core}} reads {{value}}, another value than now",
     "same": "{{core}}: the same value (its files hold it, or none and the release's default applies)",
-    "unread": "{{core}}: not read (its roles, an earlier release, or no answer)",
+    "unread": "{{core}}: not read ({{why}})",
     "hint": "There is no check of a removal ahead: the core asked refuses it when it would lock this portal out; another core is not asked."
   },
   "takeOver": {
@@ -1133,11 +1133,11 @@
     "keys": "Keys to copy",
     "value": "This core reads {{value}}",
     "differs": "{{core}} reads {{value}}",
-    "unread": "{{core}}: not read (its roles, an earlier release, or no answer): its values are not compared",
+    "unread": "{{core}}: not read ({{why}}): its values are not compared",
     "stepUp": "You will be asked to confirm your sign-in. A value the core's release ships by default, or that its schema refuses, is not copied.",
     "confirm_one": "Copy {{count}} key",
     "confirm_other": "Copy {{count}} keys",
-    "notHere": "This core does not take over values from its files (an earlier release), or your roles do not let you here.",
+    "notHere": "This core does not take over values from its files here: {{why}}.",
     "written": "Copied to the platform store: {{keys}}.",
     "none": "Nothing was copied.",
     "skipped": "{{key}} not copied: {{reason}}",
@@ -1247,7 +1247,7 @@
     "filesSay": "Its files say {{value}} (replaced by its row)",
     "notApplied": "Its row is not applied: {{reason}}",
     "clamped": "It keeps its stricter value {{local}} (set in its files): its row {{value}} does not apply",
-    "notHere": "Not read: an earlier release (no per-core rows), or your roles do not reach this core",
+    "notHere": "Not read: {{why}}",
     "notHereRelease": "Not read: this core runs an earlier release, without per-core rows. Upgrade it.",
     "notHereRoles": "Not read: your roles do not reach this core",
     "notJoined": "Not joined to the platform yet",
@@ -1310,7 +1310,7 @@
       "permission": "Refused by {{core}}: this needs the permission {{permission}} there.",
       "locked": "The operator of {{core}} refuses this change there (its lockdown).",
       "pinned": "{{core}} takes this key from its own files: its row is not written.",
-      "notHere": "{{core}} does not have per-core rows (an earlier release), or your roles do not let you change them there.",
+      "notHere": "{{core}} did not take this change: {{why}}.",
       "lengthenOnly": "Refused by {{core}}: its row may not keep them less long than its own files ({{local}}). To keep them shorter, change the line in its files."
     },
     "restart": {
@@ -1323,7 +1323,7 @@
       "title": "Take over from the files of {{core}}",
       "intro": "The values of the files of {{core}} for the keys below are copied to its own rows, where it has none: {{core}} then reads them from the platform store. The other cores are not changed.",
       "written": "Copied to the rows of {{core}}: {{keys}}.",
-      "notHere": "{{core}} does not take over values from its files (an earlier release), or your roles do not let you there."
+      "notHere": "{{core}} does not take over values from its files here: {{why}}."
     },
     "platformKey": "Also set per core: a core's own row replaces this value there.",
     "overriddenOn": "Overridden on {{cores}}.",
@@ -1485,7 +1485,7 @@
     "intro": "Accounts of {{core}} may sign in with an OpenID Connect provider (Google, a company directory...). Its settings and providers are rows of {{core}} only, owner only with a recent second factor; they apply after a worker restart.",
     "multiCore": "Third-party sign-in runs on a platform of one core only in this release: this platform has {{count}} cores (the embedded DNS). It stays off on every core.",
     "cannotRun": "Third-party sign-in cannot run on {{core}}: its own check of turning it on refuses it, for a reason set in its files.",
-    "notHere": "{{core}} does not offer its sign-in providers here (an earlier release), or your roles do not reach them there.",
+    "notHere": "{{core}} does not show its sign-in providers here: {{why}}.",
     "turnOnRefused": "Turning it on is refused by {{core}} now: {{problems}}",
     "restart": "The workers of {{core}} run the former sign-in settings: restart them (the banner at the top of this tab) to apply the changes.",
     "on": "On",

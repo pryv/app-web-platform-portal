@@ -89,7 +89,14 @@ export function parseCores(body: unknown): CoreRef[] {
     const id = str(c.id);
     const url = str(c.url);
     if (id == null || url == null || url === "") continue;
-    out.push({ id, url: withSlash(url), hosting: str(c.hosting), available: c.available !== false, joined: joinedOf(c) });
+    out.push({
+      id,
+      url: withSlash(url),
+      hosting: str(c.hosting),
+      available: c.available !== false,
+      joined: joinedOf(c),
+      ...("release" in c ? { release: typeof c.release === "string" && c.release !== "" ? c.release : null } : {}),
+    });
   }
   return out;
 }

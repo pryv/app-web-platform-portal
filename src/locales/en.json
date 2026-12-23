@@ -67,6 +67,7 @@
   },
   "core": {
     "label": "Core",
+    "earlier": "earlier release",
     "contextError": "This core's portal context could not be read: {{message}}"
   },
   "gate": {
@@ -186,10 +187,21 @@
     "placeholder": "This page is not available in this portal version yet."
   },
   "fanOut": {
-    "notHere": "Your roles do not reach this core, or it needs a grant made on this core.",
+    "notHere": "No answer: {{why}}.",
     "unavailable": "This core has not joined the platform yet: nothing answers there.",
     "error": "This core could not be read: {{message}}",
     "unreachable": "Could not reach {{core}}: {{message}}"
+  },
+  "notHere": {
+    "release": "it runs {{release}}, an earlier release than {{than}}, which does not have this yet: upgrade it",
+    "releaseSince": "it runs {{release}}, earlier than {{than}}, the first release that has this: upgrade it",
+    "roles": "your roles do not reach this core for this (it needs a grant that covers it, or one made on it)",
+    "unknown": "an earlier release, or your roles do not reach this core (the core list does not say its release)"
+  },
+  "releases": {
+    "differ_one": "The cores do not all run the same release: {{cores}} runs an earlier release than {{newest}}. Some pages show less through it.",
+    "differ_other": "The cores do not all run the same release: {{cores}} run an earlier release than {{newest}}. Some pages show less through them.",
+    "dismiss": "Dismiss"
   },
   "home": {
     "adminTitle": "Administration",

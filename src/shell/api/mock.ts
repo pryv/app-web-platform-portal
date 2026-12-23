@@ -97,6 +97,8 @@ export interface MockDelegation {
 export const MOCK_MFA_CODE = "000000";
 export const MOCK_SETUP_CODE = "MOCK-SETUP";
 export const MOCK_CLAIM_CODE = "MOCK-CODE";
+/** The release every core of the default scenario runs (a scenario gives a core another to show an earlier release). */
+export const MOCK_RELEASE = "2.0.0-rc.112";
 
 /** Admin session lifetime (`admin.session.ttlMinutes`, default 60). */
 const SESSION_TTL_MS = 60 * 60_000;
@@ -117,8 +119,8 @@ export function defaultScenario(): MockScenario {
       developer: { registration: "delegated", whoMayRegister: "anyAccount" },
     },
     cores: [
-      { id: "core-a", url: "https://core-a.mock.test/", hosting: "eu-1", available: true },
-      { id: "core-b", url: "https://core-b.mock.test/", hosting: "eu-2", available: true },
+      { id: "core-a", url: "https://core-a.mock.test/", hosting: "eu-1", available: true, release: MOCK_RELEASE },
+      { id: "core-b", url: "https://core-b.mock.test/", hosting: "eu-2", available: true, release: MOCK_RELEASE },
     ],
     permissions: {
       owner: { "core-a": all, "core-b": all },

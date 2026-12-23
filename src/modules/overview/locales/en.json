@@ -41,7 +41,8 @@
     "unsetTitle": "Remove the stored hosting of {{core}}?",
     "unsetBody": "The row of {{core}} is removed: it reads the hosting of its own files again, and the grants follow. You will be asked to confirm your sign-in.",
     "unsetDone": "{{core}} reads its hosting from its files again.",
-    "notHere": "{{core}} keeps its hosting in its files: it runs an earlier release (no per-core rows), or your roles do not let you there.",
+    "notHere": "{{core}} keeps its hosting in its files here: {{why}}.",
+    "noRow": "it runs {{release}}, which has no per-core hosting row: upgrade it",
     "error": {
       "unknown": "Refused by {{core}}: this is not a hosting of the hierarchy. Name one of {{hostings}}, or first list it under Hostings.",
       "noHierarchy": "Refused: the platform declares no hostings hierarchy, so a core's hosting cannot be chosen here.",
@@ -120,7 +121,6 @@
     "unknown": "{{core}}: not said (a core of an earlier release)"
   },
   "releases": {
-    "differ_one": "The cores do not all run the same release. Behind {{newest}}: {{cores}}. Some pages show less through a core of an earlier release.",
-    "differ_other": "The cores do not all run the same release. Behind {{newest}}: {{cores}}. Some pages show less through a core of an earlier release."
+    "behind": "earlier than {{newest}}"
   }
 }

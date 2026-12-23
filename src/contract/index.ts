@@ -49,6 +49,8 @@ export type { ButtonVariant, Column, ConfirmOptions } from "./ui";
 export { formatTime, formatTimeS } from "./time";
 export { useConfirm } from "./useConfirm";
 export { selectionPath, useSelection } from "./selection";
+export { compareRelease, coresBehind, newestRelease, releaseOf, useWhyNotHere, whyNotHere } from "./release";
+export type { NotHereNeeds, NotHereReason } from "./release";
 export { FanOut } from "./fanOut";
 export { useFanOut } from "./useFanOut";
 export type { FanOutResult } from "./useFanOut";

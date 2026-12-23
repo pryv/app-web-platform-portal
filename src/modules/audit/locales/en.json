@@ -4,7 +4,7 @@
   "intro": "The administration acts recorded by each core (each core keeps its own trail), most recent first.",
   "loading": "Loading...",
   "unavailable": "This core has not joined the platform yet: nothing answers there.",
-  "notHere": "Your roles do not reach this core, or it needs a grant made on this core.",
+  "notHere": "No answer: {{why}}.",
   "unreachable": "Could not reach {{core}}: no answer came back (a network failure, or the core is down).",
   "retry": "Try again",
   "empty": "No record matches.",

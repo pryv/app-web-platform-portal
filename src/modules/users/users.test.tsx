@@ -169,7 +169,7 @@ describe("[USRS] accounts module", () => {
     renderShell("/users", { permissions: { support: { "core-a": ["cores:read", "users:read"], "core-b": [] } } });
     await signIn("support");
     expect(await within(await screen.findByRole("region", { name: "core-a" })).findByRole("link", { name: "alice" })).toBeTruthy();
-    expect(await within(section("core-b")).findByText(/Your roles do not reach this core/)).toBeTruthy();
+    expect(await within(section("core-b")).findByText(/^No answer: your roles do not reach this core/)).toBeTruthy();
   });
 
   it("[USRS4] account page: the information is read on request; second-factor reset after a confirmation", async () => {

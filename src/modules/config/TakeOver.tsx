@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, Button, Modal, Notice, usePortal } from "../../contract";
+import { ApiError, Button, Modal, Notice, usePortal, useWhyNotHere } from "../../contract";
 import { parseList, parseSeed, readOnCores, writeFailure, type ConfigEntry, type CoreAnswer, type ConfigList, type SeedResult, type WriteFailure } from "./api";
 import { coreListPath } from "./coreConfig";
 
@@ -44,7 +44,8 @@ export default function TakeOver(props: {
   secrets?: string[];
 }) {
   const { t } = useTranslation("config");
-  const { api } = usePortal();
+  const { api, core } = usePortal();
+  const notHereWhy = useWhyNotHere();
   const [selected, setSelected] = useState<string[]>(() => props.keys.map((e) => e.key));
   const [others, setOthers] = useState<Array<CoreAnswer<ConfigList>> | null>(props.others.length === 0 ? [] : null);
   const [busy, setBusy] = useState(false);
@@ -82,7 +83,7 @@ export default function TakeOver(props: {
     } catch (err) {
       const f = writeFailure(err);
       if (f.kind === "stale") props.onStale();
-      else if (f.kind === "not-here" && err instanceof ApiError && err.status === 404) setError(t(props.core != null ? "perCore.takeOver.notHere" : "takeOver.notHere", { core: props.core?.id ?? "" }));
+      else if (f.kind === "not-here" && err instanceof ApiError && err.status === 404) setError(t(props.core != null ? "perCore.takeOver.notHere" : "takeOver.notHere", { core: props.core?.id ?? "", why: notHereWhy(props.core?.id ?? core) }));
       else setError(props.failureText(f));
     } finally {
       setBusy(false);
@@ -129,7 +130,14 @@ export default function TakeOver(props: {
       {unread.length > 0 && (
         <Notice tone="warning">
           {unread.map((a) => (
-            <p key={a.coreId}>{"skipped" in a ? t("cores.notJoined", { core: a.coreId }) : t("takeOver.unread", { core: a.coreId })}</p>
+            <p key={a.coreId}>
+              {"skipped" in a
+                ? t("cores.notJoined", { core: a.coreId })
+                : t("takeOver.unread", {
+                    core: a.coreId,
+                    why: "failure" in a && a.failure.kind !== "not-here" && a.failure.kind !== "stale" ? props.failureText(a.failure) : notHereWhy(a.coreId),
+                  })}
+            </p>
           ))}
         </Notice>
       )}

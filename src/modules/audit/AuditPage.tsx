@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, Badge, Button, CoreSection, FormField, Notice, Select, Table, TextInput, Time, usePortal, type CoreRef } from "../../contract";
+import { ApiError, Badge, Button, CoreSection, FormField, Notice, Select, Table, TextInput, Time, usePortal, useWhyNotHere, type CoreRef } from "../../contract";
 import { KNOWN_ACTS, MAX_SKIP, actKey, isUnreachable, methodOf, secondsOf, subjectOf, targetParts, type TrailEvent, type TrailFilters, type TrailPage } from "./api";
 
 /** An act: its readable name when the portal knows it, the method id under it in small monospace. */
@@ -126,6 +126,7 @@ interface Position {
 function CoreTrail(props: { core: CoreRef; filters: TrailFilters }) {
   const { t } = useTranslation("audit");
   const { api } = usePortal();
+  const notHereWhy = useWhyNotHere();
   const { core, filters } = props;
   const [position, setPosition] = useState<Position>({ skip: 0, toTime: filters.toTime, seen: [] });
   const [state, setState] = useState<{ key: string; page?: TrailPage; error?: string; retry?: boolean } | null>(null);
@@ -147,7 +148,7 @@ function CoreTrail(props: { core: CoreRef; filters: TrailFilters }) {
           setState({ key, error: t("unreachable", { core: core.id }), retry: true });
           return;
         }
-        const text = err instanceof ApiError && err.notHere ? t("notHere") : err instanceof Error ? err.message : String(err);
+        const text = err instanceof ApiError && err.notHere ? t("notHere", { why: notHereWhy(core) }) : err instanceof Error ? err.message : String(err);
         setState({ key, error: text, retry: !(err instanceof ApiError && err.notHere) });
       });
     return () => {

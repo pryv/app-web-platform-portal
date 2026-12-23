@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router-dom";
-import { ApiError, Button, Notice, Table, formatTime, useConfirm, usePortal, type Column, type CoreRef } from "../../contract";
+import { ApiError, Button, Notice, Table, formatTime, useConfirm, usePortal, useWhyNotHere, type Column, type CoreRef } from "../../contract";
 import { Fingerprint } from "./SecretField";
 import {
   LIFTABLE,
@@ -71,6 +71,7 @@ export default function SigningKeys(props: {
 }) {
   const { t } = useTranslation("config");
   const { api, core, cores } = usePortal();
+  const notHereWhy = useWhyNotHere();
   const location = useLocation();
   const clock = props.clock ?? Date.now;
   const pollMs = props.pollMs ?? POLL_MS;
@@ -607,9 +608,9 @@ export default function SigningKeys(props: {
         if (r.status === "unavailable") return <span className="text-sm text-muted">{t("cores.notJoined", { core: r.core.id })}</span>;
         if (r.status === "not-here") {
           // This core's view lists each core's release: one that does not read the row is an earlier release, one that
-          // reads it refused the roles; a core it does not list leaves both causes open.
+          // reads it refused the roles; a core it does not list is told apart by the core list's releases.
           const listed = view?.cores.find((x) => x.coreId === r.core.id);
-          const text = listed == null ? t("signingKeys.cores.notHere") : listed.readsRow ? t("signingKeys.cores.notHereRoles") : t("signingKeys.cores.notHereRelease");
+          const text = listed == null ? t("signingKeys.cores.notHere", { why: notHereWhy(r.core) }) : listed.readsRow ? t("signingKeys.cores.notHereRoles") : t("signingKeys.cores.notHereRelease");
           return <span className="text-sm text-muted">{text}</span>;
         }
         if (r.status === "error" || r.view == null) return <span className="text-sm text-danger">{t("signingKeys.cores.error", { message: r.error ?? "" })}</span>;
