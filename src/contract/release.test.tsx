@@ -20,6 +20,14 @@ describe("[CREL] why a core did not answer", () => {
     expect(coresBehind([A, core("core-d", "2.0.0-rc.112")]).behind).toEqual([]);
   });
 
+  it("[CREL4] a release that is not a version (a commit id, a branch) is unknown: never the newest, never compared", () => {
+    const X = core("core-x", "525eb3c90");
+    const Y = core("core-y", "feat/branch");
+    expect(newestRelease([A, B, X, Y])).toBe("2.0.0-rc.112");
+    expect(coresBehind([A, B, X]).behind).toEqual([B]);
+    expect(whyNotHere(X, { cores: [A, X] })).toEqual({ kind: "unknown" });
+  });
+
   it("[CREL2] an earlier release (named); the newest listed is not proof of roles; roles only past the release that has it", () => {
     expect(whyNotHere(B, { cores: [A, B] })).toEqual({ kind: "release", release: "2.0.0-rc.98", than: "2.0.0-rc.112" });
     // The newest listed release may not have it yet: both causes, the release named.

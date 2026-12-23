@@ -24,9 +24,9 @@ export function compareRelease(a: string, b: string): number {
   return cmp(parts(preA), parts(preB));
 }
 
-/** The release a core list names for a core, or null when it names none. */
+/** The release a core list names for a core, or null when it names none or names no version (a commit id, a branch). */
 export function releaseOf(core: Pick<CoreRef, "release"> | null | undefined): string | null {
-  return typeof core?.release === "string" && core.release !== "" ? core.release : null;
+  return typeof core?.release === "string" && /^v?\d+\.\d+\.\d+/.test(core.release) ? core.release : null;
 }
 
 /** The newest release among the cores (null: none says its release). */
