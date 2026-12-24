@@ -763,6 +763,7 @@
     "open": "Open the signing keys",
     "rowHint": "Rotated with the acts of the signing keys (never written whole).",
     "loadError": "The signing keys could not be read: {{message}}",
+    "reading": "Reading the keys: the acts wait for them.",
     "oidcOn": "OpenID Connect is on for this core.",
     "oidcOff": "OpenID Connect is off for this core (no signing key).",
     "notOpened": "The stored keys do not open on this core ({{reason}}): act through a core that opens them.",

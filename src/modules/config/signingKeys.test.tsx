@@ -188,10 +188,14 @@ describe("[PBSK] OpenID Connect signing keys", () => {
     // The countdown moves; once over, the act is offered.
     s.clockOffset = 200_000;
     await waitFor(() => expect(screen.getByTestId("wait-promote-k-new").textContent).toMatch(/^in 1 min (10|9) s \(at /));
+    const reads = () => h.calls.filter((c) => c === "admin GET admin/oauth/signing-keys").length;
+    const readsBefore = reads();
     s.clockOffset = 300_000;
-    await waitFor(() => expect(button("Promote k-new").disabled).toBe(false));
+    // The wait over, the keys are read again (the acts held meanwhile): the act is offered with the new view.
+    await waitFor(() => expect(reads()).toBeGreaterThan(readsBefore));
+    const promote = await enabledButton("Promote k-new");
     expect(screen.queryByTestId("wait-promote-k-new")).toBeNull();
-    fireEvent.click(button("Promote k-new"));
+    fireEvent.click(promote);
     const dialog = await screen.findByRole("dialog", { name: "Promote k-new?" });
     expect(within(dialog).getByText("Asks you to confirm your sign-in.")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Promote" }));
@@ -703,6 +707,51 @@ describe("[PBSK] OpenID Connect signing keys", () => {
     // revision and be refused again. The act waits for the new view.
     await waitFor(() => expect(screen.getByTestId("signing-keys").getAttribute("aria-busy")).toBe("false"));
     fireEvent.click(button("Retire k-new"));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Retire k-new?" })).getByRole("button", { name: "Retire" }));
+    await waitFor(() => expect(screen.getByTestId("act-done").textContent).toContain("k-new is retired."));
+    expect(sent.map((x) => x.body)).toEqual([
+      { kid: "k-new", ifRev: 3 },
+      { kid: "k-new", ifRev: 4 },
+    ]);
+  });
+
+  it("[PBSKB] while the keys are read again after a refusal for a revision that moved, the acts are held (said why); a click sends nothing; the new view gives them back", async () => {
+    const s = seeded((x) => withKeys(x, threeKeys(Date.now())));
+    const sent: Sent = [];
+    // The GET of the keys answers when the test lets it (null: at once).
+    let hold: Promise<void> | null = null;
+    open(s, { mock: recording(sent, (body) => (hold == null ? body : hold.then(() => body))) });
+    await section();
+    s.rev += 1;
+    fireEvent.click(await enabledButton("Retire k-new"));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Retire k-new?" })).getByRole("button", { name: "Retire" }));
+    const refused = await screen.findByTestId("act-refused");
+    let release = () => {};
+    hold = new Promise<void>((r) => {
+      release = r;
+    });
+    fireEvent.click(within(refused).getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(screen.getByTestId("signing-keys").getAttribute("aria-busy")).toBe("true"));
+    const reading = screen.getByTestId("signing-keys-reading");
+    expect(reading.textContent).toBe("Reading the keys: the acts wait for them.");
+    // Every act is held, its name kept, the reason tied to it; the forced act opened from "Cannot wait?" too.
+    const held = [button("Generate a key"), button("Retire k-new"), button("Promote k-new"), forceButton("Promote now: force the promotion of k-new")];
+    for (const b of held) {
+      expect(b.disabled).toBe(true);
+      expect((b.getAttribute("aria-describedby") ?? "").split(" ")).toContain(reading.id);
+    }
+    // A click meanwhile opens no confirmation and sends nothing.
+    fireEvent.click(button("Retire k-new"));
+    fireEvent.click(button("Generate a key"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sent).toHaveLength(1);
+    release();
+    fireEvent.click(await enabledButton("Retire k-new"));
+    expect(screen.getByTestId("signing-keys").getAttribute("aria-busy")).toBe("false");
+    expect(screen.queryByTestId("signing-keys-reading")).toBeNull();
+    expect(button("Generate a key").disabled).toBe(false);
+    expect(button("Generate a key").getAttribute("aria-describedby")).toBeNull();
+    expect(forceButton("Promote now: force the promotion of k-new").disabled).toBe(false);
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Retire k-new?" })).getByRole("button", { name: "Retire" }));
     await waitFor(() => expect(screen.getByTestId("act-done").textContent).toContain("k-new is retired."));
     expect(sent.map((x) => x.body)).toEqual([

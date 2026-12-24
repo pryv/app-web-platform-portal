@@ -122,6 +122,9 @@ export default function SigningKeys(props: {
   const current = result?.key === key ? result : null;
   // The last view read, kept while a newer one loads.
   const view = current?.view ?? result?.view ?? null;
+  // The keys are being read (again): an act sent now would hold the last view's revision and be refused as stale.
+  const reading = current == null;
+  const readingId = `${ids}-reading`;
 
   // Each other core's own view of the row (what it uses, whether it applies it, pinned), as the per-core tab reads
   // them; the last answer of each core stays while it is read again.
@@ -369,7 +372,7 @@ export default function SigningKeys(props: {
   }
 
   async function runAct(act: SigningAct, k: StoredKey | null, force: boolean, refusal: ActRefusal | null = null) {
-    if (view == null) return;
+    if (view == null || reading) return;
     // The confirmation and the rows count from the same time: the clock at the click.
     const at = clock();
     setNow(at);
@@ -476,6 +479,8 @@ export default function SigningKeys(props: {
     const forceShown = s.state === "forceOnly" || refused != null || rootChange;
     const disclosureKey = waitKey(act, kid);
     const disclosed = forceShown || cannotWait.includes(disclosureKey);
+    // While the keys are read again the acts are held: the line saying so describes them too.
+    const describedBy = [reading ? readingId : null, why != null ? reasonId : null].filter((x) => x != null).join(" ") || undefined;
     const forceButton = (
       <span
         // Opened from "Cannot wait?": the focus moves to the forced act that replaced it.
@@ -488,9 +493,9 @@ export default function SigningKeys(props: {
       >
         <Button
           variant="danger-link"
-          disabled={busy}
+          disabled={busy || reading}
           aria-label={t(`signingKeys.action.force${cap(act)}`, { kid: kid ?? "" })}
-          aria-describedby={why != null ? reasonId : undefined}
+          aria-describedby={describedBy}
           onClick={() => void runAct(act, k, true, refused)}
         >
           {t(`signingKeys.action.now.${act}`)}
@@ -503,9 +508,9 @@ export default function SigningKeys(props: {
           {s.state !== "forceOnly" && (
             <Button
               variant="secondary"
-              disabled={busy || s.state !== "ready" || rootChange}
+              disabled={busy || reading || s.state !== "ready" || rootChange}
               aria-label={aria}
-              aria-describedby={why != null ? reasonId : undefined}
+              aria-describedby={describedBy}
               onClick={() => void runAct(act, k, false)}
             >
               {label}
@@ -651,7 +656,7 @@ export default function SigningKeys(props: {
 
   return (
     // Busy while the keys are read (again): the last view stays on screen meanwhile, its acts hold the revision it was read at.
-    <div ref={rootRef} id={SIGNING_KEYS_ANCHOR} className="mb-4 scroll-mt-4 rounded border border-divider p-3" data-testid="signing-keys" aria-busy={current == null}>
+    <div ref={rootRef} id={SIGNING_KEYS_ANCHOR} className="mb-4 scroll-mt-4 rounded border border-divider p-3" data-testid="signing-keys" aria-busy={reading}>
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-base font-medium">{t("signingKeys.title")}</h3>
         <Button variant="secondary" disabled={busy} onClick={readAgain}>
@@ -668,6 +673,12 @@ export default function SigningKeys(props: {
       </div>
       {view != null && (
         <>
+          {/* The last view stays on screen while the keys are read again; its acts wait for the new one. */}
+          {reading && (
+            <p id={readingId} role="status" className="mb-2 text-sm text-muted" data-testid="signing-keys-reading">
+              {t("signingKeys.reading")}
+            </p>
+          )}
           <p className="mb-2 text-sm" data-testid="oidc-state">
             {t(view.oidc ? "signingKeys.oidcOn" : "signingKeys.oidcOff")}
             {view.fingerprint != null && (
