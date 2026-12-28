@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Server snapshot and key descriptions from the open-pryv.io 2.0.0-rc.113 tag (`97c7b903`): 361 keys, the server
+snapshot unchanged, and `platform.configStore` now describes `startWithoutStore` (a core restarted while the platform
+store does not answer starts on its boot cache).
+
 ## 0.17.0 - 2026-12-23
 
 A pass over the use of the whole portal (dark mode, phones, wording, confirmations, sign-in and setup), each core's
