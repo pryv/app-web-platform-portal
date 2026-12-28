@@ -1,10 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.17.1 - 2026-12-28
 
-Server snapshot and key descriptions from the open-pryv.io 2.0.0-rc.113 tag (`97c7b903`): 361 keys, the server
-snapshot unchanged, and `platform.configStore` now describes `startWithoutStore` (a core restarted while the platform
-store does not answer starts on its boot cache).
+The signing keys' acts wait while the keys are read again, for open-pryv.io 2.0.0-rc.113. Server snapshot and key
+descriptions from the 2.0.0-rc.113 tag (`97c7b903`): 361 keys, the server snapshot unchanged, and
+`platform.configStore` now describes `startWithoutStore` (a core restarted while the platform store does not answer
+starts on its boot cache).
+
+### Fixed
+
+- Signing keys: while the keys are read again (after "Reload" on a refusal for a configuration that moved, "Read
+  again", a countdown's end or a poll), the acts and their forced variants are disabled and a line says they wait for
+  the keys: a quick click no longer sends the old revision to be refused a second time. The section is marked busy
+  meanwhile (`aria-busy`), the last view staying on screen.
+- Tests: the configuration tests act only once the page takes the click and after the page's own end of a write, so
+  they no longer fail on a loaded machine (no timeout raised).
 
 ## 0.17.0 - 2026-12-23
 
