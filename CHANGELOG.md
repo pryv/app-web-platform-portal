@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Server snapshot and key descriptions from the open-pryv.io 2.0.0-rc.114 tag (`8a3c96cf`): 364 keys, newly described
+`cluster.ca.nodeCertDays`, `cluster.ca.url` (each core renews its node certificate through the CA holder) and
+`letsEncrypt.atRestKeyPrevious` (rotation of the at-rest key), and the server snapshot lists the CA holder's two
+routes `POST /system/admin/cores/join` and `POST /system/admin/cores/cert` (join token).
+
 ## 0.17.1 - 2026-12-28
 
 The signing keys' acts wait while the keys are read again, for open-pryv.io 2.0.0-rc.113. Server snapshot and key

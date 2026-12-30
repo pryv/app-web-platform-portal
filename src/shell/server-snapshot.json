@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "pryv/open-pryv.io",
-    "commit": "97c7b903089379a2f0e376595cda5ad47a36a86a"
+    "commit": "8a3c96cfda89a7d25747b9f7491345167098a799"
   },
   "routes": [
     {
@@ -98,6 +98,24 @@
       "method": "POST",
       "path": "/system/admin/cores/ack",
       "methodId": "system.cores.ack",
+      "auth": "joinToken",
+      "permission": null,
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/cores/join",
+      "methodId": "system.cores.join",
+      "auth": "joinToken",
+      "permission": null,
+      "breakGlass": false,
+      "accepts": null
+    },
+    {
+      "method": "POST",
+      "path": "/system/admin/cores/cert",
+      "methodId": "system.cores.cert",
       "auth": "joinToken",
       "permission": null,
       "breakGlass": false,
