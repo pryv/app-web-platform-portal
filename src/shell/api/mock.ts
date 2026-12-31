@@ -447,6 +447,7 @@ export class MockPortalApi implements PortalApi {
         checks: [
           { id: "config", status: "ok", title: "Administration configuration", detail: "The mock platform answers." },
           { id: "certificates", status: "info", title: "Certificates", detail: "letsEncrypt is off on the mock platform." },
+          { id: "sign-in-pages", status: "warn", title: "Sign-in pages", detail: "oauth.consentUrl is not set: the OAuth authorization flow answers 500 (no consent page)." },
         ],
       } as T;
     }

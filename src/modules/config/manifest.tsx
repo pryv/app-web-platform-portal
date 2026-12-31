@@ -1,6 +1,7 @@
 import { defineModule } from "../../contract";
 import en from "./locales/en.json";
 import ConfigPage from "./ConfigPage";
+import { CONFIG_AFTER_SETUP } from "./afterSetup";
 
 /**
  * Admin space: the platform configuration held in the platform store, edited
@@ -20,11 +21,9 @@ const config = defineModule({
     { path: "config", element: <ConfigPage /> },
   ],
   requires: { capabilities: ["config"], permissions: ["config:read"] },
-  afterSetup: [
-    { label: "config:afterSetup.identity.label", hint: "config:afterSetup.identity.hint", path: "config?section=identity", order: 10 },
-    { label: "config:afterSetup.registration.label", hint: "config:afterSetup.registration.hint", path: "config?section=registration", order: 20 },
-    { label: "config:afterSetup.accountPolicy.label", hint: "config:afterSetup.accountPolicy.hint", path: "config?section=account-policy", order: 40 },
-  ],
+  // What an install leaves to the portal (sign-in pages, the files' lines to take over, mail, this core...), with
+  // its state read from the core (`afterSetup.ts`), then the reviews of every platform.
+  afterSetup: CONFIG_AFTER_SETUP,
   locales: { en },
 });
 export default config;

@@ -71,6 +71,39 @@ export interface AfterSetupEntry {
   path: string;
   /** Lower first. */
   order: number;
+  /**
+   * Optional: whether the entry is done, read on the current core when the
+   * checklist is shown (only for an entry available to the administrator).
+   * Null, or a rejection, shows the entry without a status: a core of an
+   * earlier release that does not tell, or roles that cannot read it.
+   */
+  status?: (read: AfterSetupReader) => Promise<AfterSetupStatus | null>;
+}
+
+/**
+ * What a checklist entry's `status` may read: GET calls on the current core
+ * with the administrator's session (`path` relative to `<core>/system/`, as
+ * `api.admin`). One showing of the checklist reads each path once, whatever
+ * the number of entries that ask for it.
+ */
+export interface AfterSetupReader {
+  get<T = unknown>(path: string): Promise<T>;
+  /** The current core (null before the shell knows it). */
+  core: CoreRef | null;
+}
+
+/**
+ * The state of a checklist entry: `done`; `todo` (something does not work
+ * until it is set); `review` (works, worth a look); `optional` (defaults apply).
+ */
+export type AfterSetupState = "done" | "todo" | "review" | "optional";
+
+export interface AfterSetupStatus {
+  state: AfterSetupState;
+  /** A line under the entry: an i18n key (`<module id>:<key>`) with its values, or a text as the core gives it (`detailText`). */
+  detail?: string;
+  detailParams?: Record<string, unknown>;
+  detailText?: string;
 }
 
 export interface PortalModule {

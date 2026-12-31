@@ -169,7 +169,13 @@
   },
   "afterSetup": {
     "title": "After setup: what to review next",
-    "intro": "The platform is ready. These pages hold what a new owner usually reviews first.",
+    "intro": "The platform is ready. These pages hold what a new owner usually reviews first, starting with what the install left to the portal.",
+    "state": {
+      "done": "Done",
+      "todo": "To do",
+      "review": "To review",
+      "optional": "Optional"
+    },
     "empty": "Nothing to review with your current roles on this core.",
     "local": "Each entry is ticked when you open it or skip it, in this browser only; nothing waits on this list.",
     "unavailable": "Not available: {{reason}}",

@@ -1001,13 +1001,50 @@
     "openCliOnly": "What stays on the command line"
   },
   "afterSetup": {
+    "signin": {
+      "label": "Sign-in pages",
+      "hint": "Where apps open the sign-in popup (access.defaultAuthUrl), the OAuth consent page (oauth.consentUrl) and the account app (service.account). Apps and OAuth do not work until the first two are set.",
+      "suggest": "From your auth UI: access.defaultAuthUrl {{auth}}, oauth.consentUrl {{consent}}, service.account {{account}}."
+    },
+    "takeOver": {
+      "label": "Take over from the files",
+      "hint": "The settings the first boot needed in this core's configuration file (service fields, password reset and email verification pages, trusted apps...): copy them to the platform store with \"Take over from the files\" in each section, then their lines can be removed from the file.",
+      "done": "This core's files hold no setting the platform store could take over.",
+      "todo_one": "{{count}} line of this core's files holds a setting the platform store does not hold yet: {{keys}}.",
+      "todo_other": "{{count}} lines of this core's files hold settings the platform store does not hold yet: {{keys}}."
+    },
     "identity": {
       "label": "Identity of the platform",
-      "hint": "Name, home page, support and terms addresses."
+      "hint": "Name, home page, support and terms addresses.",
+      "optional": "Branding (service.assets.definitions): the default set applies until one is set."
     },
     "registration": {
       "label": "Registration policy",
       "hint": "Who may create an account."
+    },
+    "mailDelivery": {
+      "label": "Mail delivery",
+      "hint": "The sender and the mail switches here; each core's mail server (SMTP host, port and its credential, sealed for that core) under Per core, Mail delivery.",
+      "off": "Mail is off on this platform (services.email.enabled).",
+      "todo": {
+        "server": "No mail server on {{core}}: set its SMTP host (Per core, Mail delivery).",
+        "sender": "No sender address (services.email.from.address).",
+        "both": "No mail server on {{core}} (Per core, Mail delivery) and no sender address (services.email.from.address)."
+      }
+    },
+    "thisCore": {
+      "label": "This core",
+      "hint": "Worker counts, trusted proxies and log levels of each core, under Per core.",
+      "optional": "{{core}} runs on the defaults (2 API workers, 1 HFS worker, the previews worker, trusted proxies loopback) until a row of this core is set.",
+      "done": "{{core}} has its own values: {{keys}}."
+    },
+    "certificates": {
+      "label": "Certificates",
+      "hint": "Let's Encrypt for the platform's names (the setup checks certificates and certificates-key)."
+    },
+    "portal": {
+      "label": "Portal",
+      "hint": "Where this portal is served, its spaces and modules."
     },
     "accountPolicy": {
       "label": "Account policy",

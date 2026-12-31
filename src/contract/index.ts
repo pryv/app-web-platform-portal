@@ -6,6 +6,9 @@
 export type {
   AdminCallOptions,
   AfterSetupEntry,
+  AfterSetupReader,
+  AfterSetupState,
+  AfterSetupStatus,
   CoreRef,
   DeniedPermission,
   DeveloperPolicy,
@@ -51,6 +54,8 @@ export { useConfirm } from "./useConfirm";
 export { selectionPath, useSelection } from "./selection";
 export { compareRelease, coresBehind, newestRelease, releaseOf, useWhyNotHere, whyNotHere } from "./release";
 export type { NotHereNeeds, NotHereReason } from "./release";
+export { SETUP_CHECKS_PATH, setupCheckStatus } from "./afterSetup";
+export type { SetupCheck } from "./afterSetup";
 export { FanOut } from "./fanOut";
 export { useFanOut } from "./useFanOut";
 export type { FanOutResult } from "./useFanOut";
