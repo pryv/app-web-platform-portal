@@ -1,7 +1,7 @@
-import { setupCheckStatus, type AfterSetupEntry, type AfterSetupReader, type AfterSetupStatus } from "../../contract";
+import { ApiError, setupCheckStatus, type AfterSetupEntry, type AfterSetupReader, type AfterSetupStatus } from "../../contract";
 import { parseList, type ConfigEntry } from "./api";
 import { coreListPath, parseCoreList } from "./coreConfig";
-import { MERGED_ROW_KEYS } from "./sites";
+import { takeOverCandidate } from "./takeOverRule";
 
 /**
  * The entries this module adds to the "after setup" checklist, in the order
@@ -42,23 +42,37 @@ export function signInSuggestion(entries: readonly Pick<ConfigEntry, "key" | "ef
   return { auth: `${base}/auth`, consent: `${base}/oauth2-authorize`, account: base };
 }
 
-/** Sign-in pages: the core's check `sign-in-pages`, plus the values the auth UI suggests while one is missing. */
+/**
+ * Sign-in pages: the core's check `sign-in-pages`, plus, while one of the
+ * pages is not set, the values the auth UI suggests for those not set (a key
+ * already set, possibly to another address, is not suggested again).
+ */
 export async function signInStatus(read: AfterSetupReader): Promise<AfterSetupStatus | null> {
   const status = await setupCheckStatus(read, ["sign-in-pages"]);
   if (status == null || status.state === "done") return status;
   try {
-    const suggestion = signInSuggestion((await platformList(read)).entries);
-    return suggestion == null ? status : { ...status, detail: "config:afterSetup.signin.suggest", detailParams: suggestion };
+    const { entries } = await platformList(read);
+    const suggestion = signInSuggestion(entries);
+    if (suggestion == null) return status;
+    const byKey: Record<(typeof SIGN_IN_PAGE_KEYS)[number], string> = {
+      "access.defaultAuthUrl": suggestion.auth,
+      "oauth.consentUrl": suggestion.consent,
+      "service.account": suggestion.account,
+    };
+    const unset = SIGN_IN_PAGE_KEYS.filter((k) => !filled(entries.find((e) => e.key === k)?.effective));
+    if (unset.length === 0) return status;
+    return { ...status, detail: "config:afterSetup.signin.suggest", detailParams: { values: unset.map((k) => `${k} ${byKey[k]}`).join(", ") } };
   } catch {
     return status;
   }
 }
 
 /**
- * The lines of this core's files that hold a platform store key with no
- * value in the store yet (`movable` in the files report, no store value):
- * what "Take over from the files" copies (a secret and the merged keys are
- * never copied through it). Null when the core does not report its files.
+ * The lines of this core's files that "Take over from the files" would copy
+ * into the platform store: `movable` in the files report, and a key the
+ * section's button offers (`takeOverCandidate`: no store value, not a
+ * secret, not locked, pinned, files-only, merged nor empty). Null when the
+ * core does not report its files.
  */
 export function takeOverLines(files: unknown, entries: readonly ConfigEntry[]): string[] | null {
   if (files == null || typeof files !== "object" || Array.isArray(files)) return null;
@@ -67,7 +81,7 @@ export function takeOverLines(files: unknown, entries: readonly ConfigEntry[]): 
     .filter(([key, line]) => {
       if (line?.status !== "movable") return false;
       const e = byKey.get(key);
-      return e != null && e.value === undefined && e.secret !== true && !MERGED_ROW_KEYS.includes(key);
+      return e != null && takeOverCandidate(e);
     })
     .map(([key]) => key)
     .sort();
@@ -110,11 +124,24 @@ export async function mailStatus(read: AfterSetupReader): Promise<AfterSetupStat
   return { state: "todo", detail: `config:afterSetup.mailDelivery.todo.${which}`, detailParams: { core: core.id } };
 }
 
-/** This core: optional (defaults apply); done once this core holds a row of one of its settings. */
+/**
+ * This core: optional (defaults apply); done once this core holds a row of
+ * one of its settings. A core that does not offer its own settings (no
+ * per-core list: an earlier release, or turned off by its operator) runs on
+ * its files: optional, said so, since the link then lands on the first
+ * section.
+ */
 export async function thisCoreStatus(read: AfterSetupReader): Promise<AfterSetupStatus | null> {
   const core = read.core;
   if (core == null) return null;
-  const here = parseCoreList(await read.get(coreListPath(core.id)));
+  let answer: unknown;
+  try {
+    answer = await read.get(coreListPath(core.id));
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return { state: "optional", detail: "config:afterSetup.thisCore.notOffered", detailParams: { core: core.id } };
+    throw err;
+  }
+  const here = parseCoreList(answer);
   const rows = here.entries.filter((e) => (THIS_CORE_KEYS as readonly string[]).includes(e.key));
   if (rows.length === 0) return null;
   const own = rows.filter((e) => e.source === "core-db").map((e) => e.key);

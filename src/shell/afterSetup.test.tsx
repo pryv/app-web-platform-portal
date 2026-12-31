@@ -82,27 +82,40 @@ describe("[ASCL] after-setup checklist", () => {
     const signIn = entry("config:config?section=signin");
     expect(within(signIn).getByText("To do")).toBeTruthy();
     // The core's own words, then the values the auth UI suggests.
-    expect(within(signIn).getByText(/oauth\.consentUrl is not set: the OAuth authorization flow answers 500/)).toBeTruthy();
-    expect(within(signIn).getByText(/^From your auth UI: access\.defaultAuthUrl https:\/\/.+\/auth, oauth\.consentUrl https:\/\/.+\/oauth2-authorize/)).toBeTruthy();
+    const coreWords = within(signIn).getByText(/oauth\.consentUrl is not set: the OAuth authorization flow answers 500 \(no consent page; leave it empty only/);
+    const suggested = within(signIn).getByText(/^From your auth UI:/);
+    expect(coreWords.compareDocumentPosition(suggested) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Only the page not set is suggested (the mock platform sets access.defaultAuthUrl and service.account).
+    expect(suggested.textContent).toBe("From your auth UI: oauth.consentUrl https://account.mock.test/oauth2-authorize.");
     expect(within(signIn).getByRole("link", { name: "Sign-in pages" }).getAttribute("href")).toBe("/config?section=signin");
     await waitFor(() => expect(entry("config:config?section=all").dataset.status).toBe("todo"));
     expect(within(entry("config:config?section=all")).getByText("1 line of this core's files holds a setting the platform store does not hold yet: service.support.")).toBeTruthy();
     expect(entry("config:config?section=certificates").dataset.status).toBe("review");
-    expect(entry("config:config?section=portal").dataset.status).toBe("review");
+    // A configured portal is ok on the core (info only without one).
+    expect(entry("config:config?section=portal").dataset.status).toBe("done");
     expect(entry("config:config?section=identity").dataset.status).toBe("optional");
     expect(entry("config:config?tab=per-core").dataset.status).toBe("optional");
     // An entry that tells no state (no `status`) has none.
     expect(entry("config:config?section=registration").dataset.status).toBeUndefined();
     expect(api.calls.filter((c) => c === "admin core-a setup/checks")).toHaveLength(1);
     expect(api.calls.filter((c) => c === "admin core-a admin/platform-config")).toHaveLength(1);
+    // Once every state is in, the list is no longer busy and a polite status says so.
+    await waitFor(() => expect(card.querySelector("ol")?.getAttribute("aria-busy")).toBe("false"));
+    expect(screen.getByRole("status").textContent).toBe("The states of the entries are read from the core.");
   });
 
-  it("[ASCL5] a core of an earlier release (no sign-in-pages check, no files report) lists those entries without a state", async () => {
+  it("[ASCL5] an entry whose check or report the core does not answer is listed without a state; an earlier portal check (info) shows To review", async () => {
     class EarlierCore extends MockPortalApi {
       override async adminCall<T>(session: Parameters<MockPortalApi["adminCall"]>[0], core: Parameters<MockPortalApi["adminCall"]>[1], path: string, init?: RequestInit): Promise<T> {
         if (path === "setup/checks") {
           this.calls.push(`admin ${core.id} ${path}`);
-          return { checks: [{ id: "certificates", status: "ok", title: "Certificates", detail: "Valid." }] } as T;
+          // As 2.0.0-rc.114: no sign-in-pages, and portal info even when one is configured.
+          return {
+            checks: [
+              { id: "certificates", status: "ok", title: "Certificates", detail: "Valid." },
+              { id: "portal", status: "info", title: "Administration portal", detail: "Configured at https://portal.mock.test/ (outside the platform, portal.url)." },
+            ],
+          } as T;
         }
         const body = await super.adminCall<T>(session, core, path, init);
         if (path === "admin/config/effective") return { ...(body as object), files: undefined } as T;
@@ -124,7 +137,7 @@ describe("[ASCL] after-setup checklist", () => {
     expect(entry("config:config?section=signin").dataset.status).toBeUndefined();
     expect(within(entry("config:config?section=signin")).getByRole("link", { name: "Sign-in pages" })).toBeTruthy();
     expect(entry("config:config?section=all").dataset.status).toBeUndefined();
-    expect(entry("config:config?section=portal").dataset.status).toBeUndefined();
+    expect(entry("config:config?section=portal").dataset.status).toBe("review");
   });
 
   it("[ASCL3] without browser storage the checklist still works", async () => {

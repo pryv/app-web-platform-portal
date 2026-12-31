@@ -9,14 +9,19 @@ routes `POST /system/admin/cores/join` and `POST /system/admin/cores/cert` (join
 
 ### Added
 
-- After setup: the checklist walks what an install leaves to the portal (open-pryv.io 2.0.0-rc.115 `bin/init.js`
-  writes only the files' floor by default), in this order: Sign-in pages (`access.defaultAuthUrl`,
-  `oauth.consentUrl`, `service.account`, from the new setup check `sign-in-pages`, with the values the auth UI
-  suggests), Take over from the files (the lines of this core's files whose keys the platform store does not hold
-  yet, from the files report), Identity (`service.assets.definitions`, optional), Mail delivery (the sender and this
-  core's mail server), This core (worker counts, trusted proxies, log levels, optional), Certificates and Portal
-  (their setup checks). Each entry opens the page that sets it and shows Done, To do, To review or Optional; a core
-  of an earlier release (no such check, no files report) lists the entries without a state.
+- After setup: the checklist walks what an install leaves to the portal when open-pryv.io 2.0.0-rc.115
+  `bin/init.js` writes only the files' floor (`files: floor`: the production profiles, `--files=floor`, or the
+  choice of an interactive run), in this order: Sign-in pages (`access.defaultAuthUrl`, `oauth.consentUrl`,
+  `service.account`, from the new setup check `sign-in-pages`, with the values the auth UI suggests for the pages
+  not set), Take over from the files (the lines of this core's files that "Take over from the files" would copy to
+  the platform store, from the files report: the same rule as the sections' button, so a key locked by the
+  operator, pinned to the files or empty is not counted), Identity (`service.assets.definitions`, optional), Mail
+  delivery (the sender and this core's mail server), This core (worker counts, trusted proxies, log levels,
+  optional), Certificates and Portal (their setup checks; Portal is Done once a portal is configured). Each entry
+  opens the page that sets it and shows Done, To do, To review or Optional, each as soon as its own reads answer
+  (announced to screen readers once all are in). An entry whose check or report the core does not answer is listed
+  without a state: on 2.0.0-rc.114 and earlier, Sign-in pages; Portal then shows To review, as those releases
+  answer `info` for it either way.
 - Module contract: an after-setup entry may carry `status(read)`, read on the current core when the checklist is
   shown (each path once), and `setupCheckStatus(read, ids)` maps setup checks to a state.
 

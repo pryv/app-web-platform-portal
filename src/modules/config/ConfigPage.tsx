@@ -61,6 +61,7 @@ import { MERGED_ROW_KEYS, mergedParts } from "./sites";
 import { Fingerprint, NewFingerprint, SecretDialog, SecretState, type SecretSubmit } from "./SecretField";
 import { ROTATED_KEYS, secretFormOf, secretReasonKey } from "./secrets";
 import SigningKeys from "./SigningKeys";
+import { takeOverCandidate } from "./takeOverRule";
 import { SIGNING_KEYS_KEY } from "./signingKeysApi";
 
 /** Where the signing keys are rotated: their section of this page. */
@@ -847,17 +848,8 @@ export default function ConfigPage() {
   /** The cores this portal lists, with the hosting their files name (the hostings editor shows them beside each hosting). */
   const hostingCores: HostingCore[] = (cores ?? []).map((c) => ({ id: c.id, hosting: c.hosting }));
 
-  /**
-   * The keys of a section "Take over from the files" may copy: no store value, a local value, writable by this
-   * administrator. Not a row merged with the files' entries: it only adds to them (a copy of this core's own
-   * sites or routes would name entries of its files, which the core does not apply).
-   */
-  const takeOverKeys = (rows: ConfigEntry[]) =>
-    rows.filter(
-      (e) =>
-        // A secret is never copied out of a core's files through the API (set it again, or seed it from that core's shell).
-        e.secret !== true && e.value === undefined && e.source === "local" && blocked(e) == null && e.effective != null && e.effective !== "" && !MERGED_ROW_KEYS.includes(e.key),
-    );
+  /** The keys of a section "Take over from the files" may copy (`takeOverCandidate`), writable by this administrator. */
+  const takeOverKeys = (rows: ConfigEntry[]) => rows.filter((e) => takeOverCandidate(e, context?.lockdownKeys ?? []) && blocked(e) == null);
   const secretEntry = secretEditing == null ? null : (entries.find((e) => e.key === secretEditing && e.secret === true) ?? null);
   const secretForm = secretEntry == null ? null : secretFormOf(secretEntry.key);
 

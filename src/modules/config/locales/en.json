@@ -1004,7 +1004,7 @@
     "signin": {
       "label": "Sign-in pages",
       "hint": "Where apps open the sign-in popup (access.defaultAuthUrl), the OAuth consent page (oauth.consentUrl) and the account app (service.account). Apps and OAuth do not work until the first two are set.",
-      "suggest": "From your auth UI: access.defaultAuthUrl {{auth}}, oauth.consentUrl {{consent}}, service.account {{account}}."
+      "suggest": "From your auth UI: {{values}}."
     },
     "takeOver": {
       "label": "Take over from the files",
@@ -1036,7 +1036,8 @@
       "label": "This core",
       "hint": "Worker counts, trusted proxies and log levels of each core, under Per core.",
       "optional": "{{core}} runs on the defaults (2 API workers, 1 HFS worker, the previews worker, trusted proxies loopback) until a row of this core is set.",
-      "done": "{{core}} has its own values: {{keys}}."
+      "done": "{{core}} has its own values: {{keys}}.",
+      "notOffered": "{{core}} does not offer its own settings to the portal (an earlier release, or its operator turned them off): it runs on its configuration files' values."
     },
     "certificates": {
       "label": "Certificates",

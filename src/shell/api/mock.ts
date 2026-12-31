@@ -447,7 +447,14 @@ export class MockPortalApi implements PortalApi {
         checks: [
           { id: "config", status: "ok", title: "Administration configuration", detail: "The mock platform answers." },
           { id: "certificates", status: "info", title: "Certificates", detail: "letsEncrypt is off on the mock platform." },
-          { id: "sign-in-pages", status: "warn", title: "Sign-in pages", detail: "oauth.consentUrl is not set: the OAuth authorization flow answers 500 (no consent page)." },
+          {
+            id: "sign-in-pages",
+            status: "warn",
+            title: "Sign-in pages",
+            detail:
+              "oauth.consentUrl is not set: the OAuth authorization flow answers 500 (no consent page; leave it empty only to keep OAuth authorization off). " +
+              "Set them in the portal (Platform configuration, Sign-in pages and apps), with their pages on your auth UI (app-web-user-account: /auth, /oauth2-authorize and its base URL).",
+          },
         ],
       } as T;
     }

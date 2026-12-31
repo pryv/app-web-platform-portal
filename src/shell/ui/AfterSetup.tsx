@@ -60,12 +60,14 @@ function AfterSetup() {
     [setup, shell.allModules, shell.modules, shell.context, shell.debug],
   );
 
-  // The states of the entries that tell one, read once per showing of the list (each path read once).
+  // The states of the entries that tell one, read once per showing of the list (each path read once); each
+  // badge is set as its own reads settle, so a slow read holds back only the entries that need it.
   const { moduleApi, core } = shell;
+  const asking = useMemo(() => entries.filter((e) => e.reason == null && e.status != null), [entries]);
   useEffect(() => {
-    const asking = entries.filter((e) => e.reason == null && e.status != null);
     if (asking.length === 0) return;
     let live = true;
+    const coreKey = core?.id;
     const reads = new Map<string, Promise<unknown>>();
     const reader: AfterSetupReader = {
       core,
@@ -78,19 +80,22 @@ function AfterSetup() {
         return p as Promise<T>;
       },
     };
-    void Promise.all(
-      asking.map(async (e) => {
+    for (const e of asking) {
+      void (async () => {
+        let status: AfterSetupStatus | null = null;
         try {
-          return [e.id, (await e.status?.(reader)) ?? null] as const;
+          status = (await e.status?.(reader)) ?? null;
         } catch {
-          return [e.id, null] as const;
+          status = null;
         }
-      }),
-    ).then((pairs) => live && setStatuses({ core: core?.id, byId: Object.fromEntries(pairs) }));
+        if (!live) return;
+        setStatuses((prev) => ({ core: coreKey, byId: { ...(prev != null && prev.core === coreKey ? prev.byId : {}), [e.id]: status } }));
+      })();
+    }
     return () => {
       live = false;
     };
-  }, [entries, moduleApi, core]);
+  }, [asking, moduleApi, core]);
 
   if (!ready) return null;
   const mark = (id: string, m: ChecklistMark) => {
@@ -99,14 +104,19 @@ function AfterSetup() {
     writeChecklist(shell.apiRoot, next);
   };
   const statusOf = (id: string): AfterSetupStatus | null => (statuses?.core === coreId ? (statuses?.byId[id] ?? null) : null);
+  // While states are still being read; once all are in, a polite announcement for a screen reader already in the list.
+  const reading = asking.some((e) => statuses?.core !== coreId || !(e.id in (statuses?.byId ?? {})));
   return (
     <PageFrame title={t("afterSetup.title")}>
       <p className="mb-1 text-muted">{t("afterSetup.intro")}</p>
       <p className="mb-3 text-sm text-muted">{t("afterSetup.local")}</p>
+      <p className="sr-only" role="status" aria-live="polite">
+        {asking.length > 0 && !reading ? t("afterSetup.statesRead") : ""}
+      </p>
       {entries.length === 0 ? (
         <p className="text-muted">{t("afterSetup.empty")}</p>
       ) : (
-        <ol className="list-decimal space-y-2 pl-6">
+        <ol className="list-decimal space-y-2 pl-6" aria-busy={reading}>
           {entries.map((e) => {
             const state = marks[e.id];
             const status = e.reason == null ? statusOf(e.id) : null;
@@ -126,6 +136,7 @@ function AfterSetup() {
                   <>
                     {status != null && (
                       <span className="mr-2">
+                        <span className="sr-only">{t("afterSetup.stateLabel")} </span>
                         <Badge tone={STATE_TONE[status.state]}>{t(`afterSetup.state.${status.state}`)}</Badge>
                       </span>
                     )}
@@ -139,8 +150,8 @@ function AfterSetup() {
                       </Button>
                     )}
                     {e.hint != null && <span className="block text-sm text-muted">{t(e.hint)}</span>}
-                    {status?.detail != null && <span className="block text-sm">{t(status.detail, status.detailParams ?? {})}</span>}
                     {status?.detailText != null && <span className="block text-sm break-words">{status.detailText}</span>}
+                    {status?.detail != null && <span className="block text-sm">{t(status.detail, status.detailParams ?? {})}</span>}
                   </>
                 )}
               </li>

@@ -1084,7 +1084,8 @@ export function seedConfig(): ConfigMockState {
     "oauth.consentUrl": {
       ...SIGN_IN,
       capability: "oauthClients",
-      local: "https://account.mock.test/oauth2-authorize",
+      // As after an install that wrote only the files' floor: no consent page until set (the setup check sign-in-pages warns).
+      local: "",
       check: urlOrNone,
       crossCheck: (v) => [...notPlaceholder(v), ...(typeof v === "string" && /[^\x21-\x7e]/.test(v) ? ["oauth.consentUrl holds a character that is not ASCII: percent-encode it"] : [])],
     },
