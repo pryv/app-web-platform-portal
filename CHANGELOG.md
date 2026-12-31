@@ -1,11 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.18.0 - 2026-12-31
 
-Server snapshot and key descriptions from the open-pryv.io 2.0.0-rc.114 tag (`8a3c96cf`): 364 keys, newly described
-`cluster.ca.nodeCertDays`, `cluster.ca.url` (each core renews its node certificate through the CA holder) and
-`letsEncrypt.atRestKeyPrevious` (rotation of the at-rest key), and the server snapshot lists the CA holder's two
-routes `POST /system/admin/cores/join` and `POST /system/admin/cores/cert` (join token).
+The after-setup checklist walks what a core's minimal configuration file leaves to the portal: sign-in pages, take
+over from the files, identity, mail, this core, certificates and portal. It reads the core's setup checks, including
+`sign-in-pages` from open-pryv.io 2.0.0-rc.115; on an older core, the entries whose check it does not answer are
+listed without a state.
+
+Server snapshot and key descriptions from core 2.0.0-rc.115 (open-pryv.io `master` at `1ab135ad`, the release not
+tagged yet): 368 keys, newly described `versioning.deletionRecords` (retention of deletion records),
+`services.email.sendAccountTransferNamed` and `services.email.accountTransferNamedTemplate` (the account transfer
+mails) and `account.autoDeletion.transfer.identitySecretsKeyPrevious`, and seven descriptions updated
+(`storages.contentIndexes`, `auth.keyRoot`, `auth.keyRootPrevious`, `services.email.welcomeTemplate`,
+`services.email.templatesRootDir`, `account.autoDeletion.transfer.identitySecretsKey`,
+`account.autoDeletion.suspension.graceDays`); the server snapshot's routes, permissions and capabilities are those of
+2.0.0-rc.114. From the 2.0.0-rc.114 tag (`8a3c96cf`): 364 keys, newly described `cluster.ca.nodeCertDays`,
+`cluster.ca.url` (each core renews its node certificate through the CA holder) and `letsEncrypt.atRestKeyPrevious`
+(rotation of the at-rest key), and the server snapshot lists the CA holder's two routes
+`POST /system/admin/cores/join` and `POST /system/admin/cores/cert` (join token).
 
 ### Added
 
